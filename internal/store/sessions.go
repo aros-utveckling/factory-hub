@@ -156,7 +156,8 @@ func closeSession(tx *sql.Tx, sessionID int64, who, now string) error {
 }
 
 // ReopenSession opens a closed session again with a worker, continuing
-// the same conversation (RQ-27).
+// the same conversation (RQ-27). Unanswered human messages get a write
+// task at once.
 func (s *Store) ReopenSession(sessionID, workerID int64) error {
 	return s.write(func(tx *sql.Tx) error {
 		ss, err := sessionByID(tx, sessionID)
@@ -178,7 +179,25 @@ func (s *Store) ReopenSession(sessionID, workerID int64) error {
 		}
 		now := ts(s.Now())
 		_, err = tx.Exec(`UPDATE writing_sessions SET closed_at = NULL, worker_id = ?, last_activity_at = ? WHERE id = ?`, workerID, now, sessionID)
-		return sessionUniqueError(err)
+		if err != nil {
+			return sessionUniqueError(err)
+		}
+		// Human messages newer than the worker's last reply get a write
+		// task at once (RQ-27).
+		var unanswered bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM messages WHERE session_id = ? AND author = 'human'
+			AND id > COALESCE((SELECT MAX(id) FROM messages WHERE session_id = ? AND author = 'worker'), 0))`, sessionID, sessionID).Scan(&unanswered); err != nil {
+			return err
+		}
+		if !unanswered {
+			return nil
+		}
+		task, err := openWriteTask(tx, sessionID)
+		if err != nil || task != nil {
+			return err
+		}
+		_, err = createTask(tx, KindWrite, ss.ProjectID, sessionID, ServerActor, now)
+		return err
 	})
 }
 
@@ -308,7 +327,8 @@ func (s *Store) Messages(sessionID int64) ([]Message, error) {
 }
 
 // CloseIdleSessions closes every open session with no message and no run
-// activity for the idle time, and frees its worker (RQ-26).
+// activity for the idle time, and frees its worker. A session whose write
+// task is waiting, ready or running never closes by itself (RQ-26).
 func (s *Store) CloseIdleSessions() error {
 	limits, err := s.Limits()
 	if err != nil {
@@ -317,7 +337,7 @@ func (s *Store) CloseIdleSessions() error {
 	return s.write(func(tx *sql.Tx) error {
 		now := s.Now()
 		rows, err := tx.Query(`SELECT s.id FROM writing_sessions s WHERE s.closed_at IS NULL AND s.last_activity_at <= ?
-			AND NOT EXISTS (SELECT 1 FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.session_id = s.id AND r.ended_at IS NULL)`, ts(now.Add(-limits.SessionIdle)))
+			AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.session_id = s.id AND t.state IN ('waiting', 'ready', 'running'))`, ts(now.Add(-limits.SessionIdle)))
 		if err != nil {
 			return err
 		}

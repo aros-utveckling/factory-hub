@@ -215,11 +215,31 @@ func TestB23_IdleSessionClosesAndReopenContinues(t *testing.T) {
 		t.Fatal("worker not freed")
 	}
 	s.noTask(s.wk) // free for other work; there is none of another kind yet
+
+	// Reopening with nothing unanswered creates no task.
 	s.mustPost("/sessions/"+itoa(s.sid)+"/reopen", url.Values{"worker": {itoa(s.wid)}})
+	s.noTask(s.wk)
+
+	// A ready write task keeps the session open however long it waits.
 	s.send(s.sid, "Back again.")
+	s.clk.Advance(45 * time.Minute)
+	s.srv.Sweep()
+	if ss, _ := s.st.Session(s.sid); !ss.Open() {
+		t.Fatal("closed while a write task was ready")
+	}
 	c = s.mustClaim(s.wk)
 	if len(c.Write.Messages) != 3 || c.Write.Messages[0].Text != "Let us write requirements." {
 		t.Fatalf("conversation: %+v", c.Write.Messages)
+	}
+	s.wk.Report(c.RunID, reply("Welcome back."))
+
+	// A message the worker never answered gets a task at once on reopen.
+	s.send(s.sid, "One more thing.")
+	s.mustPost("/sessions/"+itoa(s.sid)+"/close", nil)
+	s.mustPost("/sessions/"+itoa(s.sid)+"/reopen", url.Values{"worker": {itoa(s.wid)}})
+	c = s.mustClaim(s.wk)
+	if last := c.Write.Messages[len(c.Write.Messages)-1]; last.Text != "One more thing." {
+		t.Fatalf("last message %q", last.Text)
 	}
 }
 

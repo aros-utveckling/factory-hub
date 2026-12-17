@@ -82,8 +82,8 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - RQ-23: A `write` claim must return the whole conversation, the project's requirements with tests, versions and progress.
 - RQ-24: A successful `write` report must carry a reply to the human, and may create or edit any number of drafts. If any draft is invalid, all of it must be refused, with the reason, and the task stays `running`.
 - RQ-25: When an allocated worker is waiting for work, a new message must reach it within 5 seconds.
-- RQ-26: A session with no message and no `write` run for 30 minutes must close by itself and free its worker. The human must be able to change that time in the UI.
-- RQ-27: A closed session's messages must stay readable, and reopening it must continue the same conversation.
+- RQ-26: A session with no message and no `write` run for 30 minutes must close by itself and free its worker, but never while it has a `write` task that is `waiting`, `ready` or `running`. The human must be able to change that time in the UI.
+- RQ-27: A closed session's messages must stay readable, and reopening it must continue the same conversation. If it has human messages newer than the worker's last reply, reopening must create a `write` task at once.
 
 ### Planning
 
@@ -146,7 +146,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | B20 | a session with five messages, in a project with requirements | W claims | the reply holds all that RQ-23 lists | 23 |
 | B21 | W holds a `write` task | W reports two drafts, one without a title; then fixes it and edits an `approved` requirement too | the first is refused and changes nothing; after the second there are three drafts, none approved, and the reply is shown | 1, 24 |
 | B22 | W is allocated and waiting for work | the human sends a message | W has the task within 5 seconds | 25 |
-| B23 | an open session and the default time | 30 minutes pass with no message and no run; then the human reopens it and sends a message | it closed and W got other work in between; W now gets the whole conversation | 26, 27 |
+| B23 | an open session and the default time | 30 minutes pass with no message and no run; then the human reopens it, sends a message and nobody claims for 30 minutes; then the human sends a message W does not answer, closes the session and reopens it | it closed and W got other work in between; with the `ready` task it stays open, and W then gets the whole conversation; after the last reopen W has a `write` task at once | 26, 27 |
 | B24 | W goes offline during a session | the human moves the session to V and sends a message | V gets the `write` task with the whole conversation | 20, 23 |
 | B26 | a new project with 100 `approved` requirements and no code | the human opens it and "Needs you", then starts planning with ten picked; a test run reports all as blocked | all 100 are `uncovered`, none is in "Needs you" and no `triage` task appears; the `plan` task holds only the ten | 7, 29 |
 | B25 | a session page is open, and one draft changes an `approved` requirement | W reports | the reply and drafts appear without a reload, and the draft is shown against the `approved` version | 28 |
