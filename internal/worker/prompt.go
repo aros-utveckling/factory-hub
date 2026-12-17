@@ -49,7 +49,7 @@ func writeRole(project string) string {
 
 How to work:
 - Answer the human's messages that came after your last reply.
-- Reply in the human's language. Keep replies short.
+- Write your reply and your drafts in the same language as the human's latest message. Keep replies short.
 - If something is unclear, ask instead of guessing. Ask at most 3 questions at a time, most important first, each with a suggested answer. A reply with only questions is fine.
 - Say what the project must do or be, not how to build it.
 - Before drafting, check the existing requirements. Point out duplicates and conflicts instead of adding to them.
@@ -115,7 +115,7 @@ func writePrompt(c *Claim) string {
 			fmt.Fprintf(&b, "%s (%s):\n%s\n\n", who, m.At, m.Text)
 		}
 	}
-	b.WriteString("Answer the human's messages that came after your last reply.\n")
+	b.WriteString("Answer the human's messages that came after your last reply. Write in the language of the human's latest message.\n")
 	return b.String()
 }
 

@@ -87,7 +87,7 @@ func TestWriteRoleIsARequirementsPartner(t *testing.T) {
 	for _, want := range []string{
 		`project "game"`,
 		"ask instead of guessing",
-		"in the human's language", "Keep replies short",
+		"same language as the human's latest message", "Keep replies short",
 		"at most 3 questions", "most important first", "suggested answer",
 		"not how to build it",
 		"check the existing requirements", "duplicates and conflicts",
@@ -141,7 +141,7 @@ func TestPromptHasOnlyApprovedAndDraftVersions(t *testing.T) {
 	p := e.calls()[0].Stdin
 	t.Logf("prompt:\n%s", p)
 	for _, want := range []string{"Alpha approved", "Alpha new draft", "Delta current", "Progress: uncovered", "T1 Check (human)",
-		"Human (", "What do we have?", "Test approach: unit tests"} {
+		"Human (", "What do we have?", "Test approach: unit tests", "Write in the language of the human's latest message."} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
