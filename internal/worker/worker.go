@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/clock"
@@ -35,11 +36,16 @@ type Worker struct {
 	// passing Claude failure. It is not kept across a restart.
 	retryWait time.Time
 	pauseSeen time.Time
+
+	// ctx ends when the worker is told to stop.
+	ctx     context.Context
+	leaseMu sync.Mutex
+	leases  map[int64]time.Time
 }
 
 // New returns a worker that logs to logger.
 func New(cfg Config, clk clock.Clock, logger *log.Logger) *Worker {
-	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger}
+	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger, ctx: context.Background()}
 }
 
 // Run runs a worker that logs to stderr until ctx ends.
@@ -52,6 +58,7 @@ func (w *Worker) logf(format string, args ...any) { w.log.Printf(format, args...
 // Run checks the Claude login, then claims and works until ctx ends
 // (WK-3, WK-6).
 func (w *Worker) Run(ctx context.Context) error {
+	w.ctx = ctx
 	for _, d := range []string{"state", "repos"} {
 		if err := os.MkdirAll(filepath.Join(w.cfg.Dir, d), 0o700); err != nil {
 			return fmt.Errorf("%s: %w", EnvDir, err)
@@ -96,6 +103,9 @@ func (w *Worker) Run(ctx context.Context) error {
 			continue
 		}
 		backoff = 0
+		if c != nil {
+			w.setLeaseEnd(c.RunID, c.LeaseEnd)
+		}
 		if c == nil {
 			// A hub that is shutting down answers at once; don't spin.
 			if time.Since(asked) < time.Second {
@@ -109,12 +119,14 @@ func (w *Worker) Run(ctx context.Context) error {
 			if pz, still := w.paused(); still {
 				w.logf("claimed run %d during a pause", c.RunID)
 				w.giveBack(c.RunID, pz.Reason, pz.Until)
+				w.dropLease(c.RunID)
 				pz.Shown = true
 				w.save(pauseFile, pz)
 				continue
 			}
 		}
 		w.handle(ctx, c)
+		w.dropLease(c.RunID)
 	}
 	w.logf("stopped")
 	return nil
@@ -427,6 +439,7 @@ func (w *Worker) keepLease(ctx context.Context, lose context.CancelCauseFunc, ru
 				w.logf("run %d: renewal failed: %v; trying again", runID, err)
 				next = w.clk.Now().Add(max(every/4, w.cfg.Tick))
 			default:
+				w.setLeaseEnd(runID, end)
 				every = end.Sub(w.clk.Now()) / 4
 				next = w.clk.Now().Add(every)
 			}
@@ -435,21 +448,79 @@ func (w *Worker) keepLease(ctx context.Context, lose context.CancelCauseFunc, ru
 	return func() { close(done); <-stopped }
 }
 
-// giveBack returns the run's task to the queue (TQ-61). It has its own
-// short deadline, so it works while the worker stops.
+// giveBack returns the run's task to the queue (TQ-61). When the hub
+// can't be reached it tries again until the hub accepts or refuses, or the
+// lease has ended. While the worker stops it tries for StopGrace at most
+// (WK-3). It reports whether the hub accepted.
 func (w *Worker) giveBack(runID int64, reason string, at time.Time) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := w.hub.giveBack(ctx, runID, reason, at); err != nil {
-		w.logf("run %d: give back failed: %v", runID, err)
-		return false
+	leaseEnd := w.leaseEnd(runID)
+	stopBy := time.Time{}
+	var backoff time.Duration
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := w.hub.giveBack(ctx, runID, reason, at)
+		cancel()
+		var r *refusal
+		switch {
+		case err == nil:
+			if at.IsZero() {
+				w.logf("run %d: gave back: %s", runID, reason)
+			} else {
+				w.logf("run %d: gave back: %s; can work again at %s", runID, reason, stamp(at))
+			}
+			return true
+		case errors.As(err, &r):
+			w.logf("run %d: give back refused: %v", runID, r)
+			return false
+		case !w.clk.Now().Before(leaseEnd):
+			w.logf("run %d: give back failed: %v; the lease has ended, so the hub will hand the task out again", runID, err)
+			return false
+		}
+		if w.ctx.Err() != nil {
+			if stopBy.IsZero() {
+				stopBy = time.Now().Add(w.cfg.StopGrace)
+			}
+			if time.Now().After(stopBy) {
+				w.logf("run %d: give back failed: %v; stopping without it", runID, err)
+				return false
+			}
+		}
+		backoff = min(max(2*backoff, time.Second), w.cfg.MaxBackoff)
+		w.logf("run %d: give back failed: %v; trying again in %s", runID, err, backoff)
+		if w.ctx.Err() != nil {
+			w.sleepReal(context.Background(), min(backoff, time.Until(stopBy)))
+		} else {
+			w.sleep(w.ctx, backoff)
+		}
 	}
-	if at.IsZero() {
-		w.logf("run %d: gave back: %s", runID, reason)
-	} else {
-		w.logf("run %d: gave back: %s; can work again at %s", runID, reason, stamp(at))
+}
+
+// setLeaseEnd and leaseEnd keep each held run's lease end, as the claim
+// and the renewals gave it.
+func (w *Worker) setLeaseEnd(runID int64, end time.Time) {
+	w.leaseMu.Lock()
+	defer w.leaseMu.Unlock()
+	if w.leases == nil {
+		w.leases = map[int64]time.Time{}
 	}
-	return true
+	w.leases[runID] = end
+}
+
+// leaseEnd is the run's lease end; unknown, it is one default lease
+// length (15 minutes) from now.
+func (w *Worker) leaseEnd(runID int64) time.Time {
+	w.leaseMu.Lock()
+	defer w.leaseMu.Unlock()
+	if end, ok := w.leases[runID]; ok {
+		return end
+	}
+	return w.clk.Now().Add(15 * time.Minute)
+}
+
+func (w *Worker) dropLease(runID int64) {
+	w.leaseMu.Lock()
+	defer w.leaseMu.Unlock()
+	delete(w.leases, runID)
 }
 
 // setPause stops AI tasks until the given time, also across restarts

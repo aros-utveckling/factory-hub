@@ -177,15 +177,20 @@ func TestC21_TemporaryErrorsAndExpiredLoginGiveBack(t *testing.T) {
 		if task.FailedAttempts != 0 || task.State != "ready" {
 			t.Fatalf("try %d: task %s with %d failed attempts", i+1, task.State, task.FailedAttempts)
 		}
-		if got := store.ParseTime(r.AvailableAt).Sub(store.ParseTime(r.EndedAt)); got != wait {
+		// The clock moves in 30-second steps while the worker acts.
+		if got := store.ParseTime(r.AvailableAt).Sub(store.ParseTime(r.EndedAt)); (got - wait).Abs() > 30*time.Second {
 			t.Fatalf("try %d: can work again after %s, want %s (%q)", i+1, got, wait, r.GiveBackReason)
 		}
 		login := strings.Contains(r.GiveBackReason, "must log in again")
 		if login != (i == 1) {
 			t.Fatalf("try %d: reason %q", i+1, r.GiveBackReason)
 		}
-		// Nothing is claimed before the wait is over.
-		e.advanceFor(wait-30*time.Second, 30*time.Second)
+		// Nothing is claimed before the time the worker gave.
+		avail := store.ParseTime(r.AvailableAt)
+		for e.clk.Now().Add(30 * time.Second).Before(avail) {
+			e.clk.Advance(30 * time.Second)
+			time.Sleep(15 * time.Millisecond)
+		}
 		if n := len(e.runs(task.ID)); n != i+1 {
 			t.Fatalf("try %d: claimed again before the wait was over", i+1)
 		}
@@ -216,4 +221,37 @@ func TestPauseAfterATaskIsShownOnTheNextTask(t *testing.T) {
 		t.Fatalf("claimed %d times during the pause", n)
 	}
 	e.advanceUntil("the reply after the pause", 30*time.Second, 3*time.Minute, func() bool { return len(e.replies()) == 2 })
+}
+
+func TestGiveBackIsRetriedWhileTheHubIsDown(t *testing.T) {
+	e := newEnv(t)
+	reset := e.clk.Now().Add(2 * time.Hour)
+	limited := &usage{FiveHour: 1, Week: 0.4, FiveReset: reset.Unix(), WeekReset: e.clk.Now().Add(72 * time.Hour).Unix(), Status: "rejected", OverageStatus: "rejected"}
+	e.script(run{WaitFile: e.gate(), Usage: limited, IsError: true, Result: "You've hit your limit · resets 11pm"})
+	e.send("Hello.")
+	e.start(e.config())
+	e.waitFor("Claude to start", 5*time.Second, e.claudeStarted)
+	e.down()
+	e.release()
+	e.waitFor("a failed give back", 5*time.Second, func() bool { return strings.Contains(e.log.String(), "give back failed") })
+	e.up()
+	e.advanceUntil("the give back", time.Second, 2*time.Minute, func() bool { return e.lastRun().Outcome == "given_back" })
+	r, task := e.lastRun(), e.lastTask()
+	if r.GiveBackReason != "Claude usage limit reached" || task.FailedAttempts != 0 || task.State != "ready" {
+		t.Fatalf("give back %q, task %s with %d failed attempts", r.GiveBackReason, task.State, task.FailedAttempts)
+	}
+}
+
+func TestGiveBackStopsWhenTheLeaseHasEnded(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{WaitFile: e.gate(), IsError: true, Result: "You've hit your limit · resets 11pm"})
+	e.send("Hello.")
+	e.start(e.config())
+	e.waitFor("Claude to start", 5*time.Second, e.claudeStarted)
+	e.down()
+	e.release()
+	e.waitFor("a failed give back", 5*time.Second, func() bool { return strings.Contains(e.log.String(), "give back failed") })
+	e.advanceUntil("the worker to give up", 30*time.Second, 20*time.Minute, func() bool {
+		return strings.Contains(e.log.String(), "the lease has ended")
+	})
 }

@@ -209,6 +209,7 @@ func (e *env) config(extra ...string) worker.Config {
 	}
 	cfg.Tick = 5 * time.Millisecond
 	cfg.ClaimWait = 1
+	cfg.StopGrace = time.Second
 	return cfg
 }
 

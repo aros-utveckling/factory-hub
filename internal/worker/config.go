@@ -56,6 +56,8 @@ type Config struct {
 	MaxBackoff time.Duration
 	// ClaimWait is how long one claim waits for work, in seconds.
 	ClaimWait int
+	// StopGrace is how long a stopping worker keeps trying to give back.
+	StopGrace time.Duration
 }
 
 // ConfigFromEnv reads and checks the settings. The error names the
@@ -79,6 +81,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Tick:       time.Second,
 		MaxBackoff: time.Minute,
 		ClaimWait:  30,
+		StopGrace:  15 * time.Second,
 	}
 	if c.HubURL == "" {
 		return c, fmt.Errorf("%s is not set: give the hub's address, for example https://hub.example.com", EnvHubURL)
