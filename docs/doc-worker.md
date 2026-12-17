@@ -78,9 +78,10 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 |---|---|
 | `claimed run N` | got a task |
 | `run N: starting Claude` / `Claude ended` | a Claude run and how it ended |
+| `Claude started: model …, plugins […]` | only `cc-plugin-sec-default` may load; any other plugin fails the run |
 | `usage: 5-hour …` | usage read from that run |
 | `run N: report accepted` | done |
-| `run N: gave back: …` | task returned to the queue, with when it can work again |
+| `run N: gave back: …` | task returned to the queue, with when it can work again: usage limit, pause, repo or temporary Claude error, expired login |
 | `paused until …` | no new task before then (usage, limit, unknown usage) |
 | `claim failed` / `renewal failed` | hub unreachable; retries |
 | `the hub refused this worker's token` | replace `FACTORY_WORKER_TOKEN`; retries each minute |
@@ -96,8 +97,10 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 
 ## How Claude is confined
 
-- Runs with `--restricted --tools Read,Glob,Grep --strict-mcp-config --permission-prompts none` in the clone.
+- Runs with `--restricted --safe-mode --disable-slash-commands --tools Read,Glob,Grep --strict-mcp-config --permission-prompts none` in the clone, and settings that turn off Claude Code's built-in plugins. The organization's security plugin `cc-plugin-sec-default` can't be turned off.
 - No shell, no web, no writes; file tools stay inside the clone. Repo hooks, settings and tool servers don't run.
 - Its environment is built from nothing: `HOME`, `PATH`, `LANG`, `TZ`, `CLAUDE_CONFIG_DIR`, and the Claude login token. Never the worker's token.
 - If the worker dies, even by `kill -9`, Claude and its children die too.
-- Usage is read from an undocumented field of Claude's output. If it is missing, the worker runs one task, then pauses an hour.
+- Usage is read from an undocumented field of Claude's output. If it or one of its two windows is missing, the worker runs one task, then pauses an hour.
+- No network, a server error, overload or an expired login gives the task back; the worker waits 1, 2, 4, 8, then 15 minutes. An expired login needs `claude auth login` on the worker machine.
+- A pause that starts after a task is shown once: the next task is given back with the reason and the time.
