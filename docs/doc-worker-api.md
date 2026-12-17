@@ -1,0 +1,101 @@
+# Worker API
+
+How a worker program talks to factory-hub. The worker always calls; the server never calls the worker.
+
+## Basics
+
+| Item | Value |
+|---|---|
+| Base path | `/api/worker` |
+| Auth | `Authorization: Bearer <token>` on every call. The token is shown once when the human creates the worker or replaces its token. |
+| Body | JSON, UTF-8 |
+| Times | RFC 3339, UTC |
+| Task kinds today | `write` only |
+
+## Loop
+
+```mermaid
+sequenceDiagram
+  Worker->>Hub: POST /claim {wait_seconds: 30}
+  Hub-->>Worker: 204 no task (after up to 30 s)
+  Worker->>Hub: POST /claim {wait_seconds: 30}
+  Hub-->>Worker: 200 task + run_id + lease_end
+  Worker->>Hub: POST /runs/{id}/renew (well before lease_end)
+  Worker->>Hub: POST /runs/{id}/report
+```
+
+- Keep one claim open at a time. A new message reaches a waiting claim within about a second.
+- Renew at about a third of the lease length. Default lease is 15 minutes.
+- Claiming while you hold a run returns that same run.
+- If a reply is lost, send the same report again. You get the same answer.
+
+## Endpoints
+
+| Call | Body | Success |
+|---|---|---|
+| `GET /me` | none | `{id, name, capabilities, project_ids}` |
+| `POST /claim` | `{"wait_seconds": 0-30}` (optional) | 200 claim, or 204 no task |
+| `POST /runs/{run_id}/renew` | none | `{run_id, lease_end}` |
+| `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers}` |
+
+## Claim (200)
+
+```json
+{
+  "kind": "write", "task_id": 7, "run_id": 12, "lease_end": "2026-12-17T10:15:00Z",
+  "project": {"id": 1, "name": "game", "repo_url": "git@…", "base_branch": "main", "test_approach": "…"},
+  "earlier_runs": [{"run_id": 11, "worker_id": 2, "started_at": "…", "ended_at": "…", "outcome": "expired", "summary": "", "commit": ""}],
+  "write": {
+    "session_id": 3,
+    "messages": [{"id": 1, "author": "human", "text": "…", "at": "…"}, {"id": 2, "author": "worker", "text": "…", "at": "…"}],
+    "requirements": [{"number": 1, "progress": "uncovered", "retired": false,
+      "versions": [{"version": 2, "state": "draft", "title": "…", "text": "…", "priority": 3,
+        "tests": [{"number": 1, "title": "…", "how": "…", "expected": "…", "kind": "automatic"}]}]}]
+  }
+}
+```
+
+- `messages` is the whole conversation, oldest first. Answer the human messages after your last reply.
+- `versions` is newest first. States: `draft`, `approved`, `discarded`, `replaced`, `retired`.
+- `progress` is empty without an `approved` version.
+
+## Report
+
+```json
+{"outcome": "success", "summary": "Drafted two requirements.", "reply": "Here is what I drafted…",
+ "drafts": [
+   {"title": "Saves", "text": "…", "priority": 4, "tests": [{"title": "…", "how": "…", "expected": "…", "kind": "human"}]},
+   {"number": 1, "title": "…", "text": "…", "priority": 3, "tests": [{"number": 1, "title": "…", "how": "…", "expected": "…", "kind": "automatic"}]}
+ ]}
+```
+
+| Field | Rule |
+|---|---|
+| `outcome` | `success` or `failure` |
+| `summary` | required |
+| `commit` | optional |
+| `reply` | required for a `write` success; shown to the human |
+| `drafts` | optional, success only. No `number`: new requirement. With `number`: edits that requirement's draft, or starts one. |
+| draft fields | `title`, `text` required; `priority` 1 (lowest) to 5 |
+| `tests` | the draft's full test list. No `number`: new test. With `number`: a test of that requirement. Each needs `title`, `how`, `expected`, `kind` (`automatic` or `human`). |
+
+- One bad draft refuses the whole report. Nothing changes and you still hold the run.
+- Unknown fields are refused.
+- Workers cannot approve, discard or retire. Only the human can.
+- A failure report counts as a failed attempt. After the attempt limit (default 3) the task is `failed` until the human retries it.
+
+## Errors
+
+Body: `{"error": code, "reason": text, "problems": [...]}`
+
+| Status | `error` | Meaning |
+|---|---|---|
+| 400 | `invalid` | bad JSON or report; see `problems` |
+| 401 | `bad_token` | missing, unknown, replaced or revoked token |
+| 403 | `not_your_run` | another worker holds this run |
+| 404 | `no_such_run` | no run with that ID |
+| 409 | `expired` | your lease ran out; drop the work |
+| 409 | `cancelled` | the human cancelled the task, closed the session or moved it to another worker |
+| 409 | `already_reported` | this run already has a different report |
+
+A 409 report is still kept once in history as a late result.
