@@ -125,12 +125,28 @@ func TestExtraUsageTurnedOnPausesAnHourThenChecksAgain(t *testing.T) {
 
 func TestLimitWithoutResetTimePausesAnHour(t *testing.T) {
 	e := newEnv(t)
-	e.script(run{IsError: true, Result: "Claude usage limit reached."})
+	e.script(run{IsError: true, Result: "Claude AI usage limit reached|1734567890"})
 	e.send("Draft a boot requirement.")
 	start := e.clk.Now()
 	e.start(e.config())
 	e.waitFor("the give back", 5*time.Second, func() bool { return e.lastRun().Outcome == "given_back" })
 	if at := store.ParseTime(e.lastRun().AvailableAt); at.Sub(start) != time.Hour {
 		t.Fatalf("available at %s, want 1 hour after %s", at, start)
+	}
+}
+
+func TestOtherLimitsAreNormalFailures(t *testing.T) {
+	for _, text := range []string{"Prompt is too long: context limit reached", "Claude's response exceeded the 32000 output token maximum limit", "Reached the turn limit"} {
+		t.Run(text, func(t *testing.T) {
+			e := newEnv(t)
+			e.st.SetLimits(15, 1, 30)
+			e.script(run{Usage: e.okUsage(), IsError: true, Result: text})
+			e.send("Hello.")
+			e.start(e.config())
+			e.waitFor("the run to end", 5*time.Second, func() bool { o := e.lastRun().Outcome; return o != "" })
+			if r := e.lastRun(); r.Outcome != "failure" || !strings.Contains(r.Summary, text) {
+				t.Fatalf("want a failure naming the error, got %q: %q %q", r.Outcome, r.Summary, r.GiveBackReason)
+			}
+		})
 	}
 }

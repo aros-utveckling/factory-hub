@@ -85,12 +85,35 @@ type claudeResult struct {
 	Stderr   string
 }
 
-// Limited reports whether Claude stopped on a usage limit.
+// limitMessages start the result text when Claude stops on a usage limit
+// of the subscription. They are a fallback for a run whose rate limit
+// event is missing; the rejected status is the main sign.
+var limitMessages = []string{
+	"Claude AI usage limit reached",
+	"You've hit your limit",
+	"You've reached your usage limit",
+	"5-hour limit reached",
+	"Weekly limit reached",
+	"Opus weekly limit reached",
+	"Session limit reached",
+}
+
+// Limited reports whether Claude stopped on a usage limit. A context,
+// output or turn limit is not one.
 func (r claudeResult) Limited() bool {
 	if r.Usage != nil && r.Usage.Status == "rejected" {
 		return true
 	}
-	return r.IsError && (r.APIError == 429 || strings.Contains(strings.ToLower(r.Text), "limit"))
+	if !r.IsError {
+		return false
+	}
+	text := strings.TrimSpace(r.Text)
+	for _, m := range limitMessages {
+		if strings.HasPrefix(text, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // offPlugins are Claude Code's built-in plugins, turned off for worker
