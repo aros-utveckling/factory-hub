@@ -1,0 +1,70 @@
+{{define "content"}}
+{{$s := .Session}}
+<div class="page-head">
+  <div><h1>Writing session</h1>
+    <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a> · worker {{.Worker.Name}} · {{if $s.Open}}<span class="badge badge--success">open</span>{{else}}<span class="badge">closed</span>{{end}}</p></div>
+  <div class="page-head__actions">
+    {{if $s.Open}}
+      <form class="form-inline" method="post" action="/sessions/{{$s.ID}}/move"><div class="select"><select name="worker" aria-label="Worker">{{range .Workers}}{{if ne .ID $s.WorkerID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select></div><button class="btn">Move</button></form>
+      <form method="post" action="/sessions/{{$s.ID}}/close"><button class="btn">Close</button></form>
+    {{else}}
+      <form class="form-inline" method="post" action="/sessions/{{$s.ID}}/reopen"><div class="select"><select name="worker" aria-label="Worker">{{range .Workers}}<option value="{{.ID}}"{{if eq .ID $s.WorkerID}} selected{{end}}>{{.Name}}</option>{{end}}</select></div><button class="btn btn--primary">Reopen</button></form>
+    {{end}}
+  </div>
+</div>
+{{template "problems" .Problems}}
+{{template "session-live" .sessionView}}
+{{if $s.Open}}
+<form class="card session-send" method="post" action="/sessions/{{$s.ID}}/messages" hx-post="/sessions/{{$s.ID}}/messages" hx-target="#live" hx-swap="outerHTML" hx-on::after-request="if(event.detail.successful) this.reset()">
+  <div class="card__body"><textarea class="input" name="text" rows="3" placeholder="Write to the worker…" aria-label="Message"></textarea></div>
+  <div class="card__foot"><button class="btn btn--primary" type="submit">Send</button></div>
+</form>
+{{end}}
+{{end}}
+
+{{define "session-live"}}
+<div id="live" hx-get="/sessions/{{.Session.ID}}/live?since={{.Stamp}}" hx-trigger="every 2s" hx-swap="outerHTML">{{template "session-live-inner" .}}</div>
+{{end}}
+
+{{define "session-live-inner"}}
+{{$s := .Session}}
+<div class="session-status muted">
+  {{if not $s.Open}}Closed {{$s.ClosedAt}}.
+  {{else if .Busy}}<span class="badge badge--warning">busy</span> {{.Worker.Name}} is finishing another task first.
+  {{else if .Task}}{{if eq .Task.State "running"}}<span class="badge badge--accent">working</span> {{.Worker.Name}} is writing a reply.{{else if eq .Task.State "failed"}}<span class="badge badge--danger">failed</span> The <a href="/tasks/{{.Task.ID}}">write task</a> failed. Retry or cancel it.{{else}}<span class="badge">waiting</span> Waiting for {{.Worker.Name}} to pick up the message.{{end}}
+  {{else}}Idle.{{end}}
+</div>
+<div class="session-grid">
+  <div class="card">
+    <div class="card__head"><h2>Conversation</h2></div>
+    <div class="card__body conversation">
+      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{.At}}{{if not .Received}} · not yet received{{end}}</div><div class="pre">{{.Text}}</div></div>{{else}}<p class="muted">No messages yet.</p>{{end}}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card__head"><h2>Drafts</h2></div>
+    <div class="card__body">
+      {{range .Drafts}}{{$d := .}}
+      <div class="draft">
+        <h3>R{{.Number}} {{.Draft.Title}} {{if .Approved}}<span class="badge">changes v{{.Approved.Version}}</span>{{else}}<span class="badge badge--accent">new</span>{{end}}</h3>
+        <div class="compare">
+          <div><div class="label">Approved</div>{{if .Approved}}<div class="{{if .TitleChanged}}old{{end}}"><strong>{{.Approved.Title}}</strong></div><div class="pre {{if .TextChanged}}old{{end}}">{{.Approved.Text}}</div><div class="{{if .PriorityChanged}}old{{end}}">Priority {{.Approved.Priority}}</div>{{else}}<p class="muted">None: a new requirement.</p>{{end}}</div>
+          <div><div class="label">Draft v{{.Draft.Version}}</div><div class="{{if .TitleChanged}}new{{end}}"><strong>{{.Draft.Title}}</strong></div><div class="pre {{if .TextChanged}}new{{end}}">{{.Draft.Text}}</div><div class="{{if .PriorityChanged}}new{{end}}">Priority {{.Draft.Priority}}</div></div>
+        </div>
+        {{range .Tests}}
+        <div class="compare test-{{.Status}}">
+          <div>{{with .Old}}<strong>T{{.Number}}</strong> {{.Title}} ({{.Kind}})<div class="pre muted">{{.How}} → {{.Expected}}</div>{{end}}</div>
+          <div>{{with .New}}<strong>T{{.Number}}</strong> {{.Title}} ({{.Kind}})<div class="pre muted">{{.How}} → {{.Expected}}</div>{{end}}<span class="badge">{{.Status}}</span></div>
+        </div>
+        {{else}}<p class="muted">No tests yet.</p>{{end}}
+        <div class="form-actions">
+          <form method="post" action="/projects/{{$.Project.ID}}/requirements/{{.Number}}/approve"><input type="hidden" name="return" value="/sessions/{{$s.ID}}"><button class="btn btn--primary btn--sm">Approve</button></form>
+          <a class="btn btn--sm" href="/projects/{{$.Project.ID}}/requirements/{{.Number}}/edit?return=/sessions/{{$s.ID}}">Edit</a>
+          <form method="post" action="/projects/{{$.Project.ID}}/requirements/{{.Number}}/discard"><input type="hidden" name="return" value="/sessions/{{$s.ID}}"><button class="btn btn--sm">Discard</button></form>
+        </div>
+      </div>
+      {{else}}<p class="muted">No drafts.</p>{{end}}
+    </div>
+  </div>
+</div>
+{{end}}

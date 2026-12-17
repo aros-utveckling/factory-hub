@@ -3,8 +3,11 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
@@ -72,4 +75,147 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+// maxWait is the longest a claim may wait for work (long poll).
+const maxWait = 30 * time.Second
+
+// recheckEvery is how often a waiting claim looks again, in case a wake-up
+// was missed or a lease expired.
+const recheckEvery = time.Second
+
+type claimRequest struct {
+	WaitSeconds int `json:"wait_seconds"`
+}
+
+// handleAPIClaim gives the worker a task (200) or "no task" (204). With
+// wait_seconds it holds the request open until work arrives or the time is
+// up, so a new message reaches a waiting worker within a second or two
+// (RQ-25) while only the worker ever opens a connection (TQ-25).
+func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
+	wk := workerFromContext(r.Context())
+	var req claimRequest
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "body must be JSON: " + err.Error()})
+			return
+		}
+	}
+	wait := min(max(time.Duration(req.WaitSeconds)*time.Second, 0), maxWait)
+	deadline := time.Now().Add(wait)
+	for {
+		woken := s.waiters.channel(wk.ID)
+		c, err := s.store.Claim(wk.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if c != nil {
+			writeJSON(w, http.StatusOK, claimJSON(c))
+			return
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		select {
+		case <-woken:
+		case <-time.After(min(left, recheckEvery)):
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// handleAPIRenew extends the lease of a run the worker holds (TQ-13).
+func (s *Server) handleAPIRenew(w http.ResponseWriter, r *http.Request) {
+	wk := workerFromContext(r.Context())
+	runID, ok := apiRunID(w, r)
+	if !ok {
+		return
+	}
+	end, err := s.store.Renew(wk.ID, runID)
+	if err != nil {
+		apiRunError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, renewJSON{RunID: runID, LeaseEnd: end.UTC().Format(time.RFC3339)})
+}
+
+type renewJSON struct {
+	RunID    int64  `json:"run_id"`
+	LeaseEnd string `json:"lease_end"`
+}
+
+// handleAPIReport takes a success or failure report (TQ-15).
+func (s *Server) handleAPIReport(w http.ResponseWriter, r *http.Request) {
+	wk := workerFromContext(r.Context())
+	runID, ok := apiRunID(w, r)
+	if !ok {
+		return
+	}
+	var rep store.Report
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rep); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "body must be a JSON report: " + err.Error()})
+		return
+	}
+	answer, err := s.store.SubmitReport(wk.ID, runID, rep)
+	if err != nil {
+		apiRunError(w, err)
+		return
+	}
+	s.wakeSession(runID)
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(answer)
+}
+
+// wakeSession wakes the worker of the run's session, in case the report
+// created a follow-up write task.
+func (s *Server) wakeSession(runID int64) {
+	run, err := s.store.Run(runID)
+	if err != nil {
+		return
+	}
+	task, err := s.store.Task(run.TaskID)
+	if err != nil || task.SessionID == 0 {
+		return
+	}
+	if ss, err := s.store.Session(task.SessionID); err == nil {
+		s.waiters.wake(ss.WorkerID)
+	}
+}
+
+func apiRunID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("run"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, apiError{Error: "no_such_run", Reason: "no run with that ID"})
+		return 0, false
+	}
+	return id, true
+}
+
+// apiRunError answers a refused renewal or report.
+func apiRunError(w http.ResponseWriter, err error) {
+	var ended *store.RunEndedError
+	var verr *store.ValidationError
+	switch {
+	case errors.As(err, &ended):
+		reasons := map[string]string{
+			"expired":          "the lease expired before this request",
+			"cancelled":        "the task was cancelled or moved to another worker",
+			"already_reported": "this run was already reported with a different report",
+		}
+		writeJSON(w, http.StatusConflict, apiError{Error: ended.Reason, Reason: reasons[ended.Reason]})
+	case errors.As(err, &verr):
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "the report was refused; nothing changed and the task is still running", Problems: verr.Problems})
+	case errors.Is(err, store.ErrNotYourRun):
+		writeJSON(w, http.StatusForbidden, apiError{Error: "not_your_run", Reason: "another worker holds this run"})
+	case errors.Is(err, store.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, apiError{Error: "no_such_run", Reason: "no run with that ID"})
+	default:
+		serverError(w, err)
+	}
 }

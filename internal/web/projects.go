@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
@@ -115,6 +116,11 @@ type projectData struct {
 	baseData
 	Project      store.Project
 	Requirements []store.Requirement
+	Sessions     []store.Session
+	OpenSession  *store.Session
+	Workers      []store.Worker // the project's workers
+	Tasks        []store.Task
+	Names        map[string]string
 }
 
 func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +134,30 @@ func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := projectData{baseData: s.baseData(r), Project: p, Requirements: reqs}
+	if data.Sessions, err = s.store.Sessions(p.ID); err == nil {
+		if data.Tasks, err = s.store.Tasks(p.ID); err == nil {
+			data.Names, err = s.store.ActorNames()
+		}
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	for i := range data.Sessions {
+		if data.Sessions[i].Open() {
+			data.OpenSession = &data.Sessions[i]
+		}
+	}
+	all, err := s.store.Workers()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	for _, wk := range all {
+		if slices.Contains(wk.ProjectIDs, p.ID) {
+			data.Workers = append(data.Workers, wk)
+		}
+	}
 	data.Active = "projects"
 	render(w, s.projectTmpl, "layout", data)
 }

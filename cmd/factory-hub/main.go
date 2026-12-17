@@ -75,6 +75,15 @@ func run() error {
 		InsecureCookies: insecureCookies,
 	}, st)
 
+	// Leases that were active when the server stopped get a full lease
+	// length from now, before anything can expire them (TQ-35).
+	if err := st.ResumeLeases(); err != nil {
+		return fmt.Errorf("resume leases: %w", err)
+	}
+	sweepCtx, stopSweeper := context.WithCancel(context.Background())
+	defer stopSweeper()
+	go srv.RunSweeper(sweepCtx, 10*time.Second)
+
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, syscall.SIGINT, syscall.SIGTERM)
 

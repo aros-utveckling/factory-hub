@@ -67,7 +67,7 @@ func TestA6_TokenShownOnceReplacedAndRevoked(t *testing.T) {
 func TestA7_ClaimWithoutValidTokenRefused(t *testing.T) {
 	h := newHarness(t)
 	for _, token := range []string{"", "fh_unknown"} {
-		r, err := fakeworker.New(h.url(), token).Me()
+		_, r, err := fakeworker.New(h.url(), token).Claim(0)
 		if err != nil || r.Status != http.StatusUnauthorized || r.Err().Error != "bad_token" {
 			t.Fatalf("token %q: %v %v", token, r, err)
 		}
@@ -86,7 +86,7 @@ func TestA8_TokenAndBrowserAreSeparate(t *testing.T) {
 			t.Fatalf("worker token opened %s: %d", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/api/worker/me"} {
+	for _, path := range []string{"/api/worker/me", "/api/worker/claim", "/api/worker/runs/1/renew", "/api/worker/runs/1/report"} {
 		method := http.MethodPost
 		if strings.HasSuffix(path, "/me") {
 			method = http.MethodGet

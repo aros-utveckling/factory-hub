@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/aros-utveckling/factory-hub/internal/store"
 	house "github.com/aros-utveckling/house-app/web"
 	"github.com/aros-utveckling/house-style"
 )
@@ -24,6 +25,7 @@ func funcs() template.FuncMap {
 	f["priorities"] = func() []int { return []int{5, 4, 3, 2, 1} }
 	f["has"] = func(list []string, v string) bool { return slices.Contains(list, v) }
 	f["hasID"] = func(list []int64, v int64) bool { return slices.Contains(list, v) }
+	f["workerActor"] = store.WorkerActor
 	return f
 }
 

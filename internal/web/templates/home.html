@@ -1,17 +1,15 @@
 {{define "content"}}
-<div class="page-head">
-  <div>
-    <h1>Welcome</h1>
-    <p class="page-head__sub">Signed in as {{.Email}}</p>
-  </div>
-</div>
-
+<div class="page-head"><div><h1>Needs you</h1></div></div>
 <div class="card">
-  <div class="card__head"><h2>It works</h2></div>
-  <div class="card__body muted">This is the factory-hub skeleton (version {{.Version}}).</div>
-  <!-- Replace this page (and add sibling handlers/routes in internal/web) with
-       your app's domain. The migration→store→web→template→htmx flow is the
-       house style; see CLAUDE.md and the tv-tracker reference for a worked
-       example. Components and their classes: the house-style preview. -->
+  <div class="card__head"><h2>Requirement drafts <span class="count">{{len .Drafts}}</span></h2></div>
+  {{if .Drafts}}<ul class="list">{{range .Drafts}}
+    <li><a class="list-row" href="/projects/{{.ProjectID}}/requirements/{{.Number}}"><span class="list-row__main"><div class="list-row__title">R{{.Number}} {{.Title}}</div><div class="list-row__meta">{{.ProjectName}} · edited {{.UpdatedAt}}</div></span><span class="list-row__end">{{template "state" "draft"}}{{icon "chevron-right"}}</span></a></li>
+  {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No drafts.</p></div>{{end}}
+</div>
+<div class="card">
+  <div class="card__head"><h2>Failed tasks <span class="count">{{len .Failed}}</span></h2></div>
+  {{if .Failed}}<ul class="list">{{range .Failed}}
+    <li><a class="list-row" href="/tasks/{{.ID}}"><span class="list-row__main"><div class="list-row__title">#{{.ID}} {{.Kind}}</div><div class="list-row__meta">{{index $.Projects .ProjectID}} · {{.FailedAttempts}} failed attempts</div></span><span class="list-row__end">{{template "state" "failed"}}{{icon "chevron-right"}}</span></a></li>
+  {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No failed tasks.</p></div>{{end}}
 </div>
 {{end}}

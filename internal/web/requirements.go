@@ -15,6 +15,7 @@ type requirementFormData struct {
 	Project  store.Project
 	Input    store.RequirementInput
 	Problems []string
+	Return   string
 }
 
 // blankTestRows is how many empty test rows the form offers for new tests.
@@ -45,7 +46,7 @@ func (s *Server) renderRequirementForm(w http.ResponseWriter, r *http.Request, p
 	for range blankTestRows {
 		in.Tests = append(in.Tests, store.TestInput{})
 	}
-	data := requirementFormData{baseData: s.baseData(r), Project: p, Input: in, Problems: problems}
+	data := requirementFormData{baseData: s.baseData(r), Project: p, Input: in, Problems: problems, Return: returnTo(r, "")}
 	data.Active = "projects"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)

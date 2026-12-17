@@ -24,5 +24,22 @@
   </table></div>
   {{else}}<div class="card__body"><div class="empty">No requirements yet.</div></div>{{end}}
 </div>
+<div class="card">
+  <div class="card__head"><h2>Writing session</h2></div>
+  <div class="card__body">
+    {{with .OpenSession}}<p><a class="btn btn--primary" href="/sessions/{{.ID}}">Go to the open session</a> <span class="muted">with {{index $.Names (workerActor .WorkerID)}}</span></p>
+    {{else}}{{if .Workers}}
+      <form class="form-inline" method="post" action="/projects/{{$p.ID}}/sessions"><div class="select"><select name="worker" aria-label="Worker">{{range .Workers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></div><button class="btn btn--primary">Open a session</button></form>
+    {{else}}<p class="muted">Link a worker to this project on the <a href="/workers">workers page</a> to open a session.</p>{{end}}{{end}}
+    {{if .Sessions}}<ul class="list">{{range .Sessions}}<li><a class="list-row" href="/sessions/{{.ID}}"><span class="list-row__main"><div class="list-row__title">Session {{.ID}}</div><div class="list-row__meta">opened {{.OpenedAt}}{{if .ClosedAt}} · closed {{.ClosedAt}}{{end}}</div></span><span class="list-row__end">{{if .Open}}<span class="badge badge--success">open</span>{{else}}<span class="badge">closed</span>{{end}}</span></a></li>{{end}}</ul>{{end}}
+  </div>
+</div>
+<div class="card">
+  <div class="card__head"><h2>Tasks</h2></div>
+  {{if .Tasks}}<div class="table-wrap"><table class="table table--hover">
+    <thead><tr><th>#</th><th>Kind</th><th>State</th><th class="num">Failed attempts</th><th>Created</th></tr></thead>
+    <tbody>{{range .Tasks}}<tr><td class="num"><a href="/tasks/{{.ID}}">#{{.ID}}</a></td><td>{{.Kind}}</td><td>{{template "state" .State}}</td><td class="num">{{.FailedAttempts}}</td><td class="num">{{.CreatedAt}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<div class="card__body"><p class="muted">No tasks yet.</p></div>{{end}}
+</div>
 <div class="card"><div class="card__head"><h2>Test approach</h2></div><div class="card__body pre">{{$p.TestApproach}}</div></div>
 {{end}}

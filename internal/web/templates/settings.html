@@ -1,0 +1,13 @@
+{{define "content"}}
+<div class="page-head"><div><h1>Settings</h1></div></div>
+{{template "problems" .Problems}}
+{{if .Saved}}<div class="alert alert--success" role="status">{{icon "check"}}<div>Saved.</div></div>{{end}}
+<div class="card"><div class="card__body">
+<form class="form" method="post" action="/settings">
+  <div class="field"><label class="label" for="lease_minutes">Lease length (minutes)</label><input class="input input--num" id="lease_minutes" name="lease_minutes" type="number" min="1" value="{{.LeaseMinutes}}"><span class="hint">A worker must renew its lease within this time. Applies to new claims and renewals.</span></div>
+  <div class="field"><label class="label" for="attempt_limit">Attempt limit</label><input class="input input--num" id="attempt_limit" name="attempt_limit" type="number" min="1" value="{{.AttemptLimit}}"><span class="hint">Failed attempts before a task becomes failed.</span></div>
+  <div class="field"><label class="label" for="idle_minutes">Close idle writing sessions after (minutes)</label><input class="input input--num" id="idle_minutes" name="idle_minutes" type="number" min="1" value="{{.IdleMinutes}}"></div>
+  <div class="form-actions"><button class="btn btn--primary">Save</button></div>
+</form>
+</div></div>
+{{end}}

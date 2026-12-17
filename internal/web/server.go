@@ -10,6 +10,7 @@ package web
 import (
 	"context"
 	"html/template"
+	"log"
 	"net/http"
 	"time"
 
@@ -34,6 +35,7 @@ type Server struct {
 	auth     *authclient.Client
 	store    *store.Store
 	sessions *sessionStore
+	waiters  *waiters
 
 	loginTmpl       *template.Template
 	homeTmpl        *template.Template
@@ -45,6 +47,9 @@ type Server struct {
 	requirementFormTmpl *template.Template
 	workersTmpl         *template.Template
 	workerTmpl          *template.Template
+	sessionTmpl         *template.Template
+	taskTmpl            *template.Template
+	settingsTmpl        *template.Template
 
 	http *http.Server
 }
@@ -55,6 +60,7 @@ func New(cfg Config, st *store.Store) *Server {
 		auth:     authclient.NewClient(cfg.AuthURL),
 		store:    st,
 		sessions: newSessionStore(),
+		waiters:  newWaiters(),
 
 		loginTmpl:       parseStandalone("login"),
 		homeTmpl:        parsePage("home.html"),
@@ -66,6 +72,9 @@ func New(cfg Config, st *store.Store) *Server {
 		requirementFormTmpl: parsePage("requirement_form.html"),
 		workersTmpl:         parsePage("workers.html"),
 		workerTmpl:          parsePage("worker.html"),
+		sessionTmpl:         parsePage("session.html"),
+		taskTmpl:            parsePage("task.html"),
+		settingsTmpl:        parsePage("settings.html"),
 	}
 
 	mux := http.NewServeMux()
@@ -81,6 +90,31 @@ func New(cfg Config, st *store.Store) *Server {
 }
 
 func (s *Server) ListenAndServe() error { return s.http.ListenAndServe() }
+
+// RunSweeper expires leases and closes idle sessions every interval until
+// ctx ends. Call store.ResumeLeases before starting it (TQ-35).
+func (s *Server) RunSweeper(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.Sweep()
+		}
+	}
+}
+
+// Sweep runs the sweeper's work once.
+func (s *Server) Sweep() {
+	if err := s.store.ExpireLeases(); err != nil {
+		log.Printf("factory-hub: expire leases: %v", err)
+	}
+	if err := s.store.CloseIdleSessions(); err != nil {
+		log.Printf("factory-hub: close idle sessions: %v", err)
+	}
+}
 
 func (s *Server) Shutdown(ctx context.Context) error { return s.http.Shutdown(ctx) }
 
@@ -120,6 +154,18 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /projects/{project}/requirements/{number}/approve", s.handleRequirementAction((*store.Store).ApproveDraft))
 	ui("POST /projects/{project}/requirements/{number}/discard", s.handleRequirementAction((*store.Store).DiscardDraft))
 	ui("POST /projects/{project}/requirements/{number}/retire", s.handleRequirementAction((*store.Store).RetireRequirement))
+	ui("POST /projects/{project}/sessions", s.handleSessionOpen)
+	ui("GET /sessions/{session}", s.handleSession)
+	ui("GET /sessions/{session}/live", s.handleSessionLive)
+	ui("POST /sessions/{session}/messages", s.handleSessionMessage)
+	ui("POST /sessions/{session}/close", s.sessionAction(s.closeSession))
+	ui("POST /sessions/{session}/reopen", s.sessionAction(s.reopenSession))
+	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))
+	ui("GET /tasks/{task}", s.handleTask)
+	ui("POST /tasks/{task}/retry", s.taskAction((*store.Store).Retry))
+	ui("POST /tasks/{task}/cancel", s.taskAction((*store.Store).Cancel))
+	ui("GET /settings", s.handleSettings)
+	ui("POST /settings", s.handleSettingsSave)
 	ui("GET /workers", s.handleWorkers)
 	ui("POST /workers", s.handleWorkerCreate)
 	ui("GET /workers/{worker}", s.handleWorker)
@@ -131,6 +177,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	api := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.requireWorker(h)) }
 	api("GET /api/worker/me", s.handleAPIMe)
+	api("POST /api/worker/claim", s.handleAPIClaim)
+	api("POST /api/worker/runs/{run}/renew", s.handleAPIRenew)
+	api("POST /api/worker/runs/{run}/report", s.handleAPIReport)
 }
 
 // --- session context plumbing ---

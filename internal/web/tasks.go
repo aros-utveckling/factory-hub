@@ -1,0 +1,83 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/aros-utveckling/factory-hub/internal/store"
+)
+
+type taskData struct {
+	baseData
+	Task     store.Task
+	Project  store.Project
+	Runs     []store.Run
+	Events   []store.TaskEvent
+	Names    map[string]string
+	Problems []string
+}
+
+// handleTask shows a task with its runs and history (TQ-1, TQ-23).
+func (s *Server) handleTask(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "task")
+	if !ok {
+		return
+	}
+	s.renderTask(w, r, id, nil)
+}
+
+func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, problems []string) {
+	t, err := s.store.Task(id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	data := taskData{baseData: s.baseData(r), Task: t, Problems: problems}
+	if data.Project, err = s.store.Project(t.ProjectID); err == nil {
+		if data.Runs, err = s.store.Runs(id); err == nil {
+			if data.Events, err = s.store.TaskEvents(id); err == nil {
+				data.Names, err = s.store.ActorNames()
+			}
+		}
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	data.Active = "projects"
+	if problems != nil {
+		w.WriteHeader(http.StatusConflict)
+	}
+	render(w, s.taskTmpl, "layout", data)
+}
+
+func (s *Server) taskAction(do func(st *store.Store, id int64, who string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r, "task")
+		if !ok {
+			return
+		}
+		who := store.UserActor(sessionFromContext(r.Context()).UserID)
+		err := do(s.store, id, who)
+		var cerr *store.ConflictError
+		if errors.As(err, &cerr) {
+			s.renderTask(w, r, id, []string{cerr.Reason})
+			return
+		}
+		if err != nil {
+			actionError(w, r, err)
+			return
+		}
+		if t, err := s.store.Task(id); err == nil && t.SessionID != 0 {
+			if ss, err := s.store.Session(t.SessionID); err == nil {
+				s.waiters.wake(ss.WorkerID)
+			}
+		}
+		redirect(w, r, returnTo(r, fmt.Sprintf("/tasks/%d", id)))
+	}
+}

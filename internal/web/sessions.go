@@ -1,0 +1,284 @@
+package web
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"github.com/aros-utveckling/factory-hub/internal/store"
+)
+
+func (s *Server) handleSessionOpen(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	workerID, _ := strconv.ParseInt(r.PostFormValue("worker"), 10, 64)
+	id, err := s.store.OpenSession(p.ID, workerID)
+	if err != nil {
+		actionError(w, r, err)
+		return
+	}
+	redirect(w, r, fmt.Sprintf("/sessions/%d", id))
+}
+
+// sessionView is everything the session page shows (RQ-28).
+type sessionView struct {
+	Project  store.Project
+	Session  store.Session
+	Worker   store.Worker
+	Workers  []store.Worker // the project's workers, for move and reopen
+	Messages []store.Message
+	Task     *store.Task
+	// Busy is set while the allocated worker still holds a run of another
+	// task, which must finish first (RQ-22).
+	Busy   bool
+	Drafts []draftView
+	Names  map[string]string
+	Stamp  string
+}
+
+type sessionData struct {
+	baseData
+	sessionView
+	Problems []string
+}
+
+// draftView is a draft compared with its approved version.
+type draftView struct {
+	Number          int64
+	Draft           store.Version
+	Approved        *store.Version
+	TitleChanged    bool
+	TextChanged     bool
+	PriorityChanged bool
+	Tests           []testDiff
+}
+
+type testDiff struct {
+	Number int64
+	Old    *store.Test
+	New    *store.Test
+	Status string // new, removed, changed or same
+}
+
+func compareDraft(r store.Requirement) draftView {
+	d := draftView{Number: r.Number, Draft: *r.Draft, Approved: r.Approved}
+	old := map[int64]*store.Test{}
+	if a := r.Approved; a != nil {
+		d.TitleChanged = a.Title != d.Draft.Title
+		d.TextChanged = a.Text != d.Draft.Text
+		d.PriorityChanged = a.Priority != d.Draft.Priority
+		for i := range a.Tests {
+			old[a.Tests[i].Number] = &a.Tests[i]
+		}
+	}
+	seen := map[int64]bool{}
+	for i := range d.Draft.Tests {
+		t := &d.Draft.Tests[i]
+		seen[t.Number] = true
+		td := testDiff{Number: t.Number, New: t, Old: old[t.Number], Status: "same"}
+		switch {
+		case td.Old == nil:
+			td.Status = "new"
+		case *td.Old != *t:
+			td.Status = "changed"
+		}
+		d.Tests = append(d.Tests, td)
+	}
+	if r.Approved != nil {
+		for i := range r.Approved.Tests {
+			t := &r.Approved.Tests[i]
+			if !seen[t.Number] {
+				d.Tests = append(d.Tests, testDiff{Number: t.Number, Old: t, Status: "removed"})
+			}
+		}
+	}
+	return d
+}
+
+func (s *Server) loadSessionView(id int64) (sessionView, error) {
+	var v sessionView
+	ss, err := s.store.Session(id)
+	if err != nil {
+		return v, err
+	}
+	v.Session = ss
+	if v.Project, err = s.store.Project(ss.ProjectID); err != nil {
+		return v, err
+	}
+	if v.Worker, err = s.store.Worker(ss.WorkerID); err != nil {
+		return v, err
+	}
+	all, err := s.store.Workers()
+	if err != nil {
+		return v, err
+	}
+	for _, wk := range all {
+		for _, pid := range wk.ProjectIDs {
+			if pid == ss.ProjectID {
+				v.Workers = append(v.Workers, wk)
+			}
+		}
+	}
+	if v.Messages, err = s.store.Messages(id); err != nil {
+		return v, err
+	}
+	if v.Task, err = s.store.OpenWriteTask(id); err != nil {
+		return v, err
+	}
+	if ss.Open() {
+		st, err := s.store.WorkerStatus(ss.WorkerID)
+		if err != nil {
+			return v, err
+		}
+		v.Busy = st.CurrentTaskID != 0 && (v.Task == nil || st.CurrentTaskID != v.Task.ID)
+	}
+	reqs, err := s.store.Requirements(ss.ProjectID)
+	if err != nil {
+		return v, err
+	}
+	for _, r := range reqs {
+		if r.Draft != nil {
+			v.Drafts = append(v.Drafts, compareDraft(r))
+		}
+	}
+	if v.Names, err = s.store.ActorNames(); err != nil {
+		return v, err
+	}
+	return v, nil
+}
+
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "session")
+	if !ok {
+		return
+	}
+	s.renderSession(w, r, id, nil)
+}
+
+func (s *Server) renderSession(w http.ResponseWriter, r *http.Request, id int64, problems []string) {
+	v, err := s.loadSessionView(id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	v.Stamp, _ = s.liveStamp(v)
+	data := sessionData{baseData: s.baseData(r), sessionView: v, Problems: problems}
+	data.Active = "projects"
+	if problems != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	render(w, s.sessionTmpl, "layout", data)
+}
+
+// liveStamp renders the live region and returns a hash of it, so polling
+// can skip the swap when nothing changed.
+func (s *Server) liveStamp(v sessionView) (string, []byte) {
+	v.Stamp = ""
+	var buf bytes.Buffer
+	s.sessionTmpl.ExecuteTemplate(&buf, "session-live-inner", v)
+	sum := sha256.Sum256(buf.Bytes())
+	return hex.EncodeToString(sum[:8]), buf.Bytes()
+}
+
+// handleSessionLive answers the session page's poll: 204 when nothing
+// changed, else the new live region. New replies appear without a reload
+// (RQ-28).
+func (s *Server) handleSessionLive(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "session")
+	if !ok {
+		return
+	}
+	v, err := s.loadSessionView(id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	stamp, _ := s.liveStamp(v)
+	if stamp == r.URL.Query().Get("since") {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	v.Stamp = stamp
+	render(w, s.sessionTmpl, "session-live", v)
+}
+
+func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "session")
+	if !ok {
+		return
+	}
+	who := store.UserActor(sessionFromContext(r.Context()).UserID)
+	workerID, err := s.store.SendMessage(id, who, r.PostFormValue("text"))
+	var verr *store.ValidationError
+	var cerr *store.ConflictError
+	switch {
+	case errors.As(err, &verr):
+		s.renderSession(w, r, id, verr.Problems)
+		return
+	case errors.As(err, &cerr):
+		s.renderSession(w, r, id, []string{cerr.Reason})
+		return
+	case err != nil:
+		actionError(w, r, err)
+		return
+	}
+	s.waiters.wake(workerID)
+	if r.Header.Get("HX-Request") != "" {
+		s.handleSessionLive(w, r)
+		return
+	}
+	redirect(w, r, fmt.Sprintf("/sessions/%d", id))
+}
+
+// sessionAction runs a close, reopen or move and wakes the worker it
+// concerns.
+func (s *Server) sessionAction(do func(sessionID, workerID int64, who string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r, "session")
+		if !ok {
+			return
+		}
+		workerID, _ := strconv.ParseInt(r.PostFormValue("worker"), 10, 64)
+		who := store.UserActor(sessionFromContext(r.Context()).UserID)
+		err := do(id, workerID, who)
+		var cerr *store.ConflictError
+		if errors.As(err, &cerr) {
+			s.renderSession(w, r, id, []string{cerr.Reason})
+			return
+		}
+		if err != nil {
+			actionError(w, r, err)
+			return
+		}
+		if workerID != 0 {
+			s.waiters.wake(workerID)
+		}
+		redirect(w, r, fmt.Sprintf("/sessions/%d", id))
+	}
+}
+
+func (s *Server) closeSession(sessionID, _ int64, who string) error {
+	return s.store.CloseSession(sessionID, who)
+}
+
+func (s *Server) reopenSession(sessionID, workerID int64, _ string) error {
+	return s.store.ReopenSession(sessionID, workerID)
+}
+
+func (s *Server) moveSession(sessionID, workerID int64, who string) error {
+	return s.store.MoveSession(sessionID, workerID, who)
+}

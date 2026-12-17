@@ -3,6 +3,7 @@
   <div><h1>{{if .Input.Number}}Edit R{{.Input.Number}}{{else}}New requirement{{end}}</h1><p class="page-head__sub">{{.Project.Name}} · saved as a draft</p></div>
 </div>
 <form class="form" method="post" action="/projects/{{.Project.ID}}/requirements{{if .Input.Number}}/{{.Input.Number}}/edit{{end}}">
+{{if .Return}}<input type="hidden" name="return" value="{{.Return}}">{{end}}
 <div class="card"><div class="card__body">
   {{template "problems" .Problems}}
   <div class="field"><label class="label" for="title">Title</label><input class="input" id="title" name="title" value="{{.Input.Title}}"></div>

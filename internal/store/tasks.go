@@ -1,0 +1,697 @@
+package store
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Task states (req-task-queue.md, "Task states").
+const (
+	TaskWaiting   = "waiting"
+	TaskReady     = "ready"
+	TaskRunning   = "running"
+	TaskDone      = "done"
+	TaskSkipped   = "skipped"
+	TaskFailed    = "failed"
+	TaskCancelled = "cancelled"
+)
+
+// KindWrite is the only task kind in this slice. Other kinds add their
+// own constant, claim rule and report check.
+const KindWrite = "write"
+
+// Run outcomes.
+const (
+	OutcomeSuccess   = "success"
+	OutcomeFailure   = "failure"
+	OutcomeExpired   = "expired"
+	OutcomeCancelled = "cancelled"
+	OutcomeMoved     = "moved" // the session moved to another worker
+)
+
+// Task is one unit of work a worker can claim.
+type Task struct {
+	ID             int64
+	Kind           string
+	ProjectID      int64
+	SessionID      int64 // write tasks only
+	State          string
+	Priority       int
+	FailedAttempts int
+	CreatedAt      string
+}
+
+// Run is one attempt at a task.
+type Run struct {
+	ID         int64
+	TaskID     int64
+	WorkerID   int64
+	Slot       string
+	StartedAt  string
+	LeaseEnd   string
+	EndedAt    string
+	Outcome    string
+	Summary    string
+	Commit     string
+	LateAt     string
+	LateReport string
+}
+
+// TaskEvent is one task state change.
+type TaskEvent struct {
+	From string
+	To   string
+	At   string
+	Who  string
+	Note string
+}
+
+// slotOf says which of a worker's two lease slots a kind uses (TQ-12).
+func slotOf(kind string) string {
+	if kind == "test" {
+		return "test"
+	}
+	return "work"
+}
+
+// cancellableKinds may be cancelled directly by the human (TQ-43).
+var cancellableKinds = map[string]bool{KindWrite: true}
+
+// ErrNotYourRun means a worker tried to renew or report on a run it does
+// not hold (TQ-19).
+var ErrNotYourRun = errors.New("not your run")
+
+// RunEndedError refuses a renewal or report for a run whose lease has
+// ended (TQ-21). Reason is "expired", "cancelled" or "already_reported".
+type RunEndedError struct{ Reason string }
+
+func (e *RunEndedError) Error() string { return "run has ended: " + e.Reason }
+
+// setTaskState moves a task and records the change. It fails if the task
+// is not in from.
+func setTaskState(tx *sql.Tx, taskID int64, from, to, who, note, now string) error {
+	res, err := tx.Exec(`UPDATE tasks SET state = ? WHERE id = ? AND state = ?`, to, taskID, from)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return conflict(fmt.Sprintf("task %d is not %s", taskID, from))
+	}
+	return addTaskEvent(tx, taskID, from, to, who, note, now)
+}
+
+func addTaskEvent(tx *sql.Tx, taskID int64, from, to, who, note, now string) error {
+	_, err := tx.Exec(`INSERT INTO task_events(task_id, from_state, to_state, at, who, note) VALUES (?, ?, ?, ?, ?, ?)`,
+		taskID, from, to, now, who, note)
+	return err
+}
+
+// createTask adds a task in state ready (no kind in this slice has
+// dependencies) and records its creation.
+func createTask(tx *sql.Tx, kind string, projectID, sessionID int64, who, now string) (int64, error) {
+	var session any
+	if sessionID != 0 {
+		session = sessionID
+	}
+	res, err := tx.Exec(`INSERT INTO tasks(kind, project_id, session_id, state, created_at) VALUES (?, ?, ?, 'ready', ?)`,
+		kind, projectID, session, now)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, addTaskEvent(tx, id, "", TaskReady, who, "created", now)
+}
+
+// failAttempt counts a failed attempt and moves the running task to ready,
+// or to failed once the attempt limit is reached (TQ-14, TQ-17).
+func failAttempt(tx *sql.Tx, taskID int64, limit int, who, note, now string) error {
+	var attempts int
+	if err := tx.QueryRow(`UPDATE tasks SET failed_attempts = failed_attempts + 1 WHERE id = ? RETURNING failed_attempts`, taskID).Scan(&attempts); err != nil {
+		return err
+	}
+	to := TaskReady
+	if attempts >= limit {
+		to = TaskFailed
+	}
+	return setTaskState(tx, taskID, TaskRunning, to, who, note, now)
+}
+
+// endRun ends a run's lease with an outcome.
+func endRun(tx *sql.Tx, runID int64, outcome, now string) error {
+	_, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = ? WHERE id = ? AND ended_at IS NULL`, now, outcome, runID)
+	return err
+}
+
+// expireLeases ends every lease past its end as a failed attempt (TQ-14).
+func expireLeases(tx *sql.Tx, now time.Time, limits Limits) error {
+	rows, err := tx.Query(`SELECT id, task_id FROM runs WHERE ended_at IS NULL AND lease_end <= ?`, ts(now))
+	if err != nil {
+		return err
+	}
+	var due [][2]int64
+	for rows.Next() {
+		var r [2]int64
+		if err := rows.Scan(&r[0], &r[1]); err != nil {
+			rows.Close()
+			return err
+		}
+		due = append(due, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range due {
+		if err := endRun(tx, r[0], OutcomeExpired, ts(now)); err != nil {
+			return err
+		}
+		if err := failAttempt(tx, r[1], limits.AttemptLimit, ServerActor, "lease expired", ts(now)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExpireLeases ends leases that ran out. The sweeper calls it; every
+// worker request also checks first.
+func (s *Store) ExpireLeases() error {
+	limits, err := s.Limits()
+	if err != nil {
+		return err
+	}
+	return s.write(func(tx *sql.Tx) error { return expireLeases(tx, s.Now(), limits) })
+}
+
+// ResumeLeases runs once at start-up, before any lease can expire: every
+// active lease lasts at least one full lease length from now (TQ-35).
+func (s *Store) ResumeLeases() error {
+	limits, err := s.Limits()
+	if err != nil {
+		return err
+	}
+	return s.write(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE runs SET lease_end = MAX(lease_end, ?) WHERE ended_at IS NULL`, ts(s.Now().Add(limits.LeaseLength)))
+		return err
+	})
+}
+
+// Claim is what a worker gets for a claim (TQ-34).
+type Claim struct {
+	Task        Task
+	Run         Run
+	Project     Project
+	EarlierRuns []Run
+	Write       *WriteContext // kind write (RQ-23)
+}
+
+// WriteContext is the extra content of a write claim (RQ-23).
+type WriteContext struct {
+	SessionID    int64
+	Messages     []Message
+	Requirements []Requirement
+}
+
+// Claim gives the worker a task and starts a run, or returns nil for "no
+// task". A worker that already holds a run gets that same run back
+// (TQ-12). One lease per task is enforced by a unique index (TQ-11).
+func (s *Store) Claim(workerID int64) (*Claim, error) {
+	limits, err := s.Limits()
+	if err != nil {
+		return nil, err
+	}
+	var runID int64
+	err = s.write(func(tx *sql.Tx) error {
+		now := s.Now()
+		if err := expireLeases(tx, now, limits); err != nil {
+			return err
+		}
+		err := tx.QueryRow(`SELECT id FROM runs WHERE worker_id = ? AND slot = 'work' AND ended_at IS NULL`, workerID).Scan(&runID)
+		if err == nil {
+			return markReceived(tx, runID)
+		}
+		if err != sql.ErrNoRows {
+			return err
+		}
+		taskID, kind, err := nextTaskFor(tx, workerID)
+		if err != nil || taskID == 0 {
+			return err
+		}
+		res, err := tx.Exec(`INSERT INTO runs(task_id, worker_id, slot, started_at, lease_end) VALUES (?, ?, ?, ?, ?)`,
+			taskID, workerID, slotOf(kind), ts(now), ts(now.Add(limits.LeaseLength)))
+		if isUniqueViolation(err) {
+			return nil // someone else holds it: "no task"
+		}
+		if err != nil {
+			return err
+		}
+		if runID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		if err := setTaskState(tx, taskID, TaskReady, TaskRunning, WorkerActor(workerID), fmt.Sprintf("run %d", runID), ts(now)); err != nil {
+			return err
+		}
+		if err := markReceived(tx, runID); err != nil {
+			return err
+		}
+		return touchSessionOfTask(tx, taskID, ts(now))
+	})
+	if err != nil || runID == 0 {
+		return nil, err
+	}
+	return s.claimContent(runID)
+}
+
+// nextTaskFor picks the task a worker should get next, or 0.
+//
+// A worker allocated to an open writing session gets only that session's
+// write task (RQ-22). Other kinds will be picked here in the order of
+// TQ-10, for workers without a session.
+func nextTaskFor(tx *sql.Tx, workerID int64) (int64, string, error) {
+	var taskID int64
+	var allocated bool
+	err := tx.QueryRow(`SELECT COALESCE(t.id, 0) FROM writing_sessions s
+		JOIN worker_projects wp ON wp.worker_id = s.worker_id AND wp.project_id = s.project_id
+		LEFT JOIN tasks t ON t.session_id = s.id AND t.state = 'ready' AND t.kind = 'write'
+		WHERE s.worker_id = ? AND s.closed_at IS NULL`, workerID).Scan(&taskID)
+	switch {
+	case err == sql.ErrNoRows:
+	case err != nil:
+		return 0, "", err
+	default:
+		allocated = true
+	}
+	if allocated {
+		if taskID == 0 {
+			return 0, "", nil
+		}
+		return taskID, KindWrite, nil
+	}
+	return 0, "", nil
+}
+
+// markReceived records that a write run has received every human message
+// in its session so far (RQ-21).
+func markReceived(tx *sql.Tx, runID int64) error {
+	_, err := tx.Exec(`UPDATE messages SET received_by_run = ?
+		WHERE received_by_run IS NULL AND author = 'human'
+		AND session_id = (SELECT t.session_id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ? AND t.kind = 'write')`, runID, runID)
+	return err
+}
+
+func touchSessionOfTask(tx *sql.Tx, taskID int64, now string) error {
+	_, err := tx.Exec(`UPDATE writing_sessions SET last_activity_at = ? WHERE id = (SELECT session_id FROM tasks WHERE id = ?)`, now, taskID)
+	return err
+}
+
+// claimContent assembles the claim reply for a run.
+func (s *Store) claimContent(runID int64) (*Claim, error) {
+	run, err := s.Run(runID)
+	if err != nil {
+		return nil, err
+	}
+	task, err := s.Task(run.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	project, err := s.Project(task.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := s.Runs(task.ID)
+	if err != nil {
+		return nil, err
+	}
+	c := &Claim{Task: task, Run: run, Project: project}
+	for _, r := range runs {
+		if r.ID != run.ID {
+			c.EarlierRuns = append(c.EarlierRuns, r)
+		}
+	}
+	if task.Kind == KindWrite {
+		msgs, err := s.Messages(task.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		reqs, err := s.Requirements(task.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		c.Write = &WriteContext{SessionID: task.SessionID, Messages: msgs, Requirements: reqs}
+	}
+	return c, nil
+}
+
+// ownRun loads an open or ended run and checks the worker holds it.
+func ownRun(tx *sql.Tx, workerID, runID int64) (Run, Task, error) {
+	run, err := runByID(tx, runID)
+	if err != nil {
+		return run, Task{}, err
+	}
+	if run.WorkerID != workerID {
+		return run, Task{}, ErrNotYourRun
+	}
+	task, err := taskByID(tx, run.TaskID)
+	return run, task, err
+}
+
+// endedReason names why a run's lease is over (TQ-21).
+func endedReason(outcome string) string {
+	switch outcome {
+	case OutcomeExpired:
+		return "expired"
+	case OutcomeCancelled, OutcomeMoved:
+		return "cancelled"
+	}
+	return "already_reported"
+}
+
+// Renew extends a lease by one full lease length from now (TQ-13).
+func (s *Store) Renew(workerID, runID int64) (time.Time, error) {
+	limits, err := s.Limits()
+	if err != nil {
+		return time.Time{}, err
+	}
+	var end time.Time
+	err = s.write(func(tx *sql.Tx) error {
+		now := s.Now()
+		if err := expireLeases(tx, now, limits); err != nil {
+			return err
+		}
+		run, task, err := ownRun(tx, workerID, runID)
+		if err != nil {
+			return err
+		}
+		if run.EndedAt != "" {
+			return &RunEndedError{Reason: endedReason(run.Outcome)}
+		}
+		end = now.Add(limits.LeaseLength)
+		if _, err := tx.Exec(`UPDATE runs SET lease_end = ? WHERE id = ?`, ts(end), runID); err != nil {
+			return err
+		}
+		return touchSessionOfTask(tx, task.ID, ts(now))
+	})
+	return end, err
+}
+
+// Report is a worker's report on a run (TQ-15).
+type Report struct {
+	Outcome string             `json:"outcome"` // success or failure
+	Summary string             `json:"summary"`
+	Commit  string             `json:"commit,omitempty"`
+	Reply   string             `json:"reply,omitempty"`  // write
+	Drafts  []RequirementInput `json:"drafts,omitempty"` // write
+}
+
+// ReportAnswer is the answer to an accepted report. The same bytes are
+// returned for a repeat of it (TQ-22).
+type ReportAnswer struct {
+	Accepted  bool   `json:"accepted"`
+	RunID     int64  `json:"run_id"`
+	TaskState string `json:"task_state"`
+	Drafts    []int  `json:"draft_numbers,omitempty"`
+}
+
+// Hash is the identity of a report, so a resent one can be recognised.
+func (r Report) Hash() string {
+	b, _ := json.Marshal(r)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// SubmitReport takes a worker's report. It returns the JSON answer to
+// send. A refused report changes nothing and the task stays running.
+func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) {
+	limits, err := s.Limits()
+	if err != nil {
+		return nil, err
+	}
+	hash := rep.Hash()
+	var answer []byte
+	err = s.write(func(tx *sql.Tx) error {
+		now := s.Now()
+		if err := expireLeases(tx, now, limits); err != nil {
+			return err
+		}
+		run, task, err := ownRun(tx, workerID, runID)
+		if err != nil {
+			return err
+		}
+		if run.EndedAt != "" {
+			var stored string
+			var storedHash string
+			if err := tx.QueryRow(`SELECT report_hash, report_response FROM runs WHERE id = ?`, runID).Scan(&storedHash, &stored); err != nil {
+				return err
+			}
+			if storedHash == hash {
+				answer = []byte(stored) // TQ-22: same answer, recorded once
+				return nil
+			}
+			return errLate{reason: endedReason(run.Outcome)}
+		}
+
+		problems := checkReport(task.Kind, &rep)
+		if len(problems) > 0 {
+			return &ValidationError{Problems: problems}
+		}
+		a := ReportAnswer{Accepted: true, RunID: runID}
+		who := WorkerActor(workerID)
+		if rep.Outcome == OutcomeSuccess {
+			if task.Kind == KindWrite {
+				nums, err := s.saveDrafts(tx, task.ProjectID, rep.Drafts, who, func(i int) string { return fmt.Sprintf("draft %d", i+1) })
+				if err != nil {
+					return err
+				}
+				for _, n := range nums {
+					a.Drafts = append(a.Drafts, int(n))
+				}
+				if err := finishWrite(tx, task, runID, who, rep.Reply, ts(now)); err != nil {
+					return err
+				}
+			}
+			if err := setTaskState(tx, task.ID, TaskRunning, TaskDone, who, fmt.Sprintf("run %d succeeded", runID), ts(now)); err != nil {
+				return err
+			}
+			if task.Kind == KindWrite {
+				if err := followUpWrite(tx, task, ts(now)); err != nil {
+					return err
+				}
+			}
+		} else if err := failAttempt(tx, task.ID, limits.AttemptLimit, who, fmt.Sprintf("run %d failed", runID), ts(now)); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(`SELECT state FROM tasks WHERE id = ?`, task.ID).Scan(&a.TaskState); err != nil {
+			return err
+		}
+		answer, err = json.Marshal(a)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = ?, summary = ?, commit_sha = ?, report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
+			ts(now), rep.Outcome, rep.Summary, rep.Commit, hash, string(answer), runID); err != nil {
+			return err
+		}
+		return touchSessionOfTask(tx, task.ID, ts(now))
+	})
+	var late errLate
+	if errors.As(err, &late) {
+		// TQ-21: keep the first late report from the run's own worker.
+		if late.reason != "already_reported" {
+			if kerr := s.keepLateReport(runID, rep); kerr != nil {
+				return nil, kerr
+			}
+		}
+		return nil, &RunEndedError{Reason: late.reason}
+	}
+	return answer, err
+}
+
+// errLate rolls back the report transaction before the late report is kept.
+type errLate struct{ reason string }
+
+func (e errLate) Error() string { return "late: " + e.reason }
+
+func (s *Store) keepLateReport(runID int64, rep Report) error {
+	b, err := json.Marshal(rep)
+	if err != nil {
+		return err
+	}
+	return s.write(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE runs SET late_at = ?, late_report = ? WHERE id = ? AND late_at = ''`, ts(s.Now()), string(b), runID)
+		return err
+	})
+}
+
+// checkReport lists what is wrong with a report (TQ-15, RQ-24). Drafts are
+// checked when they are saved.
+func checkReport(kind string, rep *Report) []string {
+	var p []string
+	rep.Summary = strings.TrimSpace(rep.Summary)
+	rep.Reply = strings.TrimSpace(rep.Reply)
+	if rep.Outcome != OutcomeSuccess && rep.Outcome != OutcomeFailure {
+		p = append(p, `outcome must be "success" or "failure"`)
+	}
+	if rep.Summary == "" {
+		p = append(p, "summary is required")
+	}
+	if rep.Outcome == OutcomeSuccess && kind == KindWrite && rep.Reply == "" {
+		p = append(p, "reply is required for a successful write report")
+	}
+	if rep.Outcome == OutcomeFailure && len(rep.Drafts) > 0 {
+		p = append(p, "a failure report cannot carry drafts")
+	}
+	return p
+}
+
+// Cancel moves a task to cancelled at once, ending any run without
+// contacting the worker (TQ-20, TQ-43).
+func (s *Store) Cancel(taskID int64, who string) error {
+	return s.write(func(tx *sql.Tx) error {
+		task, err := taskByID(tx, taskID)
+		if err != nil {
+			return err
+		}
+		if !cancellableKinds[task.Kind] {
+			return conflict(fmt.Sprintf("a %s task can only be cancelled through its epic", task.Kind))
+		}
+		return cancelTask(tx, task, who, "cancelled", ts(s.Now()))
+	})
+}
+
+func cancelTask(tx *sql.Tx, task Task, who, note, now string) error {
+	switch task.State {
+	case TaskWaiting, TaskReady, TaskRunning, TaskFailed:
+	default:
+		return conflict(fmt.Sprintf("task %d is %s and cannot be cancelled", task.ID, task.State))
+	}
+	if _, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = 'cancelled' WHERE task_id = ? AND ended_at IS NULL`, now, task.ID); err != nil {
+		return err
+	}
+	return setTaskState(tx, task.ID, task.State, TaskCancelled, who, note, now)
+}
+
+// Retry moves a failed task back to ready with no failed attempts (TQ-1).
+func (s *Store) Retry(taskID int64, who string) error {
+	return s.write(func(tx *sql.Tx) error {
+		task, err := taskByID(tx, taskID)
+		if err != nil {
+			return err
+		}
+		if task.State != TaskFailed {
+			return conflict(fmt.Sprintf("task %d is %s; only a failed task can be retried", taskID, task.State))
+		}
+		if _, err := tx.Exec(`UPDATE tasks SET failed_attempts = 0 WHERE id = ?`, taskID); err != nil {
+			return err
+		}
+		return setTaskState(tx, taskID, TaskFailed, TaskReady, who, "retried", ts(s.Now()))
+	})
+}
+
+const taskCols = `id, kind, project_id, COALESCE(session_id, 0), state, priority, failed_attempts, created_at`
+
+func scanTask(row interface{ Scan(...any) error }) (Task, error) {
+	var t Task
+	err := row.Scan(&t.ID, &t.Kind, &t.ProjectID, &t.SessionID, &t.State, &t.Priority, &t.FailedAttempts, &t.CreatedAt)
+	return t, err
+}
+
+// Task returns one task, or ErrNotFound.
+func (s *Store) Task(id int64) (Task, error) { return taskByID(s.db, id) }
+
+func taskByID(q querier, id int64) (Task, error) {
+	t, err := scanTask(q.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE id = ?`, id))
+	if err == sql.ErrNoRows {
+		return t, ErrNotFound
+	}
+	return t, err
+}
+
+// Tasks returns a project's tasks, newest first.
+func (s *Store) Tasks(projectID int64) ([]Task, error) {
+	return s.queryTasks(`SELECT `+taskCols+` FROM tasks WHERE project_id = ? ORDER BY id DESC`, projectID)
+}
+
+// FailedTasks returns every failed task, for "Needs you".
+func (s *Store) FailedTasks() ([]Task, error) {
+	return s.queryTasks(`SELECT ` + taskCols + ` FROM tasks WHERE state = 'failed' ORDER BY id`)
+}
+
+func (s *Store) queryTasks(query string, args ...any) ([]Task, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+const runCols = `id, task_id, worker_id, slot, started_at, lease_end, COALESCE(ended_at, ''), outcome, summary, commit_sha, late_at, late_report`
+
+func scanRun(row interface{ Scan(...any) error }) (Run, error) {
+	var r Run
+	err := row.Scan(&r.ID, &r.TaskID, &r.WorkerID, &r.Slot, &r.StartedAt, &r.LeaseEnd, &r.EndedAt, &r.Outcome, &r.Summary, &r.Commit, &r.LateAt, &r.LateReport)
+	return r, err
+}
+
+// Run returns one run, or ErrNotFound.
+func (s *Store) Run(id int64) (Run, error) { return runByID(s.db, id) }
+
+func runByID(q querier, id int64) (Run, error) {
+	r, err := scanRun(q.QueryRow(`SELECT `+runCols+` FROM runs WHERE id = ?`, id))
+	if err == sql.ErrNoRows {
+		return r, ErrNotFound
+	}
+	return r, err
+}
+
+// Runs returns a task's runs, oldest first.
+func (s *Store) Runs(taskID int64) ([]Run, error) {
+	rows, err := s.db.Query(`SELECT `+runCols+` FROM runs WHERE task_id = ? ORDER BY id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// TaskEvents returns a task's state history, oldest first.
+func (s *Store) TaskEvents(taskID int64) ([]TaskEvent, error) {
+	rows, err := s.db.Query(`SELECT from_state, to_state, at, who, note FROM task_events WHERE task_id = ? ORDER BY id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaskEvent
+	for rows.Next() {
+		var e TaskEvent
+		if err := rows.Scan(&e.From, &e.To, &e.At, &e.Who, &e.Note); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
