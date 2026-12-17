@@ -72,6 +72,7 @@ type usage struct {
 	Status        string  `json:"status"`
 	OverageStatus string  `json:"overage_status"`
 	UsingOverage  bool    `json:"using_overage"`
+	OmitWeek      bool    `json:"omit_week,omitempty"`
 }
 
 type draft = worker.Draft

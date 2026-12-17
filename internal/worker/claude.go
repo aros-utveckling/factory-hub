@@ -65,6 +65,9 @@ type Usage struct {
 	OverageStatus string    `json:"overage_status"`
 	UsingOverage  bool      `json:"using_overage"`
 	ReadAt        time.Time `json:"read_at"`
+	// Complete is true when both windows were reported. Usage with a
+	// window missing counts as unknown (WK-20).
+	Complete bool `json:"-"`
 }
 
 // claudeResult is what one Claude run gave.
@@ -350,6 +353,7 @@ func (w *Worker) readEvent(e map[string]json.RawMessage, res *claudeResult) {
 		if okWeek {
 			u.Week, u.WeekReset = week.Utilization, time.Unix(week.ResetsAt, 0)
 		}
+		u.Complete = okFive && okWeek
 		for group, scopes := range info.Scopes {
 			for name, sc := range scopes {
 				if sc.AtLimit {

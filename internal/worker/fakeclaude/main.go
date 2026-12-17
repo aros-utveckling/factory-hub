@@ -45,6 +45,7 @@ type usage struct {
 	Status        string  `json:"status"`
 	OverageStatus string  `json:"overage_status"`
 	UsingOverage  bool    `json:"using_overage"`
+	OmitWeek      bool    `json:"omit_week"`
 }
 
 func main() {
@@ -103,13 +104,17 @@ func main() {
 	emit(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": []string{"Read", "Glob", "Grep"},
 		"plugins": plugins, "skills": []string{}, "model": "fake"})
 	if u := r.Usage; u != nil {
+		windows := map[string]any{
+			"five_hour": map[string]any{"utilization": u.FiveHour, "resetsAt": u.FiveReset, "status": u.Status},
+			"seven_day": map[string]any{"utilization": u.Week, "resetsAt": u.WeekReset, "status": "allowed"},
+		}
+		if u.OmitWeek {
+			delete(windows, "seven_day")
+		}
 		emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{
 			"status": u.Status, "isUsingOverage": u.UsingOverage, "overageStatus": u.OverageStatus,
-			"unifiedWindows": map[string]any{
-				"five_hour": map[string]any{"utilization": u.FiveHour, "resetsAt": u.FiveReset, "status": u.Status},
-				"seven_day": map[string]any{"utilization": u.Week, "resetsAt": u.WeekReset, "status": "allowed"},
-			},
-			"usageScopes": map[string]any{"others": map[string]any{"abc123": map[string]any{"utilization": 1, "at_limit": true}}},
+			"unifiedWindows": windows,
+			"usageScopes":    map[string]any{"others": map[string]any{"abc123": map[string]any{"utilization": 1, "at_limit": true}}},
 		}})
 	}
 	if r.Hang {

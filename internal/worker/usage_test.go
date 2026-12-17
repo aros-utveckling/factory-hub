@@ -255,3 +255,23 @@ func TestGiveBackStopsWhenTheLeaseHasEnded(t *testing.T) {
 		return strings.Contains(e.log.String(), "the lease has ended")
 	})
 }
+
+func TestMissingUsageWindowMeansUnknownUsage(t *testing.T) {
+	e := newEnv(t)
+	half := e.okUsage()
+	half.OmitWeek = true
+	e.script(run{Usage: half, Output: answer("Only the 5-hour window was reported.")})
+	e.send("First.")
+	e.start(e.config())
+	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
+	e.send("Second.")
+	e.waitFor("the give back", 5*time.Second, func() bool {
+		return e.lastRun().Outcome != "" && e.lastRun().Outcome != "success" || len(e.replies()) == 2
+	})
+	if r := e.lastRun(); r.Outcome != "given_back" || !strings.Contains(r.GiveBackReason, "usage could not be read") {
+		t.Fatalf("want the task given back for unknown usage, got %q %q", r.Outcome, r.GiveBackReason)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "state", "usage.json")); err == nil {
+		t.Fatal("half the usage was saved as known")
+	}
+}

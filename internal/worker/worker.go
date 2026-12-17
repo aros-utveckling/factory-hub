@@ -293,15 +293,22 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 // be read (WK-20) or when extra usage is turned on (WK-22).
 func (w *Worker) noteUsage(u *Usage) {
 	now := w.clk.Now()
-	if u == nil {
+	if u == nil || !u.Complete {
+		if u != nil {
+			w.logf("usage: a window is missing (5-hour reset %s, weekly reset %s); usage counts as unknown", stamp(u.FiveReset), stamp(u.WeekReset))
+		}
+		w.remove(usageFile)
 		w.setPause(now.Add(unknownUsagePause), "Claude's usage could not be read; one task will check again after this pause", false)
-		return
+		if u == nil {
+			return
+		}
+	} else {
+		if err := w.save(usageFile, usageState{Usage: u}); err != nil {
+			w.logf("could not save usage: %v", err)
+		}
+		w.logf("usage: 5-hour %s (resets %s), weekly %s (resets %s), status %s, extra usage %s",
+			pct(u.FiveHour), stamp(u.FiveReset), pct(u.Week), stamp(u.WeekReset), u.Status, u.OverageStatus)
 	}
-	if err := w.save(usageFile, usageState{Usage: u}); err != nil {
-		w.logf("could not save usage: %v", err)
-	}
-	w.logf("usage: 5-hour %s (resets %s), weekly %s (resets %s), status %s, extra usage %s",
-		pct(u.FiveHour), stamp(u.FiveReset), pct(u.Week), stamp(u.WeekReset), u.Status, u.OverageStatus)
 	if u.OverageStatus == "allowed" {
 		w.setPause(now.Add(unknownUsagePause), "paid extra usage is turned on for this Claude account; turn it off on claude.ai. One task will check again after this pause", false)
 	}
