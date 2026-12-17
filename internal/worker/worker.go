@@ -218,7 +218,7 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		}
 	}
 	w.logf("run %d: Claude ended: %s", p.RunID, describe(res))
-	if res.Stopped != "stopped" && res.Stopped != "lease lost" {
+	if res.Stopped != "stopped" && res.Stopped != "lease lost" && res.Stopped != "plugin" {
 		w.noteUsage(res.Usage)
 	}
 	now := w.clk.Now()
@@ -486,6 +486,8 @@ func failureReport(summary string) json.RawMessage {
 // ran out of time. Problems mean Claude should correct its answer.
 func buildReport(res claudeResult, limit time.Duration) (json.RawMessage, []string) {
 	switch {
+	case res.Stopped == "plugin":
+		return failureReport(fmt.Sprintf("Claude was stopped: plugin %q loaded, but a worker run allows no plugin other than %s.", res.Plugin, allowedPlugin)), nil
 	case res.Stopped == "time limit":
 		return failureReport(fmt.Sprintf("Claude ran past the run time limit of %s and was stopped.", limit)), nil
 	case res.IsError || res.Subtype != "success":

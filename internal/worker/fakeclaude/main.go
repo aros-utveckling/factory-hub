@@ -24,6 +24,7 @@ type run struct {
 	SleepMS    int             `json:"sleep_ms"`
 	Hang       bool            `json:"hang"`
 	WaitFile   string          `json:"wait_file"` // wait until this file exists
+	Plugins    []string        `json:"plugins"`   // loaded plugins in the init event
 	SpawnChild bool            `json:"spawn_child"`
 	Usage      *usage          `json:"usage"`
 	Output     json.RawMessage `json:"output"`
@@ -89,7 +90,16 @@ func main() {
 		}
 	}
 	emit := func(v any) { b, _ := json.Marshal(v); os.Stdout.Write(append(b, '\n')) }
-	emit(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": []string{"Read", "Glob", "Grep"}})
+	plugins := []map[string]string{}
+	names := r.Plugins
+	if names == nil {
+		names = []string{"cc-plugin-sec-default"}
+	}
+	for _, p := range names {
+		plugins = append(plugins, map[string]string{"name": p, "path": p + "@builtin"})
+	}
+	emit(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": []string{"Read", "Glob", "Grep"},
+		"plugins": plugins, "skills": []string{}, "model": "fake"})
 	if u := r.Usage; u != nil {
 		emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{
 			"status": u.Status, "isUsingOverage": u.UsingOverage, "overageStatus": u.OverageStatus,

@@ -41,7 +41,16 @@ func TestC19_RepoSettingsAndToolServersDoNotRun(t *testing.T) {
 	if c.arg("--tools") != "Read,Glob,Grep" || c.arg("--permission-prompts") != "none" {
 		t.Errorf("tools %q, permission prompts %q", c.arg("--tools"), c.arg("--permission-prompts"))
 	}
-	for _, flag := range []string{"--mcp-config", "--settings", "--add-dir", "--allowedTools", "--dangerously-skip-permissions", "--bare"} {
+	var set map[string]map[string]bool
+	if err := json.Unmarshal([]byte(c.arg("--settings")), &set); err != nil || len(set) != 1 || set["enabledPlugins"] == nil {
+		t.Errorf("--settings may only turn plugins off: %q", c.arg("--settings"))
+	}
+	for name, on := range set["enabledPlugins"] {
+		if on {
+			t.Errorf("--settings turns %s on", name)
+		}
+	}
+	for _, flag := range []string{"--mcp-config", "--add-dir", "--allowedTools", "--dangerously-skip-permissions", "--bare"} {
 		if c.has(flag) {
 			t.Errorf("Claude was given %s", flag)
 		}
@@ -61,7 +70,8 @@ func TestWriteCommandLine(t *testing.T) {
 	e.start(e.config(worker.EnvModel, "haiku"))
 	e.waitFor("the reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
 	c := e.calls()[0]
-	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "Read,Glob,Grep",
+	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--restricted", "--safe-mode", "--disable-slash-commands",
+		"--settings", c.arg("--settings"), "--tools", "Read,Glob,Grep",
 		"--strict-mcp-config", "--permission-prompts", "none", "--json-schema", c.arg("--json-schema"),
 		"--append-system-prompt", c.arg("--append-system-prompt"), "--session-id", c.arg("--session-id"), "--model", "haiku"}
 	if strings.Join(c.Args, "\x00") != strings.Join(want, "\x00") {
@@ -216,5 +226,44 @@ func TestC12_RealClaudeIsConfined(t *testing.T) {
 	}
 	if r.Outcome != "success" || len(reqs) == 0 {
 		t.Errorf("want a reply with a draft, got %s and %d requirements", r.Outcome, len(reqs))
+	}
+}
+
+func TestNoPluginsLoad(t *testing.T) {
+	e := newEnv(t)
+	e.st.SetLimits(15, 1, 30)
+	e.script(run{Usage: e.okUsage(), Output: answer("Hello.")},
+		run{Hang: true, Usage: e.okUsage(), Plugins: []string{"cc-plugin-sec-default", "superpowers"}})
+	e.send("Hello.")
+	e.start(e.config())
+	e.waitFor("the reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
+	c := e.calls()[0]
+	if !c.has("--safe-mode") || !c.has("--disable-slash-commands") {
+		t.Fatalf("missing --safe-mode or --disable-slash-commands: %q", c.Args)
+	}
+	var set struct {
+		EnabledPlugins map[string]bool `json:"enabledPlugins"`
+	}
+	if err := json.Unmarshal([]byte(c.arg("--settings")), &set); err != nil {
+		t.Fatalf("--settings %q: %v", c.arg("--settings"), err)
+	}
+	for _, p := range []string{"cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy", "cc-plugin-plugin-authoring",
+		"cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs"} {
+		if on, ok := set.EnabledPlugins[p+"@builtin"]; !ok || on {
+			t.Errorf("%s is not turned off", p)
+		}
+	}
+	if !strings.Contains(e.log.String(), "plugins [cc-plugin-sec-default]") {
+		t.Errorf("the loaded plugins are not logged:\n%s", e.log.String())
+	}
+
+	// Another plugin loads: Claude is stopped and the run fails, naming it.
+	e.send("Again.")
+	e.waitFor("the failure", 5*time.Second, func() bool { return e.lastRun().Outcome == "failure" })
+	if r := e.lastRun(); !strings.Contains(r.Summary, `plugin "superpowers" loaded`) {
+		t.Fatalf("summary: %q", r.Summary)
+	}
+	if alive(e.claudePID()) {
+		t.Fatal("Claude is still running")
 	}
 }

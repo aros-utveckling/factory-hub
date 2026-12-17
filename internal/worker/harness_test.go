@@ -49,16 +49,17 @@ func TestMain(m *testing.M) {
 
 // run is one scripted fake Claude run (see fakeclaude).
 type run struct {
-	SleepMS    int    `json:"sleep_ms,omitempty"`
-	Hang       bool   `json:"hang,omitempty"`
-	WaitFile   string `json:"wait_file,omitempty"`
-	SpawnChild bool   `json:"spawn_child,omitempty"`
-	Usage      *usage `json:"usage,omitempty"`
-	Output     any    `json:"output,omitempty"`
-	ReadFile   string `json:"read_file,omitempty"`
-	IsError    bool   `json:"is_error,omitempty"`
-	Subtype    string `json:"subtype,omitempty"`
-	Result     string `json:"result,omitempty"`
+	SleepMS    int      `json:"sleep_ms,omitempty"`
+	Hang       bool     `json:"hang,omitempty"`
+	WaitFile   string   `json:"wait_file,omitempty"`
+	Plugins    []string `json:"plugins,omitempty"`
+	SpawnChild bool     `json:"spawn_child,omitempty"`
+	Usage      *usage   `json:"usage,omitempty"`
+	Output     any      `json:"output,omitempty"`
+	ReadFile   string   `json:"read_file,omitempty"`
+	IsError    bool     `json:"is_error,omitempty"`
+	Subtype    string   `json:"subtype,omitempty"`
+	Result     string   `json:"result,omitempty"`
 }
 
 type usage struct {

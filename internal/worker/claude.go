@@ -76,9 +76,11 @@ type claudeResult struct {
 	APIError int
 	Usage    *Usage
 	// Stopped says why the worker stopped Claude: "time limit",
-	// "stopped", "lease lost" or "extra usage". Empty when Claude ended
-	// by itself.
-	Stopped  string
+	// "stopped", "lease lost", "extra usage" or "plugin". Empty when
+	// Claude ended by itself.
+	Stopped string
+	// Plugin is a plugin that loaded although it may not.
+	Plugin   string
 	ExitCode int
 	Stderr   string
 }
@@ -91,11 +93,28 @@ func (r claudeResult) Limited() bool {
 	return r.IsError && (r.APIError == 429 || strings.Contains(strings.ToLower(r.Text), "limit"))
 }
 
+// offPlugins are Claude Code's built-in plugins, turned off for worker
+// runs. cc-plugin-sec-default is the one plugin allowed to load: an
+// organization's managed settings keep it on.
+var offPlugins = []string{"cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy", "cc-plugin-plugin-authoring",
+	"cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs"}
+
+const allowedPlugin = "cc-plugin-sec-default"
+
+func pluginSettings() string {
+	off := map[string]bool{}
+	for _, p := range offPlugins {
+		off[p+"@builtin"] = false
+	}
+	return string(mustJSON(map[string]any{"enabledPlugins": off}))
+}
+
 // claudeArgs is the exact command line for a write run. session is the
 // run's session UUID; resume continues it instead of starting it.
 func (w *Worker) claudeArgs(session string, resume bool, project string) []string {
 	a := []string{"-p", "--output-format", "stream-json", "--verbose",
-		"--restricted", "--tools", "Read,Glob,Grep", "--strict-mcp-config", "--permission-prompts", "none",
+		"--restricted", "--safe-mode", "--disable-slash-commands", "--settings", pluginSettings(),
+		"--tools", "Read,Glob,Grep", "--strict-mcp-config", "--permission-prompts", "none",
 		"--json-schema", answerSchema, "--append-system-prompt", writeRole(project)}
 	if resume {
 		a = append(a, "--resume", session)
@@ -169,6 +188,10 @@ func (w *Worker) runClaude(ctx context.Context, dir string, args []string, promp
 				res.Stopped = "extra usage"
 				kill()
 			}
+			if res.Plugin != "" && res.Stopped == "" {
+				res.Stopped = "plugin"
+				kill()
+			}
 		case <-readDone:
 			readDone = nil
 		case err := <-exited:
@@ -208,6 +231,26 @@ func (w *Worker) readEvent(e map[string]json.RawMessage, res *claudeResult) {
 	var typ string
 	json.Unmarshal(e["type"], &typ)
 	switch typ {
+	case "system":
+		var init struct {
+			Subtype string `json:"subtype"`
+			Model   string `json:"model"`
+			Plugins []struct {
+				Name string `json:"name"`
+			} `json:"plugins"`
+			Skills []string `json:"skills"`
+		}
+		if json.Unmarshal(mustJSON(e), &init) != nil || init.Subtype != "init" {
+			return
+		}
+		names := []string{}
+		for _, p := range init.Plugins {
+			names = append(names, p.Name)
+			if p.Name != allowedPlugin && res.Plugin == "" {
+				res.Plugin = p.Name
+			}
+		}
+		w.logf("Claude started: model %s, plugins %v, %d skills", init.Model, names, len(init.Skills))
 	case "rate_limit_event":
 		var info struct {
 			Status         string `json:"status"`
