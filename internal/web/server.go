@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
@@ -37,6 +38,11 @@ type Server struct {
 	sessions *sessionStore
 	waiters  *waiters
 
+	// stopping is closed when shutdown starts, so waiting claims end at
+	// once instead of holding the server open.
+	stopping chan struct{}
+	stopOnce sync.Once
+
 	loginTmpl       *template.Template
 	homeTmpl        *template.Template
 	projectsTmpl    *template.Template
@@ -61,6 +67,7 @@ func New(cfg Config, st *store.Store) *Server {
 		store:    st,
 		sessions: newSessionStore(),
 		waiters:  newWaiters(),
+		stopping: make(chan struct{}),
 
 		loginTmpl:       parseStandalone("login"),
 		homeTmpl:        parsePage("home.html"),
@@ -116,7 +123,12 @@ func (s *Server) Sweep() {
 	}
 }
 
-func (s *Server) Shutdown(ctx context.Context) error { return s.http.Shutdown(ctx) }
+// Shutdown ends waiting claims with "no task", then stops the server once
+// every request is done.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.stopOnce.Do(func() { close(s.stopping) })
+	return s.http.Shutdown(ctx)
+}
 
 // Handler exposes the routed mux for tests.
 func (s *Server) Handler() http.Handler { return s.http.Handler }

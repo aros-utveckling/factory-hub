@@ -130,6 +130,9 @@ func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-woken:
 		case <-time.After(min(left, recheckEvery)):
+		case <-s.stopping:
+			w.WriteHeader(http.StatusNoContent) // shutting down: claim again later
+			return
 		case <-r.Context().Done():
 			return
 		}

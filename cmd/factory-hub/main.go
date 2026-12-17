@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -89,7 +91,7 @@ func run() error {
 
 	go func() {
 		log.Printf("factory-hub %s (%s) listening on %s (auth: %s, service: %s, data: %s)", version.Version, version.Commit, addr, authURL, serviceKey, dataDir)
-		if err := srv.ListenAndServe(); err != nil {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("factory-hub stopped: %v", err)
 		}
 	}()

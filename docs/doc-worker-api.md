@@ -25,6 +25,7 @@ sequenceDiagram
 ```
 
 - Keep one claim open at a time. A new message reaches a waiting claim within about a second.
+- A waiting claim also ends with 204 when the server shuts down. Retry with a short pause until it is back.
 - Renew at about a third of the lease length. Default lease is 15 minutes.
 - Claiming while you hold a run returns that same run.
 - If a reply is lost, send the same report again. You get the same answer.
