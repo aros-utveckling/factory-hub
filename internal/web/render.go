@@ -15,7 +15,14 @@ var templateFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var tmpl = house.Templates{FS: templateFS, LayoutPath: "templates/layout.html", Funcs: housestyle.Funcs()}
+var tmpl = house.Templates{FS: templateFS, LayoutPath: "templates/layout.html", Funcs: funcs()}
+
+// funcs is house-style's template functions plus this app's own.
+func funcs() template.FuncMap {
+	f := housestyle.Funcs()
+	f["priorities"] = func() []int { return []int{5, 4, 3, 2, 1} }
+	return f
+}
 
 func parsePage(contentFiles ...string) *template.Template {
 	files := make([]string, 0, len(contentFiles))

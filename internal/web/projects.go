@@ -113,7 +113,8 @@ func (s *Server) projectFromPath(w http.ResponseWriter, r *http.Request) (store.
 
 type projectData struct {
 	baseData
-	Project store.Project
+	Project      store.Project
+	Requirements []store.Requirement
 }
 
 func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +122,12 @@ func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := projectData{baseData: s.baseData(r), Project: p}
+	reqs, err := s.store.Requirements(p.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	data := projectData{baseData: s.baseData(r), Project: p, Requirements: reqs}
 	data.Active = "projects"
 	render(w, s.projectTmpl, "layout", data)
 }

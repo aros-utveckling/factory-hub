@@ -13,9 +13,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/aros-utveckling/factory-hub/internal/store"
 	"github.com/aros-utveckling/house-auth-client"
 	"github.com/aros-utveckling/house-style"
-	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
 // Config holds the environment this server needs, mirroring the env vars
@@ -41,6 +41,9 @@ type Server struct {
 	projectFormTmpl *template.Template
 	projectTmpl     *template.Template
 
+	requirementTmpl     *template.Template
+	requirementFormTmpl *template.Template
+
 	http *http.Server
 }
 
@@ -56,6 +59,9 @@ func New(cfg Config, st *store.Store) *Server {
 		projectsTmpl:    parsePage("projects.html"),
 		projectFormTmpl: parsePage("project_form.html"),
 		projectTmpl:     parsePage("project.html"),
+
+		requirementTmpl:     parsePage("requirement.html"),
+		requirementFormTmpl: parsePage("requirement_form.html"),
 	}
 
 	mux := http.NewServeMux()
@@ -102,6 +108,14 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("GET /projects/{project}", s.handleProject)
 	ui("GET /projects/{project}/edit", s.handleProjectEdit)
 	ui("POST /projects/{project}/edit", s.handleProjectUpdate)
+	ui("GET /projects/{project}/requirements/new", s.handleRequirementNew)
+	ui("POST /projects/{project}/requirements", s.handleRequirementCreate)
+	ui("GET /projects/{project}/requirements/{number}", s.handleRequirement)
+	ui("GET /projects/{project}/requirements/{number}/edit", s.handleRequirementEdit)
+	ui("POST /projects/{project}/requirements/{number}/edit", s.handleRequirementUpdate)
+	ui("POST /projects/{project}/requirements/{number}/approve", s.handleRequirementAction((*store.Store).ApproveDraft))
+	ui("POST /projects/{project}/requirements/{number}/discard", s.handleRequirementAction((*store.Store).DiscardDraft))
+	ui("POST /projects/{project}/requirements/{number}/retire", s.handleRequirementAction((*store.Store).RetireRequirement))
 }
 
 // --- session context plumbing ---

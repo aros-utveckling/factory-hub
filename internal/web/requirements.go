@@ -1,0 +1,204 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/aros-utveckling/factory-hub/internal/store"
+)
+
+type requirementFormData struct {
+	baseData
+	Project  store.Project
+	Input    store.RequirementInput
+	Problems []string
+}
+
+// blankTestRows is how many empty test rows the form offers for new tests.
+const blankTestRows = 2
+
+func (s *Server) handleRequirementNew(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	s.renderRequirementForm(w, r, p, store.RequirementInput{Priority: 3}, nil)
+}
+
+func (s *Server) handleRequirementEdit(w http.ResponseWriter, r *http.Request) {
+	p, req, ok := s.requirementFromPath(w, r)
+	if !ok {
+		return
+	}
+	cur := req.Current()
+	in := store.RequirementInput{Number: req.Number, Title: cur.Title, Text: cur.Text, Priority: cur.Priority}
+	for _, t := range cur.Tests {
+		in.Tests = append(in.Tests, store.TestInput{Number: t.Number, Title: t.Title, How: t.How, Expected: t.Expected, Kind: t.Kind()})
+	}
+	s.renderRequirementForm(w, r, p, in, nil)
+}
+
+func (s *Server) renderRequirementForm(w http.ResponseWriter, r *http.Request, p store.Project, in store.RequirementInput, problems []string) {
+	for range blankTestRows {
+		in.Tests = append(in.Tests, store.TestInput{})
+	}
+	data := requirementFormData{baseData: s.baseData(r), Project: p, Input: in, Problems: problems}
+	data.Active = "projects"
+	if problems != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	render(w, s.requirementFormTmpl, "layout", data)
+}
+
+// requirementFromForm reads the requirement form. Test rows whose fields
+// are all empty are left out, which is how a test is removed.
+func requirementFromForm(r *http.Request) store.RequirementInput {
+	r.ParseForm()
+	prio, _ := strconv.Atoi(r.PostFormValue("priority"))
+	in := store.RequirementInput{Title: r.PostFormValue("title"), Text: r.PostFormValue("text"), Priority: prio}
+	f := r.PostForm
+	for i := range f["test_title"] {
+		at := func(key string) string {
+			if i < len(f[key]) {
+				return f[key][i]
+			}
+			return ""
+		}
+		t := store.TestInput{Title: at("test_title"), How: at("test_how"), Expected: at("test_expected"), Kind: at("test_kind")}
+		if strings.TrimSpace(t.Title+t.How+t.Expected+t.Kind) == "" {
+			continue
+		}
+		t.Number, _ = strconv.ParseInt(at("test_number"), 10, 64)
+		in.Tests = append(in.Tests, t)
+	}
+	return in
+}
+
+func (s *Server) handleRequirementCreate(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	s.saveRequirement(w, r, p, requirementFromForm(r))
+}
+
+func (s *Server) handleRequirementUpdate(w http.ResponseWriter, r *http.Request) {
+	p, req, ok := s.requirementFromPath(w, r)
+	if !ok {
+		return
+	}
+	in := requirementFromForm(r)
+	in.Number = req.Number
+	s.saveRequirement(w, r, p, in)
+}
+
+func (s *Server) saveRequirement(w http.ResponseWriter, r *http.Request, p store.Project, in store.RequirementInput) {
+	who := store.UserActor(sessionFromContext(r.Context()).UserID)
+	number, err := s.store.SaveDraft(p.ID, in, who)
+	var verr *store.ValidationError
+	if errors.As(err, &verr) {
+		s.renderRequirementForm(w, r, p, in, verr.Problems)
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, returnTo(r, fmt.Sprintf("/projects/%d/requirements/%d", p.ID, number)))
+}
+
+type requirementData struct {
+	baseData
+	Project     store.Project
+	Requirement store.Requirement
+	Events      []store.RequirementEvent
+	Names       map[string]string
+	Problems    []string
+}
+
+func (s *Server) handleRequirement(w http.ResponseWriter, r *http.Request) {
+	p, req, ok := s.requirementFromPath(w, r)
+	if !ok {
+		return
+	}
+	s.renderRequirement(w, r, p, req, nil)
+}
+
+func (s *Server) renderRequirement(w http.ResponseWriter, r *http.Request, p store.Project, req store.Requirement, problems []string) {
+	events, err := s.store.RequirementEvents(req.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	names, err := s.store.ActorNames()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	data := requirementData{baseData: s.baseData(r), Project: p, Requirement: req, Events: events, Names: names, Problems: problems}
+	data.Active = "projects"
+	if problems != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	render(w, s.requirementTmpl, "layout", data)
+}
+
+// handleRequirementAction approves, discards or retires. Only the human can
+// reach these routes (RQ-1); the worker API has no such action.
+func (s *Server) handleRequirementAction(action func(st *store.Store, projectID, number int64, who string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, req, ok := s.requirementFromPath(w, r)
+		if !ok {
+			return
+		}
+		who := store.UserActor(sessionFromContext(r.Context()).UserID)
+		err := action(s.store, p.ID, req.Number, who)
+		var verr *store.ValidationError
+		var cerr *store.ConflictError
+		switch {
+		case errors.As(err, &verr):
+			s.renderRequirement(w, r, p, req, verr.Problems)
+			return
+		case errors.As(err, &cerr):
+			s.renderRequirement(w, r, p, req, []string{cerr.Reason})
+			return
+		case err != nil:
+			serverError(w, err)
+			return
+		}
+		redirect(w, r, returnTo(r, fmt.Sprintf("/projects/%d/requirements/%d", p.ID, req.Number)))
+	}
+}
+
+// returnTo is the form's "return" path if it is a local one, else def.
+func returnTo(r *http.Request, def string) string {
+	if v := r.FormValue("return"); strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") {
+		return v
+	}
+	return def
+}
+
+func (s *Server) requirementFromPath(w http.ResponseWriter, r *http.Request) (store.Project, store.Requirement, bool) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return p, store.Requirement{}, false
+	}
+	n, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return p, store.Requirement{}, false
+	}
+	req, err := s.store.Requirement(p.ID, n)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return p, req, false
+	}
+	if err != nil {
+		serverError(w, err)
+		return p, req, false
+	}
+	return p, req, true
+}

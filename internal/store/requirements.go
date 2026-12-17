@@ -1,0 +1,546 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+)
+
+// Version states (req-requirements.md, "Requirement versions").
+const (
+	VersionDraft     = "draft"
+	VersionApproved  = "approved"
+	VersionDiscarded = "discarded"
+	VersionReplaced  = "replaced"
+	VersionRetired   = "retired"
+)
+
+// Progress values (RQ-6). Only "uncovered" can occur until epics exist.
+const ProgressUncovered = "uncovered"
+
+// TestInput is one test as a human form or a write report gives it.
+// Number 0 means a new test.
+type TestInput struct {
+	Number   int64  `json:"number,omitempty"`
+	Title    string `json:"title"`
+	How      string `json:"how"`
+	Expected string `json:"expected"`
+	Kind     string `json:"kind"` // "automatic" or "human"
+}
+
+// RequirementInput is a draft to save. Number 0 means a new requirement.
+type RequirementInput struct {
+	Number   int64       `json:"number,omitempty"`
+	Title    string      `json:"title"`
+	Text     string      `json:"text"`
+	Priority int         `json:"priority"`
+	Tests    []TestInput `json:"tests"`
+}
+
+// Test is one test as stored in a version.
+type Test struct {
+	Number    int64
+	Title     string
+	How       string
+	Expected  string
+	Automatic bool
+}
+
+// Kind is "automatic" or "human".
+func (t Test) Kind() string {
+	if t.Automatic {
+		return "automatic"
+	}
+	return "human"
+}
+
+// Version is one version of a requirement, with its tests.
+type Version struct {
+	ID        int64
+	Version   int
+	State     string
+	Title     string
+	Text      string
+	Priority  int
+	Tests     []Test
+	CreatedAt string
+	CreatedBy string
+	UpdatedAt string
+	UpdatedBy string
+}
+
+// Requirement is a requirement with all its versions, newest first.
+type Requirement struct {
+	ID        int64
+	ProjectID int64
+	Number    int64
+	Versions  []Version
+	Draft     *Version
+	Approved  *Version
+	Retired   bool
+	// Progress is empty unless there is an approved version (RQ-6).
+	Progress string
+}
+
+// Current is the version to show first: the draft, else the approved one,
+// else the newest.
+func (r Requirement) Current() Version {
+	switch {
+	case r.Draft != nil:
+		return *r.Draft
+	case r.Approved != nil:
+		return *r.Approved
+	case len(r.Versions) > 0:
+		return r.Versions[0]
+	}
+	return Version{}
+}
+
+// RequirementEvent is one line of a requirement's history.
+type RequirementEvent struct {
+	Version int
+	Action  string
+	At      string
+	Who     string
+}
+
+// progress works out a requirement's progress from the table in
+// req-requirements.md. Without epics only "uncovered" applies.
+func progress(hasApproved bool) string {
+	if !hasApproved {
+		return ""
+	}
+	return ProgressUncovered
+}
+
+// clean trims the input and returns what is wrong with it, each problem
+// prefixed with label.
+func (in *RequirementInput) clean(label string) []string {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Text = strings.TrimSpace(in.Text)
+	var p []string
+	if in.Title == "" {
+		p = append(p, label+": title is required")
+	}
+	if in.Text == "" {
+		p = append(p, label+": text is required")
+	}
+	if in.Priority < 1 || in.Priority > 5 {
+		p = append(p, label+": priority must be 1 to 5")
+	}
+	seen := map[int64]bool{}
+	for i := range in.Tests {
+		t := &in.Tests[i]
+		t.Title = strings.TrimSpace(t.Title)
+		t.How = strings.TrimSpace(t.How)
+		t.Expected = strings.TrimSpace(t.Expected)
+		t.Kind = strings.TrimSpace(t.Kind)
+		tl := fmt.Sprintf("%s: test %d", label, i+1)
+		if t.Number != 0 {
+			tl = fmt.Sprintf("%s: test T%d", label, t.Number)
+			if seen[t.Number] {
+				p = append(p, tl+" is given twice")
+			}
+			seen[t.Number] = true
+		}
+		if t.Title == "" {
+			p = append(p, tl+": title is required")
+		}
+		if t.How == "" {
+			p = append(p, tl+": how to perform it is required")
+		}
+		if t.Expected == "" {
+			p = append(p, tl+": expected result is required")
+		}
+		if t.Kind != "automatic" && t.Kind != "human" {
+			p = append(p, tl+": kind must be automatic or human")
+		}
+	}
+	return p
+}
+
+// SaveDraft creates or edits one requirement as a draft and returns its
+// number. See saveDrafts.
+func (s *Store) SaveDraft(projectID int64, in RequirementInput, who string) (int64, error) {
+	var number int64
+	err := s.write(func(tx *sql.Tx) error {
+		nums, err := s.saveDrafts(tx, projectID, []RequirementInput{in}, who, func(int) string { return "requirement" })
+		if err != nil {
+			return err
+		}
+		number = nums[0]
+		return nil
+	})
+	return number, err
+}
+
+// saveDrafts checks every input first and saves nothing if any is invalid
+// (RQ-24). An input with a number edits that requirement: its draft in
+// place, or a new draft if it has none. Without a number it creates a new
+// requirement. It returns the requirement numbers in input order.
+func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, who string, label func(i int) string) ([]int64, error) {
+	if _, err := projectByID(tx, projectID); err != nil {
+		return nil, err
+	}
+	var problems []string
+	seen := map[int64]bool{}
+	for i := range ins {
+		in := &ins[i]
+		problems = append(problems, in.clean(label(i))...)
+		if in.Number == 0 {
+			continue
+		}
+		if seen[in.Number] {
+			problems = append(problems, fmt.Sprintf("%s: requirement R%d is given twice", label(i), in.Number))
+		}
+		seen[in.Number] = true
+		r, err := requirementByNumber(tx, projectID, in.Number)
+		if err == ErrNotFound {
+			problems = append(problems, fmt.Sprintf("%s: requirement R%d does not exist", label(i), in.Number))
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if r.Retired {
+			problems = append(problems, fmt.Sprintf("%s: requirement R%d is retired", label(i), in.Number))
+		}
+		owned, err := testNumbers(tx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range in.Tests {
+			if t.Number != 0 && !owned[t.Number] {
+				problems = append(problems, fmt.Sprintf("%s: test T%d does not belong to R%d", label(i), t.Number, in.Number))
+			}
+		}
+	}
+	for i, in := range ins {
+		if in.Number == 0 {
+			for _, t := range in.Tests {
+				if t.Number != 0 {
+					problems = append(problems, fmt.Sprintf("%s: a new requirement cannot have test T%d", label(i), t.Number))
+				}
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return nil, &ValidationError{Problems: problems}
+	}
+
+	now := ts(s.Now())
+	nums := make([]int64, len(ins))
+	for i, in := range ins {
+		var reqID int64
+		if in.Number == 0 {
+			n, err := nextNumber(tx, projectID, "next_requirement_number")
+			if err != nil {
+				return nil, err
+			}
+			res, err := tx.Exec(`INSERT INTO requirements(project_id, number, created_at) VALUES (?, ?, ?)`, projectID, n, now)
+			if err != nil {
+				return nil, err
+			}
+			if reqID, err = res.LastInsertId(); err != nil {
+				return nil, err
+			}
+			in.Number = n
+		} else if err := tx.QueryRow(`SELECT id FROM requirements WHERE project_id = ? AND number = ?`, projectID, in.Number).Scan(&reqID); err != nil {
+			return nil, err
+		}
+		nums[i] = in.Number
+
+		var versionID int64
+		action := "edited"
+		err := tx.QueryRow(`SELECT id FROM requirement_versions WHERE requirement_id = ? AND state = 'draft'`, reqID).Scan(&versionID)
+		switch {
+		case err == sql.ErrNoRows:
+			action = "created"
+			res, err := tx.Exec(`INSERT INTO requirement_versions(requirement_id, version, state, title, body, priority, created_at, created_by, updated_at, updated_by)
+				VALUES (?, (SELECT COALESCE(MAX(version), 0) + 1 FROM requirement_versions WHERE requirement_id = ?), 'draft', ?, ?, ?, ?, ?, ?, ?)`,
+				reqID, reqID, in.Title, in.Text, in.Priority, now, who, now, who)
+			if err != nil {
+				return nil, err
+			}
+			if versionID, err = res.LastInsertId(); err != nil {
+				return nil, err
+			}
+		case err != nil:
+			return nil, err
+		default:
+			if _, err := tx.Exec(`UPDATE requirement_versions SET title = ?, body = ?, priority = ?, updated_at = ?, updated_by = ? WHERE id = ?`,
+				in.Title, in.Text, in.Priority, now, who, versionID); err != nil {
+				return nil, err
+			}
+			// A draft is edited in place, tests included.
+			if _, err := tx.Exec(`DELETE FROM test_versions WHERE version_id = ?`, versionID); err != nil {
+				return nil, err
+			}
+		}
+		for _, t := range in.Tests {
+			var testID int64
+			if t.Number == 0 {
+				n, err := nextNumber(tx, projectID, "next_test_number")
+				if err != nil {
+					return nil, err
+				}
+				res, err := tx.Exec(`INSERT INTO tests(project_id, requirement_id, number) VALUES (?, ?, ?)`, projectID, reqID, n)
+				if err != nil {
+					return nil, err
+				}
+				if testID, err = res.LastInsertId(); err != nil {
+					return nil, err
+				}
+			} else if err := tx.QueryRow(`SELECT id FROM tests WHERE requirement_id = ? AND number = ?`, reqID, t.Number).Scan(&testID); err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(`INSERT INTO test_versions(version_id, test_id, title, how, expected, automatic) VALUES (?, ?, ?, ?, ?, ?)`,
+				versionID, testID, t.Title, t.How, t.Expected, t.Kind == "automatic"); err != nil {
+				return nil, err
+			}
+		}
+		if err := addRequirementEvent(tx, reqID, versionID, action, now, who); err != nil {
+			return nil, err
+		}
+	}
+	return nums, nil
+}
+
+// nextNumber takes the next value of a per-project counter, so numbers are
+// never reused (RQ-2, RQ-4).
+func nextNumber(tx *sql.Tx, projectID int64, column string) (int64, error) {
+	var n int64
+	err := tx.QueryRow(`UPDATE projects SET `+column+` = `+column+` + 1 WHERE id = ? RETURNING `+column+` - 1`, projectID).Scan(&n)
+	return n, err
+}
+
+func testNumbers(q querier, requirementID int64) (map[int64]bool, error) {
+	rows, err := q.Query(`SELECT number FROM tests WHERE requirement_id = ?`, requirementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var n int64
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
+}
+
+func addRequirementEvent(tx *sql.Tx, requirementID, versionID int64, action, at, who string) error {
+	_, err := tx.Exec(`INSERT INTO requirement_events(requirement_id, version_id, action, at, who) VALUES (?, ?, ?, ?, ?)`,
+		requirementID, versionID, action, at, who)
+	return err
+}
+
+// ApproveDraft approves a requirement's draft; the approved version it
+// replaces becomes "replaced". Only the human calls this (RQ-1). A draft
+// without a test is refused (RQ-3).
+func (s *Store) ApproveDraft(projectID, number int64, who string) error {
+	return s.write(func(tx *sql.Tx) error {
+		r, err := requirementByNumber(tx, projectID, number)
+		if err != nil {
+			return err
+		}
+		if r.Draft == nil {
+			return conflict(fmt.Sprintf("R%d has no draft to approve", number))
+		}
+		if len(r.Draft.Tests) == 0 {
+			return &ValidationError{Problems: []string{fmt.Sprintf("R%d needs at least one test before it can be approved", number)}}
+		}
+		now := ts(s.Now())
+		if r.Approved != nil {
+			if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'replaced' WHERE id = ?`, r.Approved.ID); err != nil {
+				return err
+			}
+			if err := addRequirementEvent(tx, r.ID, r.Approved.ID, "replaced", now, ServerActor); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'approved' WHERE id = ?`, r.Draft.ID); err != nil {
+			return err
+		}
+		return addRequirementEvent(tx, r.ID, r.Draft.ID, "approved", now, who)
+	})
+}
+
+// DiscardDraft discards a requirement's draft.
+func (s *Store) DiscardDraft(projectID, number int64, who string) error {
+	return s.write(func(tx *sql.Tx) error {
+		r, err := requirementByNumber(tx, projectID, number)
+		if err != nil {
+			return err
+		}
+		if r.Draft == nil {
+			return conflict(fmt.Sprintf("R%d has no draft to discard", number))
+		}
+		if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'discarded' WHERE id = ?`, r.Draft.ID); err != nil {
+			return err
+		}
+		return addRequirementEvent(tx, r.ID, r.Draft.ID, "discarded", ts(s.Now()), who)
+	})
+}
+
+// RetireRequirement retires a requirement's draft and approved version.
+func (s *Store) RetireRequirement(projectID, number int64, who string) error {
+	return s.write(func(tx *sql.Tx) error {
+		r, err := requirementByNumber(tx, projectID, number)
+		if err != nil {
+			return err
+		}
+		if r.Draft == nil && r.Approved == nil {
+			return conflict(fmt.Sprintf("R%d has nothing to retire", number))
+		}
+		now := ts(s.Now())
+		for _, v := range []*Version{r.Draft, r.Approved} {
+			if v == nil {
+				continue
+			}
+			if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'retired' WHERE id = ?`, v.ID); err != nil {
+				return err
+			}
+			if err := addRequirementEvent(tx, r.ID, v.ID, "retired", now, who); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Requirement returns one requirement with all versions, or ErrNotFound.
+func (s *Store) Requirement(projectID, number int64) (Requirement, error) {
+	return requirementByNumber(s.db, projectID, number)
+}
+
+func requirementByNumber(q querier, projectID, number int64) (Requirement, error) {
+	rs, err := loadRequirements(q, projectID, number)
+	if err != nil {
+		return Requirement{}, err
+	}
+	if len(rs) == 0 {
+		return Requirement{}, ErrNotFound
+	}
+	return rs[0], nil
+}
+
+// Requirements returns a project's requirements by number.
+func (s *Store) Requirements(projectID int64) ([]Requirement, error) {
+	return loadRequirements(s.db, projectID, 0)
+}
+
+// loadRequirements loads one requirement (number > 0) or all of them.
+func loadRequirements(q querier, projectID, number int64) ([]Requirement, error) {
+	rows, err := q.Query(`SELECT r.id, r.number, v.id, v.version, v.state, v.title, v.body, v.priority, v.created_at, v.created_by, v.updated_at, v.updated_by
+		FROM requirements r JOIN requirement_versions v ON v.requirement_id = r.id
+		WHERE r.project_id = ? AND (? = 0 OR r.number = ?)
+		ORDER BY r.number, v.version DESC`, projectID, number, number)
+	if err != nil {
+		return nil, err
+	}
+	var out []Requirement
+	byVersion := map[int64]*Version{}
+	for rows.Next() {
+		var reqID, num int64
+		var v Version
+		if err := rows.Scan(&reqID, &num, &v.ID, &v.Version, &v.State, &v.Title, &v.Text, &v.Priority, &v.CreatedAt, &v.CreatedBy, &v.UpdatedAt, &v.UpdatedBy); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].ID != reqID {
+			out = append(out, Requirement{ID: reqID, ProjectID: projectID, Number: num})
+		}
+		r := &out[len(out)-1]
+		r.Versions = append(r.Versions, v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		r := &out[i]
+		for j := range r.Versions {
+			v := &r.Versions[j]
+			byVersion[v.ID] = v
+			switch v.State {
+			case VersionDraft:
+				r.Draft = v
+			case VersionApproved:
+				r.Approved = v
+			case VersionRetired:
+				r.Retired = true
+			}
+		}
+		r.Progress = progress(r.Approved != nil)
+	}
+
+	trows, err := q.Query(`SELECT tv.version_id, t.number, tv.title, tv.how, tv.expected, tv.automatic
+		FROM test_versions tv JOIN tests t ON t.id = tv.test_id
+		WHERE t.project_id = ? ORDER BY t.number`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer trows.Close()
+	for trows.Next() {
+		var versionID int64
+		var t Test
+		if err := trows.Scan(&versionID, &t.Number, &t.Title, &t.How, &t.Expected, &t.Automatic); err != nil {
+			return nil, err
+		}
+		if v := byVersion[versionID]; v != nil {
+			v.Tests = append(v.Tests, t)
+		}
+	}
+	return out, trows.Err()
+}
+
+// RequirementEvents returns a requirement's history, oldest first.
+func (s *Store) RequirementEvents(requirementID int64) ([]RequirementEvent, error) {
+	rows, err := s.db.Query(`SELECT v.version, e.action, e.at, e.who FROM requirement_events e
+		JOIN requirement_versions v ON v.id = e.version_id WHERE e.requirement_id = ? ORDER BY e.id`, requirementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RequirementEvent
+	for rows.Next() {
+		var e RequirementEvent
+		if err := rows.Scan(&e.Version, &e.Action, &e.At, &e.Who); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// DraftRef points to one requirement draft.
+type DraftRef struct {
+	ProjectID   int64
+	ProjectName string
+	Number      int64
+	Title       string
+	UpdatedAt   string
+}
+
+// Drafts returns every requirement draft across projects, for "Needs you".
+func (s *Store) Drafts() ([]DraftRef, error) {
+	rows, err := s.db.Query(`SELECT p.id, p.name, r.number, v.title, v.updated_at
+		FROM requirement_versions v JOIN requirements r ON r.id = v.requirement_id JOIN projects p ON p.id = r.project_id
+		WHERE v.state = 'draft' ORDER BY p.name, r.number`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DraftRef
+	for rows.Next() {
+		var d DraftRef
+		if err := rows.Scan(&d.ProjectID, &d.ProjectName, &d.Number, &d.Title, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

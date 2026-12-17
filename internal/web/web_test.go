@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aros-utveckling/house-style"
 	"github.com/aros-utveckling/factory-hub/internal/clock"
 	"github.com/aros-utveckling/factory-hub/internal/roles"
 	"github.com/aros-utveckling/factory-hub/internal/store"
+	"github.com/aros-utveckling/house-style"
 )
 
 const (

@@ -1,3 +1,8 @@
 :root { --accent: #0d6e66; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #3fb6a8; } }
 [data-theme="dark"] { --accent: #3fb6a8; }
+
+/* factory-hub screens */
+.pre { white-space: pre-wrap; }
+.req-text { white-space: pre-wrap; margin-bottom: var(--sp-3); }
+.page-head__actions form { display: inline; }

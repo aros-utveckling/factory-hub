@@ -1,0 +1,31 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>{{if .Input.Number}}Edit R{{.Input.Number}}{{else}}New requirement{{end}}</h1><p class="page-head__sub">{{.Project.Name}} · saved as a draft</p></div>
+</div>
+<form class="form" method="post" action="/projects/{{.Project.ID}}/requirements{{if .Input.Number}}/{{.Input.Number}}/edit{{end}}">
+<div class="card"><div class="card__body">
+  {{template "problems" .Problems}}
+  <div class="field"><label class="label" for="title">Title</label><input class="input" id="title" name="title" value="{{.Input.Title}}"></div>
+  <div class="field"><label class="label" for="text">Text</label><textarea class="input" id="text" name="text" rows="5">{{.Input.Text}}</textarea></div>
+  <div class="field"><label class="label" for="priority">Priority</label><div class="select"><select id="priority" name="priority">
+    {{range $p := priorities}}<option value="{{$p}}"{{if eq $p $.Input.Priority}} selected{{end}}>{{$p}}{{if eq $p 5}} (highest){{else if eq $p 1}} (lowest){{end}}</option>{{end}}
+  </select></div></div>
+</div></div>
+<h2 class="section-title">Tests</h2>
+<p class="hint">Clear every field of a test to remove it. Empty rows are ignored.</p>
+{{range .Input.Tests}}
+<div class="card test-row"><div class="card__body">
+  <input type="hidden" name="test_number" value="{{if .Number}}{{.Number}}{{end}}">
+  <div class="field"><label class="label">{{if .Number}}T{{.Number}} title{{else}}New test title{{end}}</label><input class="input" name="test_title" value="{{.Title}}"></div>
+  <div class="field"><label class="label">How to perform it</label><textarea class="input" name="test_how" rows="2">{{.How}}</textarea></div>
+  <div class="field"><label class="label">Expected result</label><textarea class="input" name="test_expected" rows="2">{{.Expected}}</textarea></div>
+  <div class="field"><label class="label">Kind</label><div class="select"><select name="test_kind">
+    <option value=""{{if eq .Kind ""}} selected{{end}}>Choose…</option>
+    <option value="automatic"{{if eq .Kind "automatic"}} selected{{end}}>Automatic</option>
+    <option value="human"{{if eq .Kind "human"}} selected{{end}}>Performed by the human</option>
+  </select></div></div>
+</div></div>
+{{end}}
+<div class="form-actions"><button class="btn btn--primary" type="submit">Save draft</button><a class="btn" href="/projects/{{.Project.ID}}{{if .Input.Number}}/requirements/{{.Input.Number}}{{end}}">Cancel</a></div>
+</form>
+{{end}}

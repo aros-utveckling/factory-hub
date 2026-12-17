@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	house "github.com/aros-utveckling/house-app/store"
 	"github.com/aros-utveckling/factory-hub/internal/clock"
+	house "github.com/aros-utveckling/house-app/store"
 )
 
 //go:embed schema/*.sql

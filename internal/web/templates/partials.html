@@ -1,1 +1,13 @@
 {{define "problems"}}{{if .}}<div class="alert alert--danger" role="alert">{{icon "alert-circle"}}<div>{{range .}}<div>{{.}}</div>{{end}}</div></div>{{end}}{{end}}
+{{define "state"}}<span class="badge{{if eq . "approved" "done"}} badge--success{{else if eq . "draft" "ready" "running"}} badge--accent{{else if eq . "failed"}} badge--danger{{end}}">{{.}}</span>{{end}}
+{{define "progress"}}<span class="badge badge--warning">{{.}}</span>{{end}}
+{{define "version"}}
+<div class="req-text">{{.Text}}</div>
+<p class="muted">Priority {{.Priority}}</p>
+{{if .Tests}}
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>Test</th><th>How</th><th>Expected</th><th>Kind</th></tr></thead>
+  <tbody>{{range .Tests}}<tr><td><strong>T{{.Number}}</strong> {{.Title}}</td><td class="pre">{{.How}}</td><td class="pre">{{.Expected}}</td><td>{{.Kind}}</td></tr>{{end}}</tbody>
+</table></div>
+{{else}}<p class="muted">No tests.</p>{{end}}
+{{end}}
