@@ -135,3 +135,6 @@ func WorkerActor(id int64) string { return "worker:" + itoa(id) }
 const ServerActor = "server"
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// DB exposes the database for tests that check what is stored.
+func (s *Store) DB() *sql.DB { return s.db }

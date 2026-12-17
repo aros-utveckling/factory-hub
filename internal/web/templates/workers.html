@@ -1,0 +1,30 @@
+{{define "content"}}
+<div class="page-head"><div><h1>Workers</h1></div></div>
+{{template "problems" .Problems}}
+<div class="card">
+  {{if .Workers}}
+  <div class="table-wrap"><table class="table table--hover">
+    <thead><tr><th>Name</th><th>Last contact</th><th>Current task</th><th>Writing session</th><th>Capabilities</th></tr></thead>
+    <tbody>{{range .Workers}}
+      <tr><td><a href="/workers/{{.ID}}">{{.Name}}</a>{{if .Revoked}} <span class="badge badge--danger">revoked</span>{{end}}</td>
+        <td class="num">{{if .LastContactAt}}{{.LastContactAt}}{{else}}never{{end}}</td>
+        <td>{{if .Status.CurrentTaskID}}<a href="/tasks/{{.Status.CurrentTaskID}}">#{{.Status.CurrentTaskID}} {{.Status.CurrentTaskKind}}</a>{{else}}<span class="muted">none</span>{{end}}</td>
+        <td>{{if .Status.SessionID}}<a href="/sessions/{{.Status.SessionID}}">allocated</a>{{else}}<span class="muted">no</span>{{end}}</td>
+        <td>{{range .Capabilities}}<span class="chip">{{.}}</span> {{end}}</td></tr>
+    {{end}}</tbody>
+  </table></div>
+  {{else}}<div class="card__body"><div class="empty">No workers yet.</div></div>{{end}}
+  <div class="card__foot">
+    <form class="form-inline" method="post" action="/workers"><input class="input" name="name" placeholder="Worker name" aria-label="Worker name"><button class="btn btn--primary">{{icon "plus"}}Create worker</button></form>
+  </div>
+</div>
+<div class="card">
+  <div class="card__head"><h2>Capability list</h2></div>
+  <div class="card__body">
+    {{range .Capabilities}}<form class="form-inline" method="post" action="/capabilities/delete"><input type="hidden" name="name" value="{{.}}"><span class="chip">{{.}}</span><button class="btn-icon btn-icon--sm" aria-label="Remove {{.}}">{{icon "x"}}</button></form>{{else}}<p class="muted">The list is empty.</p>{{end}}
+  </div>
+  <div class="card__foot">
+    <form class="form-inline" method="post" action="/capabilities"><input class="input" name="name" placeholder="for example godot" aria-label="Capability"><button class="btn">Add capability</button></form>
+  </div>
+</div>
+{{end}}

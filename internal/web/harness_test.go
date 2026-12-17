@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -89,3 +90,5 @@ func (h *harness) project(name string) int64 {
 	}
 	return id
 }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

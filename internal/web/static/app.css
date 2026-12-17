@@ -6,3 +6,10 @@
 .pre { white-space: pre-wrap; }
 .req-text { white-space: pre-wrap; margin-bottom: var(--sp-3); }
 .page-head__actions form { display: inline; }
+
+/* factory-hub screens */
+.pre { white-space: pre-wrap; }
+.req-text { white-space: pre-wrap; margin-bottom: var(--sp-3); }
+.page-head__actions form { display: inline; }
+.form-inline { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-2) var(--sp-2) 0; }
+.token { user-select: all; word-break: break-all; }

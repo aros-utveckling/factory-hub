@@ -4,6 +4,7 @@ import (
 	"embed"
 	"html/template"
 	"net/http"
+	"slices"
 
 	house "github.com/aros-utveckling/house-app/web"
 	"github.com/aros-utveckling/house-style"
@@ -21,6 +22,8 @@ var tmpl = house.Templates{FS: templateFS, LayoutPath: "templates/layout.html", 
 func funcs() template.FuncMap {
 	f := housestyle.Funcs()
 	f["priorities"] = func() []int { return []int{5, 4, 3, 2, 1} }
+	f["has"] = func(list []string, v string) bool { return slices.Contains(list, v) }
+	f["hasID"] = func(list []int64, v int64) bool { return slices.Contains(list, v) }
 	return f
 }
 

@@ -1,0 +1,32 @@
+{{define "content"}}
+{{$w := .Worker}}
+<div class="page-head">
+  <div><h1>{{$w.Name}}</h1><p class="page-head__sub">Last contact {{if $w.LastContactAt}}{{$w.LastContactAt}}{{else}}never{{end}}{{if $w.Revoked}} · <span class="badge badge--danger">token revoked</span>{{end}}</p></div>
+  <div class="page-head__actions">
+    <form method="post" action="/workers/{{$w.ID}}/token"><button class="btn">{{icon "key"}}{{if $w.Revoked}}Issue token{{else}}Replace token{{end}}</button></form>
+    {{if not $w.Revoked}}<form method="post" action="/workers/{{$w.ID}}/revoke"><button class="btn btn--danger">Revoke token</button></form>{{end}}
+  </div>
+</div>
+{{template "problems" .Problems}}
+{{if .Token}}
+<div class="alert alert--warning" role="status">{{icon "key"}}<div><strong>Copy this token now. It is not shown again.</strong><div><code class="token">{{.Token}}</code></div></div></div>
+{{end}}
+<div class="card"><div class="card__body">
+  <dl class="kv">
+    <dt>Current task</dt><dd>{{if .Status.CurrentTaskID}}<a href="/tasks/{{.Status.CurrentTaskID}}">#{{.Status.CurrentTaskID}} {{.Status.CurrentTaskKind}}</a>{{else}}none{{end}}</dd>
+    <dt>Writing session</dt><dd>{{if .Status.SessionID}}<a href="/sessions/{{.Status.SessionID}}">allocated</a>{{else}}not allocated{{end}}</dd>
+  </dl>
+</div></div>
+<form method="post" action="/workers/{{$w.ID}}/access">
+<div class="card">
+  <div class="card__head"><h2>Capabilities and projects</h2></div>
+  <div class="card__body">
+    <h3 class="section-title">Capabilities</h3>
+    {{range .Capabilities}}<label class="check"><input type="checkbox" name="capability" value="{{.}}"{{if has $w.Capabilities .}} checked{{end}}>{{.}}</label>{{else}}<p class="muted">The capability list is empty. Add names on the <a href="/workers">workers page</a>.</p>{{end}}
+    <h3 class="section-title">Projects</h3>
+    {{range .Projects}}<label class="check"><input type="checkbox" name="project" value="{{.ID}}"{{if hasID $w.ProjectIDs .ID}} checked{{end}}>{{.Name}}</label>{{else}}<p class="muted">No projects yet.</p>{{end}}
+  </div>
+  <div class="card__foot"><button class="btn btn--primary">Save</button></div>
+</div>
+</form>
+{{end}}

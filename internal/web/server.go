@@ -43,6 +43,8 @@ type Server struct {
 
 	requirementTmpl     *template.Template
 	requirementFormTmpl *template.Template
+	workersTmpl         *template.Template
+	workerTmpl          *template.Template
 
 	http *http.Server
 }
@@ -62,6 +64,8 @@ func New(cfg Config, st *store.Store) *Server {
 
 		requirementTmpl:     parsePage("requirement.html"),
 		requirementFormTmpl: parsePage("requirement_form.html"),
+		workersTmpl:         parsePage("workers.html"),
+		workerTmpl:          parsePage("worker.html"),
 	}
 
 	mux := http.NewServeMux()
@@ -116,6 +120,17 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /projects/{project}/requirements/{number}/approve", s.handleRequirementAction((*store.Store).ApproveDraft))
 	ui("POST /projects/{project}/requirements/{number}/discard", s.handleRequirementAction((*store.Store).DiscardDraft))
 	ui("POST /projects/{project}/requirements/{number}/retire", s.handleRequirementAction((*store.Store).RetireRequirement))
+	ui("GET /workers", s.handleWorkers)
+	ui("POST /workers", s.handleWorkerCreate)
+	ui("GET /workers/{worker}", s.handleWorker)
+	ui("POST /workers/{worker}/token", s.handleWorkerToken)
+	ui("POST /workers/{worker}/revoke", s.handleWorkerRevoke)
+	ui("POST /workers/{worker}/access", s.handleWorkerAccess)
+	ui("POST /capabilities", s.handleCapabilityAdd)
+	ui("POST /capabilities/delete", s.handleCapabilityRemove)
+
+	api := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.requireWorker(h)) }
+	api("GET /api/worker/me", s.handleAPIMe)
 }
 
 // --- session context plumbing ---
