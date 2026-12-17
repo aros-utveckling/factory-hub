@@ -132,6 +132,42 @@ func pluginSettings() string {
 	return string(mustJSON(map[string]any{"enabledPlugins": off}))
 }
 
+// loginSigns and temporarySigns are parts of Claude's error text. They
+// decide only between failure and give back, never whether a usage limit
+// was reached.
+var (
+	loginSigns     = []string{"/login", "oauth token has expired", "token has expired", "invalid api key", "authentication_error", "not logged in", "invalid bearer token"}
+	temporarySigns = []string{"overloaded", "api error: 5", "rate_limit_error", "connection error", "request timed out", "econnrefused", "econnreset",
+		"enotfound", "etimedout", "eai_again", "fetch failed", "socket hang up", "network error", "internal server error", "service unavailable", "bad gateway"}
+)
+
+// trouble says why a failed run is not the task's fault: "login" when
+// Claude's login expired or is invalid, "temporary" for no network, a
+// server error, overload or a rate limit that is not a usage limit
+// (WK-27). Empty for any other ending. Check Limited first.
+func (r claudeResult) trouble() string {
+	if !r.IsError && r.Subtype == "success" {
+		return ""
+	}
+	text := strings.ToLower(r.Text + " " + r.Stderr)
+	switch {
+	case r.APIError == 401 || r.APIError == 403 || containsAny(text, loginSigns):
+		return "login"
+	case r.APIError == 429 || r.APIError >= 500 || containsAny(text, temporarySigns):
+		return "temporary"
+	}
+	return ""
+}
+
+func containsAny(s string, parts []string) bool {
+	for _, p := range parts {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // claudeArgs is the exact command line for a write run. session is the
 // run's session UUID; resume continues it instead of starting it.
 func (w *Worker) claudeArgs(session string, resume bool, project string) []string {

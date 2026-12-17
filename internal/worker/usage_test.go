@@ -1,6 +1,7 @@
 package worker_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,5 +149,45 @@ func TestOtherLimitsAreNormalFailures(t *testing.T) {
 				t.Fatalf("want a failure naming the error, got %q: %q %q", r.Outcome, r.Summary, r.GiveBackReason)
 			}
 		})
+	}
+}
+
+func TestC21_TemporaryErrorsAndExpiredLoginGiveBack(t *testing.T) {
+	e := newEnv(t)
+	errs := []run{
+		{Usage: e.okUsage(), IsError: true, APIError: 529, Result: "API Error: 529 Overloaded"},
+		{IsError: true, APIError: 401, Result: "OAuth token has expired. Please run /login"},
+		{Usage: e.okUsage(), IsError: true, APIError: 429, Result: "API Error: 429 rate_limit_error"},
+		{IsError: true, Result: "API Error: Connection error (ECONNREFUSED)"},
+		{Usage: e.okUsage(), IsError: true, APIError: 500, Result: "API Error: 500 Internal server error"},
+	}
+	e.script(append(errs, run{Usage: e.okUsage(), Output: answer("Finally.")})...)
+	e.send("Hello.")
+	e.start(e.config())
+	waits := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute}
+	for i, wait := range waits {
+		e.advanceUntil(fmt.Sprintf("give back %d", i+1), 30*time.Second, 20*time.Minute, func() bool {
+			return len(e.runs(e.lastTask().ID)) == i+1 && e.lastRun().Outcome == "given_back"
+		})
+		r, task := e.lastRun(), e.lastTask()
+		if task.FailedAttempts != 0 || task.State != "ready" {
+			t.Fatalf("try %d: task %s with %d failed attempts", i+1, task.State, task.FailedAttempts)
+		}
+		if got := store.ParseTime(r.AvailableAt).Sub(store.ParseTime(r.EndedAt)); got != wait {
+			t.Fatalf("try %d: can work again after %s, want %s (%q)", i+1, got, wait, r.GiveBackReason)
+		}
+		login := strings.Contains(r.GiveBackReason, "must log in again")
+		if login != (i == 1) {
+			t.Fatalf("try %d: reason %q", i+1, r.GiveBackReason)
+		}
+		// Nothing is claimed before the wait is over.
+		e.advanceFor(wait-30*time.Second, 30*time.Second)
+		if n := len(e.runs(task.ID)); n != i+1 {
+			t.Fatalf("try %d: claimed again before the wait was over", i+1)
+		}
+	}
+	e.advanceUntil("the reply", 30*time.Second, 2*time.Minute, func() bool { return len(e.replies()) == 1 })
+	if task := e.lastTask(); task.FailedAttempts != 0 || task.State != "done" {
+		t.Fatalf("task %s with %d failed attempts", task.State, task.FailedAttempts)
 	}
 }

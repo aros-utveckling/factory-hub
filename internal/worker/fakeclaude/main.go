@@ -26,6 +26,7 @@ type run struct {
 	WaitFile   string          `json:"wait_file"`  // wait until this file exists
 	Plugins    []string        `json:"plugins"`    // loaded plugins in the init event
 	PaddingKB  int             `json:"padding_kb"` // assistant text written just before the result
+	APIError   int             `json:"api_error"`  // api_error_status in the result
 	SpawnChild bool            `json:"spawn_child"`
 	Usage      *usage          `json:"usage"`
 	Output     json.RawMessage `json:"output"`
@@ -141,6 +142,9 @@ func main() {
 		subtype = "success"
 	}
 	res := map[string]any{"type": "result", "subtype": subtype, "is_error": r.IsError, "result": r.Result, "session_id": session}
+	if r.APIError != 0 {
+		res["api_error_status"] = r.APIError
+	}
 	if len(out) > 0 && string(out) != "null" {
 		res["structured_output"] = out
 	}

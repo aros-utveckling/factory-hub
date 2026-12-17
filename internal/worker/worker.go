@@ -29,8 +29,11 @@ type Worker struct {
 	hub *hub
 	log *log.Logger
 
-	gitFails  int
-	gitWait   time.Time
+	gitFails    int
+	claudeFails int
+	// retryWait is when the worker may claim again after a git or a
+	// passing Claude failure. It is not kept across a restart.
+	retryWait time.Time
 	pauseSeen time.Time
 }
 
@@ -70,8 +73,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.sleepUntil(ctx, until)
 			continue
 		}
-		if w.clk.Now().Before(w.gitWait) {
-			w.sleepUntil(ctx, w.gitWait)
+		if w.clk.Now().Before(w.retryWait) {
+			w.sleepUntil(ctx, w.retryWait)
 			continue
 		}
 		asked := time.Now()
@@ -133,12 +136,12 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 			return
 		}
 		w.gitFails++
-		w.gitWait = w.clk.Now().Add(gitRetry(w.gitFails))
+		w.retryWait = w.clk.Now().Add(retryAfter(w.gitFails))
 		w.logf("repo update for project %q failed: %s", c.Project.Name, cleanErr(err))
-		w.giveBack(c.RunID, "could not update the project's repo: "+cleanErr(err), w.gitWait)
+		w.giveBack(c.RunID, "could not update the project's repo: "+cleanErr(err), w.retryWait)
 		return
 	}
-	w.gitFails, w.gitWait = 0, time.Time{}
+	w.gitFails = 0
 
 	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Session: newUUID()}
 	w.logf("run %d: starting Claude in %s", c.RunID, dir)
@@ -218,10 +221,17 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		}
 	}
 	w.logf("run %d: Claude ended: %s", p.RunID, describe(res))
-	if res.Stopped != "stopped" && res.Stopped != "lease lost" && res.Stopped != "plugin" {
+	trouble := ""
+	if res.Stopped == "" && !res.Limited() {
+		trouble = res.trouble()
+	}
+	if res.Stopped != "stopped" && res.Stopped != "lease lost" && res.Stopped != "plugin" && (trouble == "" || res.Usage != nil) {
 		w.noteUsage(res.Usage)
 	}
 	now := w.clk.Now()
+	if trouble == "" {
+		w.claudeFails = 0
+	}
 	switch {
 	case res.Stopped == "lease lost" || res.Stopped == "stopped":
 		w.remove(pendingFile)
@@ -238,6 +248,17 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		}
 		w.remove(pendingFile)
 		w.setPause(until, reason)
+		w.giveBack(p.RunID, reason, until)
+		return true
+	case trouble != "":
+		w.claudeFails++
+		until := now.Add(retryAfter(w.claudeFails))
+		w.retryWait = until
+		reason := "Claude had a temporary error (" + clip(res.Text, 120) + "); the worker will try again"
+		if trouble == "login" {
+			reason = "Claude's login on the worker machine has expired or is invalid. The human must log in again there: run claude auth login, or set a new " + EnvOAuthToken + "."
+		}
+		w.remove(pendingFile)
 		w.giveBack(p.RunID, reason, until)
 		return true
 	}

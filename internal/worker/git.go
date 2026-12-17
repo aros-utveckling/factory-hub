@@ -81,9 +81,10 @@ func (w *Worker) git(ctx context.Context, dir string, args ...string) error {
 	return nil
 }
 
-// gitRetry is how long to wait after the n-th git failure in a row:
-// 1, 2, 4, 8, then 15 minutes (WK-23).
-func gitRetry(n int) time.Duration {
+// retryAfter is how long to wait after the n-th failure in a row of git
+// or of Claude for a passing reason: 1, 2, 4, 8, then 15 minutes (WK-23,
+// WK-27).
+func retryAfter(n int) time.Duration {
 	d := time.Minute << min(n-1, 4)
 	return min(d, 15*time.Minute)
 }
