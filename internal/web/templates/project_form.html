@@ -1,0 +1,15 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>{{if .Project.ID}}Edit {{.Project.Name}}{{else}}New project{{end}}</h1></div>
+</div>
+<div class="card"><div class="card__body">
+  {{template "problems" .Problems}}
+  <form class="form" method="post" action="{{if .Project.ID}}/projects/{{.Project.ID}}/edit{{else}}/projects{{end}}">
+    <div class="field"><label class="label" for="name">Name</label><input class="input" id="name" name="name" value="{{.Project.Name}}"></div>
+    <div class="field"><label class="label" for="repo_url">Git repo URL</label><input class="input" id="repo_url" name="repo_url" value="{{.Project.RepoURL}}"></div>
+    <div class="field"><label class="label" for="base_branch">Base branch</label><input class="input" id="base_branch" name="base_branch" value="{{.Project.BaseBranch}}" placeholder="main"></div>
+    <div class="field"><label class="label" for="test_approach">Test approach</label><textarea class="input" id="test_approach" name="test_approach">{{.Project.TestApproach}}</textarea><span class="hint">How this project is tested, for example unit tests only.</span></div>
+    <div class="form-actions"><button class="btn btn--primary" type="submit">Save</button><a class="btn" href="{{if .Project.ID}}/projects/{{.Project.ID}}{{else}}/projects{{end}}">Cancel</a></div>
+  </form>
+</div></div>
+{{end}}

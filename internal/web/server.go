@@ -35,8 +35,11 @@ type Server struct {
 	store    *store.Store
 	sessions *sessionStore
 
-	loginTmpl *template.Template
-	homeTmpl  *template.Template
+	loginTmpl       *template.Template
+	homeTmpl        *template.Template
+	projectsTmpl    *template.Template
+	projectFormTmpl *template.Template
+	projectTmpl     *template.Template
 
 	http *http.Server
 }
@@ -48,8 +51,11 @@ func New(cfg Config, st *store.Store) *Server {
 		store:    st,
 		sessions: newSessionStore(),
 
-		loginTmpl: parseStandalone("login"),
-		homeTmpl:  parsePage("home.html"),
+		loginTmpl:       parseStandalone("login"),
+		homeTmpl:        parsePage("home.html"),
+		projectsTmpl:    parsePage("projects.html"),
+		projectFormTmpl: parsePage("project_form.html"),
+		projectTmpl:     parsePage("project.html"),
 	}
 
 	mux := http.NewServeMux()
@@ -87,9 +93,15 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// dashboard-launch target (?homeauth_token=...) — see handleRoot.
 	mux.HandleFunc("GET /{$}", s.handleRoot)
 
-	// Add your app's routes here, each wrapped in s.requireSession(...).
-	// Follow the house style: handlers branch on the "HX-Request" header —
-	// render an HTML fragment for htmx, otherwise redirect (303).
+	// App routes. Every one needs a browser session; worker routes live
+	// under /api/worker and need a worker token instead (TQ-8).
+	ui := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.requireSession(h)) }
+	ui("GET /projects", s.handleProjects)
+	ui("GET /projects/new", s.handleProjectNew)
+	ui("POST /projects", s.handleProjectCreate)
+	ui("GET /projects/{project}", s.handleProject)
+	ui("GET /projects/{project}/edit", s.handleProjectEdit)
+	ui("POST /projects/{project}/edit", s.handleProjectUpdate)
 }
 
 // --- session context plumbing ---

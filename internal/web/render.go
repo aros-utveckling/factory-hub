@@ -22,6 +22,7 @@ func parsePage(contentFiles ...string) *template.Template {
 	for _, f := range contentFiles {
 		files = append(files, "templates/"+f)
 	}
+	files = append(files, "templates/partials.html")
 	return tmpl.Page(files...)
 }
 

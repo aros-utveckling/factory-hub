@@ -1,0 +1,127 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/aros-utveckling/factory-hub/internal/store"
+)
+
+type projectsData struct {
+	baseData
+	Projects []store.Project
+}
+
+func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
+	projects, err := s.store.Projects()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	data := projectsData{baseData: s.baseData(r), Projects: projects}
+	data.Active = "projects"
+	render(w, s.projectsTmpl, "layout", data)
+}
+
+type projectFormData struct {
+	baseData
+	Project  store.Project
+	Problems []string
+}
+
+func (s *Server) handleProjectNew(w http.ResponseWriter, r *http.Request) {
+	data := projectFormData{baseData: s.baseData(r)}
+	data.Active = "projects"
+	render(w, s.projectFormTmpl, "layout", data)
+}
+
+func projectFromForm(r *http.Request) store.Project {
+	return store.Project{
+		Name:         r.PostFormValue("name"),
+		RepoURL:      r.PostFormValue("repo_url"),
+		BaseBranch:   r.PostFormValue("base_branch"),
+		TestApproach: r.PostFormValue("test_approach"),
+	}
+}
+
+func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
+	p := projectFromForm(r)
+	id, err := s.store.CreateProject(p)
+	if err != nil {
+		s.projectFormError(w, r, p, err)
+		return
+	}
+	redirect(w, r, "/projects/"+strconv.FormatInt(id, 10))
+}
+
+func (s *Server) handleProjectEdit(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	data := projectFormData{baseData: s.baseData(r), Project: p}
+	data.Active = "projects"
+	render(w, s.projectFormTmpl, "layout", data)
+}
+
+func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request) {
+	old, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	p := projectFromForm(r)
+	p.ID = old.ID
+	if err := s.store.UpdateProject(p); err != nil {
+		s.projectFormError(w, r, p, err)
+		return
+	}
+	redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10))
+}
+
+func (s *Server) projectFormError(w http.ResponseWriter, r *http.Request, p store.Project, err error) {
+	var verr *store.ValidationError
+	if !errors.As(err, &verr) {
+		serverError(w, err)
+		return
+	}
+	data := projectFormData{baseData: s.baseData(r), Project: p, Problems: verr.Problems}
+	data.Active = "projects"
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	render(w, s.projectFormTmpl, "layout", data)
+}
+
+// projectFromPath loads the project named by {project}, writing a 404 when
+// there is none.
+func (s *Server) projectFromPath(w http.ResponseWriter, r *http.Request) (store.Project, bool) {
+	id, err := strconv.ParseInt(r.PathValue("project"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return store.Project{}, false
+	}
+	p, err := s.store.Project(id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return store.Project{}, false
+	}
+	if err != nil {
+		serverError(w, err)
+		return store.Project{}, false
+	}
+	return p, true
+}
+
+type projectData struct {
+	baseData
+	Project store.Project
+}
+
+func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	data := projectData{baseData: s.baseData(r), Project: p}
+	data.Active = "projects"
+	render(w, s.projectTmpl, "layout", data)
+}

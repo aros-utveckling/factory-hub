@@ -17,9 +17,9 @@
     <header class="topbar">
       <button class="btn-icon burger" aria-label="Menu" aria-expanded="false" aria-controls="nav">{{icon "menu"}}</button>
       <a class="brand" href="/"><span class="brand-mark">t</span>factory-hub</a>
-      <!-- Add your app's sections here (see internal/web/server.go routes). Up to five; use .sidebar for more. -->
       <nav class="topnav" id="nav" aria-label="Main">
-        <a href="/"{{if eq .Active "home"}} aria-current="page"{{end}}>Home</a>
+        <a href="/"{{if eq .Active "home"}} aria-current="page"{{end}}>Needs you</a>
+        <a href="/projects"{{if eq .Active "projects"}} aria-current="page"{{end}}>Projects</a>
       </nav>
       <div class="topbar__end">
         <details class="menu">

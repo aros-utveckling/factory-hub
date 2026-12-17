@@ -49,7 +49,7 @@ func run() error {
 	serviceSecret := os.Getenv("AUTH_SERVICE_SECRET")
 	insecureCookies := os.Getenv("FACTORY_HUB_INSECURE_COOKIES") == "1"
 
-	st, err := store.Open(dataDir)
+	st, err := store.Open(dataDir, nil)
 	if err != nil {
 		return err
 	}

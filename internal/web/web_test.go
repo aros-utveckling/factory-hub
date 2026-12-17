@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/aros-utveckling/house-style"
+	"github.com/aros-utveckling/factory-hub/internal/clock"
 	"github.com/aros-utveckling/factory-hub/internal/roles"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
@@ -177,7 +178,13 @@ func mustAtoi(s string) int64 {
 // newTestServer wires a Server to a temp store and the stub homeauth above.
 func newTestServer(t *testing.T) (*Server, *store.Store, *stubRoles) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	return newTestServerAt(t, t.TempDir(), nil)
+}
+
+// newTestServerAt is newTestServer with a chosen data dir and clock.
+func newTestServerAt(t *testing.T, dir string, clk clock.Clock) (*Server, *store.Store, *stubRoles) {
+	t.Helper()
+	st, err := store.Open(dir, clk)
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

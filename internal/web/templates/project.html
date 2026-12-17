@@ -1,0 +1,7 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>{{.Project.Name}}</h1><p class="page-head__sub">{{.Project.RepoURL}} · {{.Project.BaseBranch}}</p></div>
+  <div class="page-head__actions"><a class="btn" href="/projects/{{.Project.ID}}/edit">{{icon "pencil"}}Edit</a></div>
+</div>
+<div class="card"><div class="card__head"><h2>Test approach</h2></div><div class="card__body prose">{{.Project.TestApproach}}</div></div>
+{{end}}

@@ -7,7 +7,7 @@ import (
 
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -23,7 +23,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	want := len(entries)
 
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, nil)
 	if err != nil {
 		t.Fatalf("first Open: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	}
 
 	// Reopening the same database must not re-apply migrations.
-	s2, err := Open(dir)
+	s2, err := Open(dir, nil)
 	if err != nil {
 		t.Fatalf("second Open: %v", err)
 	}
