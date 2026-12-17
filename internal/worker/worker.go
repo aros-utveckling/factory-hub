@@ -1,0 +1,533 @@
+package worker
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aros-utveckling/factory-hub/internal/clock"
+)
+
+// errLeaseLost ends a run's work when the hub refuses a renewal (WK-8).
+var errLeaseLost = errors.New("lease lost")
+
+// maxCorrections is how often Claude may correct a refused answer (WK-10).
+const maxCorrections = 3
+
+// Worker is one factory-worker.
+type Worker struct {
+	cfg Config
+	clk clock.Clock
+	hub *hub
+	log *log.Logger
+
+	gitFails  int
+	gitWait   time.Time
+	pauseSeen time.Time
+}
+
+// New returns a worker that logs to logger.
+func New(cfg Config, clk clock.Clock, logger *log.Logger) *Worker {
+	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger}
+}
+
+// Run runs a worker that logs to stderr until ctx ends.
+func Run(ctx context.Context, cfg Config, clk clock.Clock) error {
+	return New(cfg, clk, log.New(os.Stderr, "", log.LstdFlags)).Run(ctx)
+}
+
+func (w *Worker) logf(format string, args ...any) { w.log.Printf(format, args...) }
+
+// Run checks the Claude login, then claims and works until ctx ends
+// (WK-3, WK-6).
+func (w *Worker) Run(ctx context.Context) error {
+	for _, d := range []string{"state", "repos"} {
+		if err := os.MkdirAll(filepath.Join(w.cfg.Dir, d), 0o700); err != nil {
+			return fmt.Errorf("%s: %w", EnvDir, err)
+		}
+	}
+	method, err := CheckAuth(ctx, w.cfg)
+	if err != nil {
+		return err
+	}
+	w.logf("claude is logged in with %s", method)
+
+	var backoff time.Duration
+	for ctx.Err() == nil {
+		w.resumePending(ctx)
+		if ctx.Err() != nil {
+			break
+		}
+		if until, ok := w.paused(); ok {
+			w.sleepUntil(ctx, until)
+			continue
+		}
+		if w.clk.Now().Before(w.gitWait) {
+			w.sleepUntil(ctx, w.gitWait)
+			continue
+		}
+		asked := time.Now()
+		c, err := w.hub.claim(ctx, w.cfg.ClaimWait)
+		if ctx.Err() != nil {
+			break
+		}
+		if err != nil {
+			var r *refusal
+			if errors.As(err, &r) && r.Status == 401 {
+				w.logf("the hub refused this worker's token (401 %s): check %s on this machine; trying again in 1 minute", r.Code, EnvToken)
+				w.sleep(ctx, time.Minute)
+				continue
+			}
+			backoff = min(max(2*backoff, time.Second), w.cfg.MaxBackoff)
+			w.logf("claim failed: %v; trying again in %s", err, backoff)
+			w.sleep(ctx, backoff)
+			continue
+		}
+		backoff = 0
+		if c == nil {
+			// A hub that is shutting down answers at once; don't spin.
+			if time.Since(asked) < time.Second {
+				w.sleepReal(ctx, time.Second)
+			}
+			continue
+		}
+		w.handle(ctx, c)
+	}
+	w.logf("stopped")
+	return nil
+}
+
+// handle works on one claimed task, from the usage check to the report.
+func (w *Worker) handle(ctx context.Context, c *Claim) {
+	w.logf("claimed run %d: %s task %d in project %q (%d earlier runs)", c.RunID, c.Kind, c.TaskID, c.Project.Name, len(c.EarlierRuns))
+	if c.Kind != "write" || c.Write == nil {
+		w.giveBack(c.RunID, "this worker does only write tasks", w.clk.Now().Add(time.Hour))
+		return
+	}
+	var us usageState
+	if _, err := w.load(usageFile, &us); err != nil {
+		w.logf("usage file unreadable, treating usage as unknown: %v", err)
+	}
+	if until, why := gate(c.Kind, us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.clk.Now()); !until.IsZero() {
+		w.setPause(until, why)
+		w.giveBack(c.RunID, why, until)
+		return
+	}
+
+	runCtx, lose := context.WithCancelCause(ctx)
+	defer lose(nil)
+	stopLease := w.keepLease(runCtx, lose, c.RunID, c.LeaseEnd)
+	defer stopLease()
+
+	dir, err := w.updateClone(runCtx, c)
+	if err != nil {
+		if w.ended(runCtx, c.RunID) {
+			return
+		}
+		w.gitFails++
+		w.gitWait = w.clk.Now().Add(gitRetry(w.gitFails))
+		w.logf("repo update for project %q failed: %s", c.Project.Name, cleanErr(err))
+		w.giveBack(c.RunID, "could not update the project's repo: "+cleanErr(err), w.gitWait)
+		return
+	}
+	w.gitFails, w.gitWait = 0, time.Time{}
+
+	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Session: newUUID()}
+	w.logf("run %d: starting Claude in %s", c.RunID, dir)
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName), writePrompt(c))
+	w.finish(runCtx, p, dir, res, err)
+}
+
+// ended handles a run whose context ended: the worker is stopping, or the
+// hub took the run away. It reports whether that was so.
+func (w *Worker) ended(ctx context.Context, runID int64) bool {
+	if ctx.Err() == nil {
+		return false
+	}
+	if errors.Is(context.Cause(ctx), errLeaseLost) {
+		w.logf("run %d: dropped; the hub no longer lets this worker hold it", runID)
+		return true
+	}
+	w.giveBack(runID, "the worker is stopping", time.Time{})
+	return true
+}
+
+// finish turns Claude's result into a report, lets Claude correct it when
+// it is refused, and sends it (WK-9, WK-10, WK-11).
+func (w *Worker) finish(ctx context.Context, p *pending, dir string, res claudeResult, err error) {
+	for {
+		if w.stopped(ctx, p, res, err) {
+			return
+		}
+		rep, problems := buildReport(res, w.cfg.RunLimit)
+		if len(problems) == 0 {
+			p.Report = rep
+			if err := w.save(pendingFile, p); err != nil {
+				w.logf("run %d: could not save the report: %v", p.RunID, err)
+			}
+			if problems = w.send(ctx, p); problems == nil {
+				return
+			}
+		}
+		if p.Corrections >= maxCorrections {
+			w.logf("run %d: the answer was still refused after %d corrections", p.RunID, maxCorrections)
+			p.Report = failureReport(fmt.Sprintf("The answer was still refused after %d corrections: %s", maxCorrections, strings.Join(problems, "; ")))
+			w.save(pendingFile, p)
+			if w.send(ctx, p) != nil {
+				w.logf("run %d: the failure report was refused too; dropping it", p.RunID)
+				w.remove(pendingFile)
+			}
+			return
+		}
+		p.Corrections++
+		if p.Report != nil {
+			w.save(pendingFile, p)
+		}
+		w.logf("run %d: asking Claude for correction %d of %d: %s", p.RunID, p.Corrections, maxCorrections, strings.Join(problems, "; "))
+		res, err = w.runClaude(ctx, dir, w.claudeArgs(p.Session, true, p.ProjectName), correctionPrompt(problems))
+	}
+}
+
+// stopped handles every way a Claude run can end without an answer to
+// send: stopping, a lost lease, a usage limit. It also keeps the usage.
+func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err error) bool {
+	if err != nil {
+		w.logf("run %d: %v", p.RunID, err)
+		if w.ended(ctx, p.RunID) {
+			return true
+		}
+		p.Report = failureReport("Claude could not start: " + cleanErr(err))
+		w.save(pendingFile, p)
+		w.send(ctx, p)
+		return true
+	}
+	w.logf("run %d: Claude ended: %s", p.RunID, describe(res))
+	if res.Stopped != "stopped" && res.Stopped != "lease lost" {
+		w.noteUsage(res.Usage)
+	}
+	now := w.clk.Now()
+	switch {
+	case res.Stopped == "lease lost" || res.Stopped == "stopped":
+		w.remove(pendingFile)
+		w.ended(ctx, p.RunID)
+		return true
+	case res.Stopped == "extra usage" || res.Limited():
+		until := limitReset(res.Usage, now)
+		if until.IsZero() {
+			until = now.Add(unknownUsagePause)
+		}
+		reason := "Claude usage limit reached"
+		if res.Stopped == "extra usage" {
+			reason = "Claude began to use paid extra usage, so the worker stopped it"
+		}
+		w.remove(pendingFile)
+		w.setPause(until, reason)
+		w.giveBack(p.RunID, reason, until)
+		return true
+	}
+	return false
+}
+
+// noteUsage keeps the usage a run reported, and pauses when it could not
+// be read (WK-20) or when extra usage is turned on (WK-22).
+func (w *Worker) noteUsage(u *Usage) {
+	now := w.clk.Now()
+	if u == nil {
+		w.setPause(now.Add(unknownUsagePause), "Claude's usage could not be read; one task will check again after this pause")
+		return
+	}
+	if err := w.save(usageFile, usageState{Usage: u}); err != nil {
+		w.logf("could not save usage: %v", err)
+	}
+	w.logf("usage: 5-hour %s (resets %s), weekly %s (resets %s), status %s, extra usage %s",
+		pct(u.FiveHour), stamp(u.FiveReset), pct(u.Week), stamp(u.WeekReset), u.Status, u.OverageStatus)
+	if u.OverageStatus == "allowed" {
+		w.setPause(now.Add(unknownUsagePause), "paid extra usage is turned on for this Claude account; turn it off on claude.ai. One task will check again after this pause")
+	}
+}
+
+// send sends a saved report until the hub accepts or refuses it. It
+// returns the problems when the hub refuses the content (WK-9).
+func (w *Worker) send(ctx context.Context, p *pending) []string {
+	var backoff time.Duration
+	for {
+		err := w.hub.report(ctx, p.RunID, p.Report)
+		if err == nil {
+			w.logf("run %d: report accepted", p.RunID)
+			w.remove(pendingFile)
+			return nil
+		}
+		var r *refusal
+		if errors.As(err, &r) {
+			if r.Status == 400 {
+				w.logf("run %d: the hub refused the report: %v", p.RunID, r)
+				if len(r.Problems) == 0 {
+					return []string{r.Reason}
+				}
+				return r.Problems
+			}
+			w.logf("run %d: the hub refused the report (%d %s); dropping it", p.RunID, r.Status, r.Code)
+			w.remove(pendingFile)
+			return nil
+		}
+		if ctx.Err() != nil {
+			w.stopWithReport(ctx, p)
+			return nil
+		}
+		backoff = min(max(2*backoff, time.Second), w.cfg.MaxBackoff)
+		w.logf("run %d: sending the report failed: %v; trying again in %s", p.RunID, err, backoff)
+		w.sleep(ctx, backoff)
+	}
+}
+
+// stopWithReport is for a worker that stops while a report waits: send it
+// if that is quick, else give back. If neither works, the report stays on
+// disk for the next start (WK-3, WK-9).
+func (w *Worker) stopWithReport(ctx context.Context, p *pending) {
+	if errors.Is(context.Cause(ctx), errLeaseLost) {
+		w.logf("run %d: dropped the report; the hub no longer lets this worker hold the run", p.RunID)
+		w.remove(pendingFile)
+		return
+	}
+	quick, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := w.hub.report(quick, p.RunID, p.Report)
+	var r *refusal
+	if err == nil || errors.As(err, &r) {
+		w.logf("run %d: report sent while stopping (error: %v)", p.RunID, err)
+		w.remove(pendingFile)
+		return
+	}
+	if w.giveBack(p.RunID, "the worker is stopping", time.Time{}) {
+		w.remove(pendingFile)
+		return
+	}
+	w.logf("run %d: the hub can't be reached; the report stays saved for the next start", p.RunID)
+}
+
+// resumePending sends a report saved before a restart (WK-9).
+func (w *Worker) resumePending(ctx context.Context) {
+	var p pending
+	ok, err := w.load(pendingFile, &p)
+	if !ok {
+		return
+	}
+	if err != nil || p.RunID == 0 || len(p.Report) == 0 {
+		w.logf("the saved report is unreadable; removing it: %v", err)
+		w.remove(pendingFile)
+		return
+	}
+	w.logf("run %d: sending the report saved before the restart", p.RunID)
+	runCtx, lose := context.WithCancelCause(ctx)
+	defer lose(nil)
+	stopLease := w.keepLease(runCtx, lose, p.RunID, time.Time{})
+	defer stopLease()
+	problems := w.send(runCtx, &p)
+	if problems == nil {
+		return
+	}
+	dir := filepath.Join(w.cfg.Dir, "repos", strconv.FormatInt(p.ProjectID, 10))
+	if p.Corrections >= maxCorrections {
+		p.Report = failureReport(fmt.Sprintf("The answer was still refused after %d corrections: %s", maxCorrections, strings.Join(problems, "; ")))
+		w.save(pendingFile, &p)
+		if w.send(runCtx, &p) != nil {
+			w.remove(pendingFile)
+		}
+		return
+	}
+	p.Corrections++
+	w.save(pendingFile, &p)
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, true, p.ProjectName), correctionPrompt(problems))
+	w.finish(runCtx, &p, dir, res, err)
+}
+
+// keepLease renews the run's lease four times per lease length until
+// stopped (WK-7). A refused renewal ends ctx with errLeaseLost (WK-8). A
+// zero leaseEnd renews at once.
+func (w *Worker) keepLease(ctx context.Context, lose context.CancelCauseFunc, runID int64, leaseEnd time.Time) func() {
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		every := time.Duration(0)
+		if !leaseEnd.IsZero() {
+			every = leaseEnd.Sub(w.clk.Now()) / 4
+		}
+		next := w.clk.Now().Add(every)
+		for {
+			if w.clk.Now().Before(next) {
+				select {
+				case <-done:
+					return
+				case <-ctx.Done():
+					return
+				case <-time.After(w.cfg.Tick):
+				}
+				continue
+			}
+			end, err := w.hub.renew(ctx, runID)
+			var r *refusal
+			switch {
+			case errors.As(err, &r):
+				w.logf("run %d: renewal refused (%d %s); stopping its work", runID, r.Status, r.Code)
+				lose(errLeaseLost)
+				return
+			case err != nil:
+				if ctx.Err() != nil {
+					return
+				}
+				w.logf("run %d: renewal failed: %v; trying again", runID, err)
+				next = w.clk.Now().Add(max(every/4, w.cfg.Tick))
+			default:
+				every = end.Sub(w.clk.Now()) / 4
+				next = w.clk.Now().Add(every)
+			}
+		}
+	}()
+	return func() { close(done); <-stopped }
+}
+
+// giveBack returns the run's task to the queue (TQ-61). It has its own
+// short deadline, so it works while the worker stops.
+func (w *Worker) giveBack(runID int64, reason string, at time.Time) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := w.hub.giveBack(ctx, runID, reason, at); err != nil {
+		w.logf("run %d: give back failed: %v", runID, err)
+		return false
+	}
+	if at.IsZero() {
+		w.logf("run %d: gave back: %s", runID, reason)
+	} else {
+		w.logf("run %d: gave back: %s; can work again at %s", runID, reason, stamp(at))
+	}
+	return true
+}
+
+// setPause stops AI tasks until the given time, also across restarts
+// (WK-20, WK-21). A later pause already set is kept.
+func (w *Worker) setPause(until time.Time, reason string) {
+	var cur pause
+	if ok, _ := w.load(pauseFile, &cur); ok && cur.Until.After(until) {
+		return
+	}
+	if err := w.save(pauseFile, pause{Until: until, Reason: reason}); err != nil {
+		w.logf("could not save the pause: %v", err)
+	}
+}
+
+// paused returns the end of a pause still running, and logs it once.
+func (w *Worker) paused() (time.Time, bool) {
+	var p pause
+	if ok, err := w.load(pauseFile, &p); !ok || err != nil {
+		return time.Time{}, false
+	}
+	if !w.clk.Now().Before(p.Until) {
+		w.remove(pauseFile)
+		w.logf("pause over; claiming again")
+		return time.Time{}, false
+	}
+	if !p.Until.Equal(w.pauseSeen) {
+		w.pauseSeen = p.Until
+		w.logf("paused until %s: %s", stamp(p.Until), p.Reason)
+	}
+	return p.Until, true
+}
+
+// sleepUntil waits until the clock reaches t or ctx ends.
+func (w *Worker) sleepUntil(ctx context.Context, t time.Time) {
+	for w.clk.Now().Before(t) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(w.cfg.Tick):
+		}
+	}
+}
+
+func (w *Worker) sleep(ctx context.Context, d time.Duration) { w.sleepUntil(ctx, w.clk.Now().Add(d)) }
+
+func (w *Worker) sleepReal(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+// report is the body of a report (docs/doc-worker-api.md).
+type report struct {
+	Outcome string  `json:"outcome"`
+	Summary string  `json:"summary"`
+	Reply   string  `json:"reply,omitempty"`
+	Drafts  []Draft `json:"drafts,omitempty"`
+}
+
+func failureReport(summary string) json.RawMessage {
+	b, _ := json.Marshal(report{Outcome: "failure", Summary: summary})
+	return b
+}
+
+// buildReport makes the report for a Claude run that ended by itself or
+// ran out of time. Problems mean Claude should correct its answer.
+func buildReport(res claudeResult, limit time.Duration) (json.RawMessage, []string) {
+	switch {
+	case res.Stopped == "time limit":
+		return failureReport(fmt.Sprintf("Claude ran past the run time limit of %s and was stopped.", limit)), nil
+	case res.IsError || res.Subtype != "success":
+		return failureReport(fmt.Sprintf("Claude ended with an error (%s): %s", res.Subtype, clip(res.Text+" "+res.Stderr, 300))), nil
+	case len(res.Output) == 0 || string(res.Output) == "null":
+		return failureReport("Claude ended without an answer."), nil
+	}
+	var a Answer
+	dec := json.NewDecoder(strings.NewReader(string(res.Output)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil {
+		return nil, []string{"the answer does not match the schema: " + err.Error()}
+	}
+	if p := checkAnswer(&a); len(p) > 0 {
+		return nil, p
+	}
+	b, _ := json.Marshal(report{Outcome: "success", Summary: a.Summary, Reply: a.Reply, Drafts: a.Drafts})
+	return b, nil
+}
+
+func describe(r claudeResult) string {
+	s := fmt.Sprintf("result %q, error %v, exit %d", r.Subtype, r.IsError, r.ExitCode)
+	if r.Stopped != "" {
+		s += ", stopped: " + r.Stopped
+	}
+	if r.Usage == nil {
+		s += ", no usage reported"
+	}
+	return s
+}
+
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
+}
+
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		return "unknown"
+	}
+	return t.UTC().Format("2006-01-02 15:04 UTC")
+}
+
+func newUUID() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}

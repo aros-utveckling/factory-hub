@@ -1,0 +1,279 @@
+package worker
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// GuardArg is the first argument that makes factory-worker act as the
+// guard around one Claude process.
+const GuardArg = "claude-guard"
+
+// Guard starts argv and makes sure it and its children die with the
+// worker. The worker starts the guard in a new process group with a
+// parent-death signal; the guard kills that whole group when the signal
+// comes, so nothing is left even when the worker is killed with SIGKILL.
+func Guard(argv []string) {
+	runtime.LockOSThread() // the parent-death signal belongs to this thread
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	if os.Getppid() == 1 || len(argv) == 0 {
+		os.Exit(1) // the worker is already gone
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "guard:", err)
+		os.Exit(127)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-sigs:
+		syscall.Kill(-syscall.Getpgrp(), syscall.SIGKILL)
+	case err := <-done:
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			os.Exit(exit.ExitCode())
+		}
+		if err != nil {
+			os.Exit(1)
+		}
+	}
+}
+
+// Usage is the share used of the account's limits, from Claude's
+// rate_limit_event. It is undocumented and may vanish (WK-20).
+type Usage struct {
+	FiveHour      float64   `json:"five_hour"`
+	Week          float64   `json:"week"`
+	FiveReset     time.Time `json:"five_reset"`
+	WeekReset     time.Time `json:"week_reset"`
+	Status        string    `json:"status"`
+	ResetsAt      time.Time `json:"resets_at"`
+	OverageStatus string    `json:"overage_status"`
+	UsingOverage  bool      `json:"using_overage"`
+	ReadAt        time.Time `json:"read_at"`
+}
+
+// claudeResult is what one Claude run gave.
+type claudeResult struct {
+	Output   json.RawMessage
+	IsError  bool
+	Subtype  string
+	Text     string
+	APIError int
+	Usage    *Usage
+	// Stopped says why the worker stopped Claude: "time limit",
+	// "stopped", "lease lost" or "extra usage". Empty when Claude ended
+	// by itself.
+	Stopped  string
+	ExitCode int
+	Stderr   string
+}
+
+// Limited reports whether Claude stopped on a usage limit.
+func (r claudeResult) Limited() bool {
+	if r.Usage != nil && r.Usage.Status == "rejected" {
+		return true
+	}
+	return r.IsError && (r.APIError == 429 || strings.Contains(strings.ToLower(r.Text), "limit"))
+}
+
+// claudeArgs is the exact command line for a write run. session is the
+// run's session UUID; resume continues it instead of starting it.
+func (w *Worker) claudeArgs(session string, resume bool, project string) []string {
+	a := []string{"-p", "--output-format", "stream-json", "--verbose",
+		"--restricted", "--tools", "Read,Glob,Grep", "--strict-mcp-config", "--permission-prompts", "none",
+		"--json-schema", answerSchema, "--append-system-prompt", writeRole(project)}
+	if resume {
+		a = append(a, "--resume", session)
+	} else {
+		a = append(a, "--session-id", session)
+	}
+	if w.cfg.Model != "" {
+		a = append(a, "--model", w.cfg.Model)
+	}
+	return a
+}
+
+// runClaude runs Claude in dir with the prompt on stdin. It stops Claude
+// and its children when ctx ends, when the run time limit passes (WK-11)
+// or when extra usage starts (WK-22).
+func (w *Worker) runClaude(ctx context.Context, dir string, args []string, prompt string) (claudeResult, error) {
+	argv := append(append([]string{}, w.cfg.Guard...), append([]string{w.cfg.Claude}, args...)...)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = dir
+	cmd.Env = w.cfg.ClaudeEnv
+	cmd.Stdin = strings.NewReader(prompt)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return claudeResult{}, err
+	}
+
+	started := make(chan error, 1)
+	exited := make(chan error, 1)
+	go func() {
+		// Start and wait on one locked thread: the parent-death signal is
+		// tied to the thread that started the process.
+		runtime.LockOSThread()
+		if err := cmd.Start(); err != nil {
+			started <- err
+			return
+		}
+		started <- nil
+		exited <- cmd.Wait()
+	}()
+	if err := <-started; err != nil {
+		return claudeResult{}, fmt.Errorf("start claude: %w", err)
+	}
+	kill := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+	var res claudeResult
+	events := make(chan map[string]json.RawMessage)
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 1<<20), 64<<20)
+		for sc.Scan() {
+			var e map[string]json.RawMessage
+			if json.Unmarshal(sc.Bytes(), &e) == nil {
+				events <- e
+			}
+		}
+	}()
+
+	deadline := w.clk.Now().Add(w.cfg.RunLimit)
+	tick := time.NewTicker(w.cfg.Tick)
+	defer tick.Stop()
+	for {
+		select {
+		case e := <-events:
+			w.readEvent(e, &res)
+			if res.Usage != nil && res.Usage.UsingOverage && res.Stopped == "" {
+				res.Stopped = "extra usage"
+				kill()
+			}
+		case <-readDone:
+			readDone = nil
+		case err := <-exited:
+			for readDone != nil { // drain what is left
+				select {
+				case e := <-events:
+					w.readEvent(e, &res)
+				case <-readDone:
+					readDone = nil
+				}
+			}
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				res.ExitCode = exit.ExitCode()
+			}
+			res.Stderr = lastLines(stderr.String(), 5)
+			return res, nil
+		case <-tick.C:
+			if res.Stopped != "" {
+				continue
+			}
+			if ctx.Err() != nil {
+				res.Stopped = "stopped"
+				if errors.Is(context.Cause(ctx), errLeaseLost) {
+					res.Stopped = "lease lost"
+				}
+				kill()
+			} else if !w.clk.Now().Before(deadline) {
+				res.Stopped = "time limit"
+				kill()
+			}
+		}
+	}
+}
+
+func (w *Worker) readEvent(e map[string]json.RawMessage, res *claudeResult) {
+	var typ string
+	json.Unmarshal(e["type"], &typ)
+	switch typ {
+	case "rate_limit_event":
+		var info struct {
+			Status         string `json:"status"`
+			ResetsAt       int64  `json:"resetsAt"`
+			OverageStatus  string `json:"overageStatus"`
+			IsUsingOverage bool   `json:"isUsingOverage"`
+			Windows        map[string]struct {
+				Utilization float64 `json:"utilization"`
+				ResetsAt    int64   `json:"resetsAt"`
+			} `json:"unifiedWindows"`
+			Scopes map[string]map[string]struct {
+				AtLimit bool `json:"at_limit"`
+			} `json:"usageScopes"`
+		}
+		if json.Unmarshal(e["rate_limit_info"], &info) != nil {
+			return
+		}
+		u := &Usage{Status: info.Status, OverageStatus: info.OverageStatus, UsingOverage: info.IsUsingOverage, ReadAt: w.clk.Now()}
+		if info.ResetsAt > 0 {
+			u.ResetsAt = time.Unix(info.ResetsAt, 0)
+		}
+		five, okFive := info.Windows["five_hour"]
+		week, okWeek := info.Windows["seven_day"]
+		if okFive {
+			u.FiveHour, u.FiveReset = five.Utilization, time.Unix(five.ResetsAt, 0)
+		}
+		if okWeek {
+			u.Week, u.WeekReset = week.Utilization, time.Unix(week.ResetsAt, 0)
+		}
+		for group, scopes := range info.Scopes {
+			for name, sc := range scopes {
+				if sc.AtLimit {
+					w.logf("usage scope %s/%s is at its limit; ignored", group, name)
+				}
+			}
+		}
+		if okFive || okWeek || u.Status == "rejected" || u.UsingOverage {
+			res.Usage = u
+		}
+	case "result":
+		var r struct {
+			Subtype   string          `json:"subtype"`
+			IsError   bool            `json:"is_error"`
+			Result    string          `json:"result"`
+			APIError  *int            `json:"api_error_status"`
+			Structure json.RawMessage `json:"structured_output"`
+		}
+		if json.Unmarshal(mustJSON(e), &r) != nil {
+			return
+		}
+		res.Subtype, res.IsError, res.Text, res.Output = r.Subtype, r.IsError, r.Result, r.Structure
+		if r.APIError != nil {
+			res.APIError = *r.APIError
+		}
+	}
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " | ")
+}

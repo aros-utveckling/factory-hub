@@ -1,0 +1,158 @@
+package worker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// hub is the worker's client for the hub's worker API
+// (docs/doc-worker-api.md). Only the worker talks to the hub (WK-14).
+type hub struct {
+	base  string
+	token string
+	http  *http.Client
+}
+
+func newHub(base, token string) *hub {
+	return &hub{base: base, token: token, http: &http.Client{Timeout: 2 * time.Minute}}
+}
+
+// refusal is an answer the hub gave on purpose: a 4xx with its error body.
+// Anything else (no connection, 5xx) is a plain error and worth retrying.
+type refusal struct {
+	Status   int
+	Code     string   `json:"error"`
+	Reason   string   `json:"reason"`
+	Problems []string `json:"problems"`
+}
+
+func (r *refusal) Error() string {
+	s := fmt.Sprintf("hub refused (%d %s): %s", r.Status, r.Code, r.Reason)
+	if len(r.Problems) > 0 {
+		s += ": " + strings.Join(r.Problems, "; ")
+	}
+	return s
+}
+
+func (h *hub) do(ctx context.Context, path string, body any) (int, []byte, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return 0, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.base+"/api/worker"+path, bytes.NewReader(b))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+h.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := h.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, err
+	}
+	switch {
+	case resp.StatusCode >= 500:
+		return resp.StatusCode, out, fmt.Errorf("hub answered %d", resp.StatusCode)
+	case resp.StatusCode >= 400:
+		r := &refusal{Status: resp.StatusCode}
+		json.Unmarshal(out, r)
+		return resp.StatusCode, out, r
+	}
+	return resp.StatusCode, out, nil
+}
+
+// Claim is the hub's reply to a claim, as the worker uses it.
+type Claim struct {
+	Kind     string    `json:"kind"`
+	TaskID   int64     `json:"task_id"`
+	RunID    int64     `json:"run_id"`
+	LeaseEnd time.Time `json:"lease_end"`
+	Project  struct {
+		ID           int64  `json:"id"`
+		Name         string `json:"name"`
+		RepoURL      string `json:"repo_url"`
+		BaseBranch   string `json:"base_branch"`
+		TestApproach string `json:"test_approach"`
+	} `json:"project"`
+	EarlierRuns []struct {
+		RunID   int64  `json:"run_id"`
+		Outcome string `json:"outcome"`
+		Summary string `json:"summary"`
+	} `json:"earlier_runs"`
+	Write *WriteClaim `json:"write"`
+}
+
+// WriteClaim is the part of a write claim the prompt is built from.
+type WriteClaim struct {
+	SessionID int64 `json:"session_id"`
+	Messages  []struct {
+		Author string `json:"author"`
+		Text   string `json:"text"`
+		At     string `json:"at"`
+	} `json:"messages"`
+	Requirements []struct {
+		Number   int64  `json:"number"`
+		Progress string `json:"progress"`
+		Retired  bool   `json:"retired"`
+		Versions []struct {
+			Version  int    `json:"version"`
+			State    string `json:"state"`
+			Title    string `json:"title"`
+			Text     string `json:"text"`
+			Priority int    `json:"priority"`
+			Tests    []Test `json:"tests"`
+		} `json:"versions"`
+	} `json:"requirements"`
+}
+
+// claim waits up to wait seconds for work. It returns nil for "no task".
+func (h *hub) claim(ctx context.Context, wait int) (*Claim, error) {
+	status, body, err := h.do(ctx, "/claim", map[string]int{"wait_seconds": wait})
+	if err != nil || status == http.StatusNoContent {
+		return nil, err
+	}
+	var c Claim
+	if err := json.Unmarshal(body, &c); err != nil {
+		return nil, fmt.Errorf("read claim: %w", err)
+	}
+	return &c, nil
+}
+
+// renew extends the lease and returns its new end.
+func (h *hub) renew(ctx context.Context, runID int64) (time.Time, error) {
+	_, body, err := h.do(ctx, fmt.Sprintf("/runs/%d/renew", runID), struct{}{})
+	if err != nil {
+		return time.Time{}, err
+	}
+	var r struct {
+		LeaseEnd time.Time `json:"lease_end"`
+	}
+	return r.LeaseEnd, json.Unmarshal(body, &r)
+}
+
+// report sends a saved report as it is.
+func (h *hub) report(ctx context.Context, runID int64, rep json.RawMessage) error {
+	_, _, err := h.do(ctx, fmt.Sprintf("/runs/%d/report", runID), rep)
+	return err
+}
+
+// giveBack returns the task to the queue without a failed attempt
+// (TQ-61). A zero time means no time is given.
+func (h *hub) giveBack(ctx context.Context, runID int64, reason string, at time.Time) error {
+	body := map[string]string{"reason": reason}
+	if !at.IsZero() {
+		body["available_at"] = at.UTC().Format(time.RFC3339)
+	}
+	_, _, err := h.do(ctx, fmt.Sprintf("/runs/%d/give-back", runID), body)
+	return err
+}

@@ -1,0 +1,226 @@
+package worker_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/aros-utveckling/factory-hub/internal/worker"
+)
+
+// runOnce starts the worker program and returns its output when it exits
+// by itself within 10 seconds.
+func (e *env) runOnce(vars map[string]string) (string, error) {
+	e.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bins.worker)
+	for k, v := range vars {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		e.t.Fatalf("the worker did not exit: %s", out)
+	}
+	return string(out), err
+}
+
+func TestC1_MissingOrInvalidSettingIsNamed(t *testing.T) {
+	e := newEnv(t)
+	cases := []struct {
+		name, key, value, want string
+	}{
+		{"missing token", worker.EnvToken, "", worker.EnvToken},
+		{"invalid cap", worker.EnvCap5h, "150", worker.EnvCap5h},
+		{"invalid weekly cap", worker.EnvCapWeek, "abc", worker.EnvCapWeek},
+		{"invalid run limit", worker.EnvRunLimit, "soon", worker.EnvRunLimit},
+		{"missing folder", worker.EnvDir, "", worker.EnvDir},
+		{"plain http to another host", worker.EnvHubURL, "http://hub.example.com", "plain http"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			vars := e.vars(c.key, c.value)
+			out, err := e.runOnce(vars)
+			if err == nil {
+				t.Fatalf("the worker started: %s", out)
+			}
+			if !strings.Contains(out, c.want) {
+				t.Fatalf("the message does not name %s: %s", c.want, out)
+			}
+		})
+	}
+	if n := len(e.calls()); n != 0 {
+		t.Fatalf("Claude ran %d times", n)
+	}
+}
+
+func TestC1_PlainHTTPOnlyForLocalhost(t *testing.T) {
+	for _, u := range []string{"http://localhost:8400", "http://127.0.0.1:8400", "https://hub.example.com"} {
+		vars := map[string]string{worker.EnvHubURL: u, worker.EnvToken: "t", worker.EnvDir: "/tmp"}
+		if _, err := worker.ConfigFromEnv(func(k string) string { return vars[k] }); err != nil {
+			t.Errorf("%s refused: %v", u, err)
+		}
+	}
+}
+
+func TestC11_APIKeyRefused(t *testing.T) {
+	e := newEnv(t)
+	for _, key := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} {
+		out, err := e.runOnce(e.vars(key, "sk-ant-test"))
+		if err == nil || !strings.Contains(out, key) || !strings.Contains(out, "subscription") {
+			t.Fatalf("%s: want a refusal that says why, got %v: %s", key, err, out)
+		}
+		if strings.Contains(out, "sk-ant-test") {
+			t.Fatalf("the key was printed: %s", out)
+		}
+	}
+}
+
+func TestLoginMustBeSubscription(t *testing.T) {
+	e := newEnv(t)
+	e.scriptIn(e.home, "api_key")
+	out, err := e.runOnce(e.vars())
+	if err == nil || !strings.Contains(out, `"api_key"`) || !strings.Contains(out, "subscription") {
+		t.Fatalf("want a refusal of the api_key login, got %v: %s", err, out)
+	}
+	if strings.Contains(out, "someone@example.com") {
+		t.Fatalf("the account's email was logged: %s", out)
+	}
+	e.scriptIn(e.home, "oauth_token")
+	p := e.startBinary(worker.EnvOAuthToken, "oat-secret")
+	e.waitFor("the oauth_token login to be accepted", 10*time.Second, func() bool {
+		return strings.Contains(p.out.String(), "logged in with oauth_token")
+	})
+}
+
+func TestC2_KilledWorkerResumesSameRunAndLeavesNoOrphans(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{SpawnChild: true, Hang: true, Usage: e.okUsage()}, run{Usage: e.okUsage(), Output: answer("Done after the restart.", goodDraft)})
+	e.send("Draft a boot requirement.")
+	p := e.startBinary()
+	childFile := filepath.Join(e.home, "fake-claude-child.pid")
+	e.waitFor("Claude and its child to start", 10*time.Second, func() bool { return readPID(t, childFile) != 0 })
+	claude, child := readPID(t, filepath.Join(e.home, "fake-claude.pid")), readPID(t, childFile)
+	first := e.lastRun()
+
+	p.cmd.Process.Signal(syscall.SIGKILL)
+	p.cmd.Wait()
+	e.waitFor("Claude and its child to die with the worker", 5*time.Second, func() bool { return !alive(claude) && !alive(child) })
+
+	p = e.startBinary()
+	e.waitFor("the reply", 15*time.Second, func() bool { return len(e.replies()) == 1 })
+	runs := e.runs(e.lastTask().ID)
+	if len(runs) != 1 || runs[0].ID != first.ID || runs[0].Outcome != "success" {
+		t.Fatalf("want the same run %d finished, got %+v\n%s", first.ID, runs, p.out.String())
+	}
+	if n := len(e.calls()); n != 2 {
+		t.Fatalf("want 2 Claude runs, got %d", n)
+	}
+}
+
+func TestC3_StopGivesBackWithin30Seconds(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{Hang: true, SpawnChild: true, Usage: e.okUsage()})
+	e.send("Draft a boot requirement.")
+	p := e.startBinary()
+	childFile := filepath.Join(e.home, "fake-claude-child.pid")
+	e.waitFor("Claude to start", 10*time.Second, func() bool { return readPID(t, childFile) != 0 })
+	claude, child := readPID(t, filepath.Join(e.home, "fake-claude.pid")), readPID(t, childFile)
+
+	start := time.Now()
+	p.cmd.Process.Signal(syscall.SIGTERM)
+	exited := make(chan error, 1)
+	go func() { exited <- p.cmd.Wait() }()
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Fatalf("exit: %v\n%s", err, p.out.String())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the worker did not exit within 30 seconds")
+	}
+	t.Logf("exited %s after the stop signal", time.Since(start).Round(time.Millisecond))
+	if alive(claude) || alive(child) {
+		t.Fatal("Claude or its child is still running")
+	}
+	task, r := e.lastTask(), e.lastRun()
+	if task.State != "ready" || task.FailedAttempts != 0 || r.Outcome != "given_back" {
+		t.Fatalf("want ready with no failed attempt and the run given back, got %s/%d/%s", task.State, task.FailedAttempts, r.Outcome)
+	}
+}
+
+func TestC4_NoListeningPortsAndTokenFreeLog(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{Usage: e.okUsage(), Output: answer("Here is a draft.", goodDraft)})
+	e.send("Draft a boot requirement.")
+	const oauth = "oat-secret-0123456789"
+	p := e.startBinary(worker.EnvOAuthToken, oauth)
+	e.waitFor("the report", 15*time.Second, func() bool { return strings.Contains(p.out.String(), "report accepted") })
+
+	if ls := listening(t, p.cmd.Process.Pid); len(ls) > 0 {
+		t.Fatalf("the worker listens on %v", ls)
+	}
+	p.cmd.Process.Signal(syscall.SIGTERM)
+	p.cmd.Wait()
+	out := p.out.String()
+	t.Logf("log:\n%s", out)
+	for _, want := range []string{"claimed run", "starting Claude", "Claude ended", "usage: 5-hour", "report accepted", "stopped"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log lacks %q", want)
+		}
+	}
+	for _, secret := range []string{e.token, oauth} {
+		if strings.Contains(out, secret) {
+			t.Fatal("the log holds a token")
+		}
+	}
+
+	// Claude gets its login token, and nothing of the worker's (WK-13).
+	c := e.calls()[0]
+	env := strings.Join(c.Env, "\n")
+	if !strings.Contains(env, worker.EnvOAuthToken+"="+oauth) {
+		t.Error("Claude did not get its login token")
+	}
+	if strings.Contains(env, e.token) || strings.Contains(env, "FACTORY_WORKER") || strings.Contains(env, "ANTHROPIC") {
+		t.Fatalf("Claude's environment holds worker settings:\n%s", env)
+	}
+}
+
+// listening returns the listening TCP sockets the process holds.
+func listening(t *testing.T, pid int) []string {
+	t.Helper()
+	fds, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inodes := map[string]bool{}
+	for _, fd := range fds {
+		link, _ := os.Readlink(fmt.Sprintf("/proc/%d/fd/%s", pid, fd.Name()))
+		if in, ok := strings.CutPrefix(link, "socket:["); ok {
+			inodes[strings.TrimSuffix(in, "]")] = true
+		}
+	}
+	if len(inodes) == 0 {
+		t.Log("the worker holds no sockets right now")
+	}
+	var out []string
+	for _, f := range []string{"tcp", "tcp6", "udp", "udp6"} {
+		b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/net/%s", pid, f))
+		for _, line := range strings.Split(string(b), "\n")[1:] {
+			fs := strings.Fields(line)
+			if len(fs) < 10 || !inodes[fs[9]] {
+				continue
+			}
+			if (strings.HasPrefix(f, "tcp") && fs[3] == "0A") || strings.HasPrefix(f, "udp") {
+				out = append(out, f+" "+fs[1])
+			}
+		}
+	}
+	return out
+}

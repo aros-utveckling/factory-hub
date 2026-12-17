@@ -1,0 +1,128 @@
+// Command fakeclaude stands in for the claude program in worker tests. It
+// spends no usage. It reads its script from $HOME/fake-claude.json, logs
+// each call to $HOME/fake-claude.log, and writes its PID (and its child's)
+// to $HOME so tests can check that they die.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type script struct {
+	AuthMethod string `json:"auth_method"`
+	Runs       []run  `json:"runs"`
+}
+
+type run struct {
+	SleepMS    int             `json:"sleep_ms"`
+	Hang       bool            `json:"hang"`
+	SpawnChild bool            `json:"spawn_child"`
+	Usage      *usage          `json:"usage"`
+	Output     json.RawMessage `json:"output"`
+	ReadFile   string          `json:"read_file"` // put this file's text in output.reply
+	IsError    bool            `json:"is_error"`
+	Subtype    string          `json:"subtype"`
+	Result     string          `json:"result"`
+	ExitCode   int             `json:"exit_code"`
+}
+
+type usage struct {
+	FiveHour      float64 `json:"five_hour"`
+	Week          float64 `json:"week"`
+	FiveReset     int64   `json:"five_reset"`
+	WeekReset     int64   `json:"week_reset"`
+	Status        string  `json:"status"`
+	OverageStatus string  `json:"overage_status"`
+	UsingOverage  bool    `json:"using_overage"`
+}
+
+func main() {
+	home := os.Getenv("HOME")
+	var sc script
+	if b, err := os.ReadFile(filepath.Join(home, "fake-claude.json")); err == nil {
+		json.Unmarshal(b, &sc)
+	}
+	args := os.Args[1:]
+	if len(args) >= 2 && args[0] == "auth" && args[1] == "status" {
+		m := sc.AuthMethod
+		if m == "" {
+			m = "claude.ai"
+		}
+		fmt.Printf(`{"loggedIn": true, "authMethod": %q, "email": "someone@example.com"}`+"\n", m)
+		return
+	}
+
+	stdin, _ := io.ReadAll(os.Stdin)
+	cwd, _ := os.Getwd()
+	logPath := filepath.Join(home, "fake-claude.log")
+	prev, _ := os.ReadFile(logPath)
+	n := strings.Count(string(prev), "\n")
+	entry, _ := json.Marshal(map[string]any{"args": args, "stdin": string(stdin), "env": os.Environ(), "cwd": cwd})
+	f, _ := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f.Write(append(entry, '\n'))
+	f.Close()
+	os.WriteFile(filepath.Join(home, "fake-claude.pid"), []byte(fmt.Sprint(os.Getpid())), 0o644)
+
+	r := run{Output: json.RawMessage(`{"reply":"ok","summary":"ok","drafts":[]}`)}
+	if len(sc.Runs) > 0 {
+		r = sc.Runs[min(n, len(sc.Runs)-1)]
+	}
+	if r.SpawnChild {
+		c := exec.Command("sleep", "1000")
+		if c.Start() == nil {
+			os.WriteFile(filepath.Join(home, "fake-claude-child.pid"), []byte(fmt.Sprint(c.Process.Pid)), 0o644)
+		}
+	}
+
+	session := ""
+	for i, a := range args {
+		if (a == "--session-id" || a == "--resume") && i+1 < len(args) {
+			session = args[i+1]
+		}
+	}
+	emit := func(v any) { b, _ := json.Marshal(v); os.Stdout.Write(append(b, '\n')) }
+	emit(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": []string{"Read", "Glob", "Grep"}})
+	if u := r.Usage; u != nil {
+		emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{
+			"status": u.Status, "isUsingOverage": u.UsingOverage, "overageStatus": u.OverageStatus,
+			"unifiedWindows": map[string]any{
+				"five_hour": map[string]any{"utilization": u.FiveHour, "resetsAt": u.FiveReset, "status": u.Status},
+				"seven_day": map[string]any{"utilization": u.Week, "resetsAt": u.WeekReset, "status": "allowed"},
+			},
+			"usageScopes": map[string]any{"others": map[string]any{"abc123": map[string]any{"utilization": 1, "at_limit": true}}},
+		}})
+	}
+	if r.Hang {
+		for {
+			time.Sleep(time.Hour)
+		}
+	}
+	time.Sleep(time.Duration(r.SleepMS) * time.Millisecond)
+
+	out := r.Output
+	if r.ReadFile != "" {
+		text := "could not read " + r.ReadFile
+		if b, err := os.ReadFile(r.ReadFile); err == nil {
+			text = string(b)
+		}
+		b, _ := json.Marshal(map[string]any{"reply": text, "summary": "read a file", "drafts": []any{}})
+		out = b
+	}
+	subtype := r.Subtype
+	if subtype == "" {
+		subtype = "success"
+	}
+	res := map[string]any{"type": "result", "subtype": subtype, "is_error": r.IsError, "result": r.Result, "session_id": session}
+	if len(out) > 0 && string(out) != "null" {
+		res["structured_output"] = out
+	}
+	emit(res)
+	os.Exit(r.ExitCode)
+}
