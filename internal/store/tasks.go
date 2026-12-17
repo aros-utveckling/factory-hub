@@ -644,7 +644,17 @@ func (s *Store) Cancel(taskID int64, who string) error {
 		if !cancellableKinds[task.Kind] {
 			return conflict(fmt.Sprintf("a %s task can only be cancelled through its epic", task.Kind))
 		}
-		return cancelTask(tx, task, who, "cancelled", ts(s.Now()))
+		now := ts(s.Now())
+		if err := cancelTask(tx, task, who, "cancelled", now); err != nil {
+			return err
+		}
+		// A running write task has ended: messages it never received go
+		// into the next one at once (RQ-21). A ready one received nothing,
+		// so cancelling it starts nothing.
+		if task.Kind == KindWrite && task.State == TaskRunning {
+			return followUpWrite(tx, task, now)
+		}
+		return nil
 	})
 }
 
