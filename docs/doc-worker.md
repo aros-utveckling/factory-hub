@@ -1,0 +1,103 @@
+# Worker
+
+`factory-worker` claims `write` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
+
+## Install
+
+| Step | Command |
+|---|---|
+| Build | `make build`, then copy `bin/factory-worker` to `~/.local/bin/` |
+| Log Claude in (subscription) | `claude auth login`, or `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` |
+| Create the worker on the hub | Workers page: name, projects. Copy the token shown once. |
+| Check | `factory-worker --help` |
+
+The worker refuses to start if `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, or if `claude auth status` shows no subscription login.
+
+## Settings
+
+All from the environment.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FACTORY_WORKER_HUB_URL` | required | hub address; `https`, or `http` only for localhost |
+| `FACTORY_WORKER_TOKEN` | required | the worker's token from the hub |
+| `FACTORY_WORKER_DIR` | required | folder for clones and state |
+| `FACTORY_WORKER_CAP_5H` | `90` | % of the 5-hour limit; no new task at or above it |
+| `FACTORY_WORKER_CAP_WEEK` | `90` | % of the weekly limit |
+| `FACTORY_WORKER_RUN_LIMIT` | `60m` | longest Claude run; then it fails |
+| `FACTORY_WORKER_MODEL` | Claude's default | e.g. `sonnet` |
+| `FACTORY_WORKER_CLAUDE` | `claude` | full path to `claude` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | none | Claude login token; passed to Claude, never logged |
+
+Repo addresses must not hold a password or token: Claude can read `.git/config`. Use SSH keys or a credential helper.
+
+## Start as a service
+
+`~/.config/factory-worker/env` (`chmod 600`):
+
+```sh
+FACTORY_WORKER_HUB_URL=https://hub.example.com
+FACTORY_WORKER_TOKEN=fh_...
+FACTORY_WORKER_DIR=/home/me/.local/share/factory-worker
+FACTORY_WORKER_CLAUDE=/home/me/.local/bin/claude
+PATH=/home/me/.local/bin:/usr/bin
+```
+
+`~/.config/systemd/user/factory-worker.service`:
+
+```ini
+[Unit]
+Description=factory-worker
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/factory-worker/env
+ExecStart=%h/.local/bin/factory-worker
+Restart=always
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now factory-worker
+loginctl enable-linger "$USER"   # keep running after logout and reboot
+```
+
+`KillMode=mixed` lets the worker stop Claude and give its task back itself.
+
+## Read the log
+
+`journalctl --user -u factory-worker -f`
+
+| Line starts with | Means |
+|---|---|
+| `claimed run N` | got a task |
+| `run N: starting Claude` / `Claude ended` | a Claude run and how it ended |
+| `usage: 5-hour …` | usage read from that run |
+| `run N: report accepted` | done |
+| `run N: gave back: …` | task returned to the queue, with when it can work again |
+| `paused until …` | no new task before then (usage, limit, unknown usage) |
+| `claim failed` / `renewal failed` | hub unreachable; retries |
+| `the hub refused this worker's token` | replace `FACTORY_WORKER_TOKEN`; retries each minute |
+
+## On disk
+
+| Path in `FACTORY_WORKER_DIR` | Holds |
+|---|---|
+| `repos/<project id>/` | the project's clone, reset to the base branch before each run |
+| `state/report.json` | a report not yet taken by the hub; sent again after a restart |
+| `state/pause.json` | until when no task starts, and why |
+| `state/usage.json` | the last usage read |
+
+## How Claude is confined
+
+- Runs with `--restricted --tools Read,Glob,Grep --strict-mcp-config --permission-prompts none` in the clone.
+- No shell, no web, no writes; file tools stay inside the clone. Repo hooks, settings and tool servers don't run.
+- Its environment is built from nothing: `HOME`, `PATH`, `LANG`, `TZ`, `CLAUDE_CONFIG_DIR`, and the Claude login token. Never the worker's token.
+- If the worker dies, even by `kill -9`, Claude and its children die too.
+- Usage is read from an undocumented field of Claude's output. If it is missing, the worker runs one task, then pauses an hour.

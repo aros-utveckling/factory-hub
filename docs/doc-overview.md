@@ -1,6 +1,6 @@
 # Overview
 
-One Go binary. Server-rendered HTML with htmx, SQLite on disk, sign-in via homeauth. Workers call a JSON API with a bearer token.
+Two Go binaries. The hub: server-rendered HTML with htmx, SQLite on disk, sign-in via homeauth. The worker: calls the hub's JSON API with a bearer token and runs Claude Code.
 
 ```mermaid
 flowchart LR
@@ -18,6 +18,8 @@ flowchart LR
 | `internal/store` | all SQL, `schema/0001_init.sql` |
 | `internal/clock` | the time source; tests use a fake clock |
 | `internal/fakeworker` | a test worker that uses the real API |
+| `cmd/factory-worker`, `internal/worker` | the worker program; never imports `store` or `web` |
+| `internal/worker/fakeclaude` | a fake `claude` for worker tests |
 | `internal/roles` | role names (`user`, `admin`) |
 | `internal/version` | build info |
 
@@ -32,7 +34,7 @@ flowchart LR
 | `/tasks/{id}` | runs and history; retry, cancel |
 | `/workers`, `/settings` | workers, tokens, capabilities; lease length, attempt limit, idle time |
 
-Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Worker calls: see the worker API doc in this folder.
+Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Worker calls: see the worker API doc in this folder. Running a worker: see the worker doc.
 
 ## Tables
 
