@@ -26,8 +26,8 @@ func (s *Server) handleSessionOpen(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, fmt.Sprintf("/sessions/%d", id))
 }
 
-// sessionView is everything the session page shows (RQ-28).
-type sessionView struct {
+// SessionView is everything the session page shows (RQ-28).
+type SessionView struct {
 	Project  store.Project
 	Session  store.Session
 	Worker   store.Worker
@@ -44,7 +44,7 @@ type sessionView struct {
 
 type sessionData struct {
 	baseData
-	sessionView
+	SessionView
 	Problems []string
 }
 
@@ -101,8 +101,8 @@ func compareDraft(r store.Requirement) draftView {
 	return d
 }
 
-func (s *Server) loadSessionView(id int64) (sessionView, error) {
-	var v sessionView
+func (s *Server) loadSessionView(id int64) (SessionView, error) {
+	var v SessionView
 	ss, err := s.store.Session(id)
 	if err != nil {
 		return v, err
@@ -172,7 +172,7 @@ func (s *Server) renderSession(w http.ResponseWriter, r *http.Request, id int64,
 		return
 	}
 	v.Stamp, _ = s.liveStamp(v)
-	data := sessionData{baseData: s.baseData(r), sessionView: v, Problems: problems}
+	data := sessionData{baseData: s.baseData(r), SessionView: v, Problems: problems}
 	data.Active = "projects"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
@@ -182,7 +182,7 @@ func (s *Server) renderSession(w http.ResponseWriter, r *http.Request, id int64,
 
 // liveStamp renders the live region and returns a hash of it, so polling
 // can skip the swap when nothing changed.
-func (s *Server) liveStamp(v sessionView) (string, []byte) {
+func (s *Server) liveStamp(v SessionView) (string, []byte) {
 	v.Stamp = ""
 	var buf bytes.Buffer
 	s.sessionTmpl.ExecuteTemplate(&buf, "session-live-inner", v)
