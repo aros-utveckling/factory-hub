@@ -23,6 +23,7 @@ type script struct {
 type run struct {
 	SleepMS    int             `json:"sleep_ms"`
 	Hang       bool            `json:"hang"`
+	WaitFile   string          `json:"wait_file"` // wait until this file exists
 	SpawnChild bool            `json:"spawn_child"`
 	Usage      *usage          `json:"usage"`
 	Output     json.RawMessage `json:"output"`
@@ -105,6 +106,12 @@ func main() {
 		}
 	}
 	time.Sleep(time.Duration(r.SleepMS) * time.Millisecond)
+	for r.WaitFile != "" {
+		if _, err := os.Stat(r.WaitFile); err == nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	out := r.Output
 	if r.ReadFile != "" {

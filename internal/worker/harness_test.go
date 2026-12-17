@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 type run struct {
 	SleepMS    int    `json:"sleep_ms,omitempty"`
 	Hang       bool   `json:"hang,omitempty"`
+	WaitFile   string `json:"wait_file,omitempty"`
 	SpawnChild bool   `json:"spawn_child,omitempty"`
 	Usage      *usage `json:"usage,omitempty"`
 	Output     any    `json:"output,omitempty"`
@@ -281,6 +282,20 @@ func callsIn(home string) []call {
 
 func (e *env) calls() []call { return callsIn(e.home) }
 
+// gate is a file a fake Claude run can wait for; release creates it.
+func (e *env) gate() string { return filepath.Join(e.home, "go") }
+
+func (e *env) release() {
+	e.t.Helper()
+	if err := os.WriteFile(e.gate(), nil, 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) claudeStarted() bool { return len(e.calls()) > 0 }
+
+func (e *env) claudePID() int { return readPID(e.t, filepath.Join(e.home, "fake-claude.pid")) }
+
 // waitFor polls cond in real time.
 func (e *env) waitFor(what string, d time.Duration, cond func() bool) {
 	e.t.Helper()
@@ -309,14 +324,10 @@ func (e *env) advanceUntil(what string, step, limit time.Duration, cond func() b
 	return moved
 }
 
-// lastTask is the session's newest write task.
+// lastTask is the session's newest write task; zero when there is none.
 func (e *env) lastTask() store.Task {
-	e.t.Helper()
-	ts, err := e.st.Tasks(e.pid)
-	if err != nil || len(ts) == 0 {
-		e.t.Fatalf("no tasks: %v", err)
-	}
-	last := ts[0]
+	ts, _ := e.st.Tasks(e.pid)
+	var last store.Task
 	for _, t := range ts {
 		if t.ID > last.ID {
 			last = t
@@ -326,22 +337,14 @@ func (e *env) lastTask() store.Task {
 }
 
 func (e *env) runs(taskID int64) []store.Run {
-	e.t.Helper()
-	rs, err := e.st.Runs(taskID)
-	if err != nil {
-		e.t.Fatal(err)
-	}
+	rs, _ := e.st.Runs(taskID)
 	return rs
 }
 
+// lastRun is the newest run of the newest task; zero when there is none.
 func (e *env) lastRun() store.Run {
-	e.t.Helper()
-	rs := e.runs(e.lastTask().ID)
-	if len(rs) == 0 {
-		e.t.Fatal("no runs")
-	}
-	last := rs[0]
-	for _, r := range rs {
+	var last store.Run
+	for _, r := range e.runs(e.lastTask().ID) {
 		if r.ID > last.ID {
 			last = r
 		}
