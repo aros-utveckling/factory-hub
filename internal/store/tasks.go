@@ -225,16 +225,29 @@ type WriteContext struct {
 	Requirements []Requirement
 }
 
+// ErrBadToken means the token no longer belongs to the worker: it was
+// replaced or revoked (TQ-7).
+var ErrBadToken = errors.New("token replaced or revoked")
+
 // Claim gives the worker a task and starts a run, or returns nil for "no
 // task". A worker that already holds a run gets that same run back
 // (TQ-12). One lease per task is enforced by a unique index (TQ-11).
-func (s *Store) Claim(workerID int64) (*Claim, error) {
+// The token is checked in the same transaction that creates the run, so a
+// replaced or revoked token can never get a task (TQ-7).
+func (s *Store) Claim(workerID int64, token string) (*Claim, error) {
 	limits, err := s.Limits()
 	if err != nil {
 		return nil, err
 	}
 	var runID int64
 	err = s.write(func(tx *sql.Tx) error {
+		var current bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM workers WHERE id = ? AND token_hash = ?)`, workerID, hashToken(token)).Scan(&current); err != nil {
+			return err
+		}
+		if !current {
+			return ErrBadToken
+		}
 		now := s.Now()
 		if err := expireLeases(tx, now, limits); err != nil {
 			return err

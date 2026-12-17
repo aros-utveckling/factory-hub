@@ -16,7 +16,10 @@ import (
 // browser cookies are ignored here, and a token gives no access to the UI
 // (TQ-8). The server never calls a worker (TQ-25).
 
-const ctxKeyWorker ctxKey = iota + 100
+const (
+	ctxKeyWorker ctxKey = iota + 100
+	ctxKeyToken
+)
 
 func workerFromContext(ctx context.Context) store.Worker {
 	w, _ := ctx.Value(ctxKeyWorker).(store.Worker)
@@ -53,7 +56,8 @@ func (s *Server) requireWorker(next http.HandlerFunc) http.HandlerFunc {
 			serverError(w, err)
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), ctxKeyWorker, wk)))
+		ctx := context.WithValue(r.Context(), ctxKeyWorker, wk)
+		next(w, r.WithContext(context.WithValue(ctx, ctxKeyToken, strings.TrimSpace(token))))
 	}
 }
 
@@ -105,7 +109,11 @@ func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(wait)
 	for {
 		woken := s.waiters.channel(wk.ID)
-		c, err := s.store.Claim(wk.ID)
+		c, err := s.store.Claim(wk.ID, r.Context().Value(ctxKeyToken).(string))
+		if errors.Is(err, store.ErrBadToken) {
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "bad_token", Reason: "the token was replaced or revoked"})
+			return
+		}
 		if err != nil {
 			serverError(w, err)
 			return

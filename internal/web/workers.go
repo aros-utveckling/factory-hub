@@ -127,6 +127,7 @@ func (s *Server) handleWorkerToken(w http.ResponseWriter, r *http.Request) {
 		actionError(w, r, err)
 		return
 	}
+	s.waiters.wake(id) // a waiting claim with the old token ends now (TQ-7)
 	s.renderWorker(w, r, id, token, nil)
 }
 
@@ -139,6 +140,7 @@ func (s *Server) handleWorkerRevoke(w http.ResponseWriter, r *http.Request) {
 		actionError(w, r, err)
 		return
 	}
+	s.waiters.wake(id) // a waiting claim ends now (TQ-7)
 	redirect(w, r, "/workers/"+strconv.FormatInt(id, 10))
 }
 

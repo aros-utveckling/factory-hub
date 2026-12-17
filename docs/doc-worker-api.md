@@ -108,7 +108,7 @@ Body: `{"error": code, "reason": text, "problems": [...]}`
 | Status | `error` | Meaning |
 |---|---|---|
 | 400 | `invalid` | bad JSON or report; see `problems` |
-| 401 | `bad_token` | missing, unknown, replaced or revoked token |
+| 401 | `bad_token` | missing, unknown, replaced or revoked token; also ends a claim that is waiting when the token changes |
 | 403 | `not_your_run` | another worker holds this run |
 | 404 | `no_such_run` | no run with that ID |
 | 409 | `expired` | your lease ran out; drop the work |
