@@ -1,0 +1,32 @@
+# Paste these blocks into ~/src/home-server/traefik/dynamic.toml:
+#   - the two routers under [http.routers]
+#   - the service under [http.services]
+# Then re-run deploy/factory-hub.sh (it pushes traefik config and restarts it
+# if changed). factory-hub uses plain HTTPS + app-side "user" role — no mTLS
+# gate (that's cmpy-only). The 8400 below must match docker-compose.yml.
+
+  # factory-hub — public over HTTPS, normal TLS, no mTLS gate (same model as
+  # tv-tracker / cmpy-hmi): sign-in is relayed to homeauth, which also owns
+  # factory-hub's own "user" role now — granted from homeauth's own admin
+  # console, not anything in this repo.
+  [http.routers.factory-hub]
+    rule = "Host(`factory-hub.factory-hub.kallsaby.se`)"
+    entryPoints = ["websecure"]
+    service = "factory-hub-service"
+    [http.routers.factory-hub.tls]
+      certResolver = "le"
+      [[http.routers.factory-hub.tls.domains]]
+        main = "factory-hub.kallsaby.se"
+        sans = ["*.factory-hub.kallsaby.se"]
+
+  [http.routers.factory-hub-http]
+    rule = "Host(`factory-hub.factory-hub.kallsaby.se`)"
+    entryPoints = ["web"]
+    middlewares = ["https-redirect"]
+    service = "factory-hub-service"
+
+# --- and under [http.services] ---
+
+  [http.services.factory-hub-service.loadBalancer]
+    [[http.services.factory-hub-service.loadBalancer.servers]]
+      url = "http://127.0.0.1:8400"

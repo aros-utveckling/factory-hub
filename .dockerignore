@@ -1,0 +1,10 @@
+.git
+.github
+.claude
+bin/
+data/
+docs/
+deploy/
+scripts/
+*.md
+reqs/

@@ -1,0 +1,158 @@
+// Package web implements the factory-hub web front-end: htmx-enhanced HTML
+// pages served straight off the store (no separate API process — unlike
+// cmpy, whose hmi this package is modeled on, everything runs in one
+// binary). See login.go and session.go for the auth model: homeauth verifies
+// identity AND, now that it owns this service's roles too, tells us which of
+// them the signed-in user holds — factory-hub's own "user" role is what
+// actually gates access here, granted from homeauth's admin console.
+package web
+
+import (
+	"context"
+	"html/template"
+	"net/http"
+	"time"
+
+	"github.com/aros-utveckling/house-auth-client"
+	"github.com/aros-utveckling/house-style"
+	"github.com/aros-utveckling/factory-hub/internal/store"
+)
+
+// Config holds the environment this server needs, mirroring the env vars
+// wired up in cmd/factory-hub/main.go.
+type Config struct {
+	Addr            string // listen address, e.g. ":8080"
+	AuthURL         string // homeauth base URL, e.g. https://auth.factory-hub.kallsaby.se
+	ServiceKey      string // this service's homeauth service_key
+	ServiceSecret   string // this service's homeauth service secret
+	RedirectURI     string // OIDC callback registered with homeauth
+	InsecureCookies bool   // drop the Secure cookie flag (plain-HTTP local dev only)
+}
+
+type Server struct {
+	cfg      Config
+	auth     *authclient.Client
+	store    *store.Store
+	sessions *sessionStore
+
+	loginTmpl *template.Template
+	homeTmpl  *template.Template
+
+	http *http.Server
+}
+
+func New(cfg Config, st *store.Store) *Server {
+	s := &Server{
+		cfg:      cfg,
+		auth:     authclient.NewClient(cfg.AuthURL),
+		store:    st,
+		sessions: newSessionStore(),
+
+		loginTmpl: parseStandalone("login"),
+		homeTmpl:  parsePage("home.html"),
+	}
+
+	mux := http.NewServeMux()
+	s.routes(mux)
+	s.http = &http.Server{
+		Addr:         cfg.Addr,
+		Handler:      mux,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  120 * time.Second,
+	}
+	return s
+}
+
+func (s *Server) ListenAndServe() error { return s.http.ListenAndServe() }
+
+func (s *Server) Shutdown(ctx context.Context) error { return s.http.Shutdown(ctx) }
+
+// Handler exposes the routed mux for tests.
+func (s *Server) Handler() http.Handler { return s.http.Handler }
+
+func (s *Server) routes(mux *http.ServeMux) {
+	mux.Handle("GET /static/", http.FileServerFS(staticFS))
+	mux.Handle("GET /house/", housestyle.Handler())
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	})
+
+	mux.HandleFunc("GET /login", s.handleLoginPage)
+	mux.HandleFunc("GET /login/oidc", s.handleOIDCStart)
+	mux.HandleFunc("GET /oidc/callback", s.handleOIDCCallback)
+	mux.HandleFunc("POST /logout", s.handleLogout)
+
+	// The registered landing route also doubles as homeauth's
+	// dashboard-launch target (?homeauth_token=...) — see handleRoot.
+	mux.HandleFunc("GET /{$}", s.handleRoot)
+
+	// Add your app's routes here, each wrapped in s.requireSession(...).
+	// Follow the house style: handlers branch on the "HX-Request" header —
+	// render an HTML fragment for htmx, otherwise redirect (303).
+}
+
+// --- session context plumbing ---
+
+type ctxKey int
+
+const ctxKeySession ctxKey = iota
+
+func sessionFromContext(ctx context.Context) session {
+	sess, _ := ctx.Value(ctxKeySession).(session)
+	return sess
+}
+
+// requireSession redirects to /login when there's no valid session cookie,
+// otherwise stashes the session in the request context.
+func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie(sessionCookieName)
+		if err != nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		sess, ok := s.sessions.Get(cookie.Value)
+		if !ok {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxKeySession, sess)
+		next(w, r.WithContext(ctx))
+	}
+}
+
+// avatarInitials derives a single display letter from an email's local
+// part, e.g. "per.lundin@example.se" -> "P".
+func avatarInitials(email string) string {
+	local := email
+	for i, c := range email {
+		if c == '@' {
+			local = email[:i]
+			break
+		}
+	}
+	for _, c := range local {
+		switch {
+		case c >= 'a' && c <= 'z':
+			return string(c - 32)
+		case c >= 'A' && c <= 'Z':
+			return string(c)
+		}
+	}
+	return "?"
+}
+
+// baseData assembles the fields every shell page needs: the signed-in user's
+// email, avatar letter, and which nav item to highlight. Grow this as you add
+// shared chrome (notification counts, badges, …).
+type baseData struct {
+	Email  string
+	Avatar string
+	Active string
+}
+
+func (s *Server) baseData(r *http.Request) baseData {
+	sess := sessionFromContext(r.Context())
+	return baseData{Email: sess.Email, Avatar: avatarInitials(sess.Email)}
+}

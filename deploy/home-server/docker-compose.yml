@@ -1,0 +1,37 @@
+# factory-hub — github.com/aros-utveckling/factory-hub.
+# Single Go binary: htmx web UI straight off a SQLite DB. Deployed by
+# ../deploy/factory-hub.sh (in the home-server repo), which relays the
+# ghcr.io image here as a tar (tagged factory-hub:local) so no registry
+# credentials touch the server.
+#
+# Access model (same as tv-tracker / cmpy-hmi): Traefik fronts the web port
+# with plain HTTPS (https://factory-hub.factory-hub.kallsaby.se, see
+# ../traefik/dynamic.toml); sign-in is relayed to homeauth, which also owns
+# factory-hub's own "user"/"admin" roles now — the container registers
+# itself with homeauth on every boot (POST /services/register) and access
+# requires the "user" role, granted from homeauth's own admin console.
+#
+# NOTE: 8400 is a PLACEHOLDER host port. Pick a free one on the server before
+# deploying and update it here AND in dynamic.toml.snippet.
+services:
+  factory-hub:
+    image: factory-hub:local
+    container_name: factory-hub
+    restart: unless-stopped
+    ports:
+      # Web UI, published on the host's loopback only — Traefik proxies
+      # factory-hub.factory-hub.kallsaby.se to it.
+      - "127.0.0.1:8400:8080"
+    environment:
+      AUTH_URL: https://auth.factory-hub.kallsaby.se
+      # AUTH_SERVICE_KEY / AUTH_SERVICE_URL default to factory-hub /
+      # https://factory-hub.factory-hub.kallsaby.se/ — override only if either needs to
+      # differ from the subdomain. AUTH_SERVICE_SECRET is unset here; the
+      # secret homeauth issues on first registration is cached in the SQLite
+      # DB below. Only set it (temporarily) to recover a lost/rotated secret.
+    volumes:
+      # SQLite DB (cached users, the homeauth service secret, settings, and
+      # your domain tables). FACTORY_HUB_DATA_DIR=/data is baked into the
+      # image. Gitignored — lives only on the server. In-memory web sessions
+      # are lost on restart (users just sign in again).
+      - ./data:/data

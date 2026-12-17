@@ -1,0 +1,110 @@
+package store
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestOpenMigratesAndIsIdempotent(t *testing.T) {
+	entries, err := schemaFS.ReadDir("schema")
+	if err != nil {
+		t.Fatalf("read embedded schema dir: %v", err)
+	}
+	want := len(entries)
+
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("first Open: %v", err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_version`).Scan(&n); err != nil {
+		t.Fatalf("count schema_version: %v", err)
+	}
+	if n != want {
+		t.Fatalf("schema_version rows = %d, want %d", n, want)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	// Reopening the same database must not re-apply migrations.
+	s2, err := Open(dir)
+	if err != nil {
+		t.Fatalf("second Open: %v", err)
+	}
+	defer s2.Close()
+	if err := s2.db.QueryRow(`SELECT COUNT(*) FROM schema_version`).Scan(&n); err != nil {
+		t.Fatalf("count schema_version after reopen: %v", err)
+	}
+	if n != want {
+		t.Fatalf("schema_version rows after reopen = %d, want %d", n, want)
+	}
+	if _, err := filepath.Glob(filepath.Join(dir, "factory-hub.db")); err != nil {
+		t.Fatalf("db file: %v", err)
+	}
+}
+
+func TestUpsertUser(t *testing.T) {
+	s := openTestStore(t)
+
+	if _, ok, err := s.FindUser(42); err != nil || ok {
+		t.Fatalf("FindUser before any login: ok=%v err=%v", ok, err)
+	}
+
+	u, err := s.UpsertUser(42, "a@example.com")
+	if err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	if u.Email != "a@example.com" || u.CreatedAt == "" || u.LastLoginAt == "" {
+		t.Fatalf("unexpected new user: %+v", u)
+	}
+	firstCreatedAt := u.CreatedAt
+
+	// A later login refreshes email and last-login time, but never the
+	// original created_at.
+	u2, err := s.UpsertUser(42, "renamed@example.com")
+	if err != nil {
+		t.Fatalf("second UpsertUser: %v", err)
+	}
+	if u2.Email != "renamed@example.com" {
+		t.Fatalf("email not refreshed: %+v", u2)
+	}
+	if u2.CreatedAt != firstCreatedAt {
+		t.Fatalf("created_at changed: %q -> %q", firstCreatedAt, u2.CreatedAt)
+	}
+
+	if got, ok, err := s.FindUser(42); err != nil || !ok || got.Email != "renamed@example.com" {
+		t.Fatalf("FindUser after upsert: %+v ok=%v err=%v", got, ok, err)
+	}
+}
+
+func TestSettings(t *testing.T) {
+	s := openTestStore(t)
+
+	if _, ok, err := s.GetSetting("theme"); err != nil || ok {
+		t.Fatalf("unset GetSetting: ok=%v err=%v", ok, err)
+	}
+	if err := s.SetSetting("theme", "dark"); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	if v, ok, _ := s.GetSetting("theme"); !ok || v != "dark" {
+		t.Fatalf("GetSetting = %q, %v", v, ok)
+	}
+	if err := s.SetSetting("theme", "light"); err != nil {
+		t.Fatalf("overwrite SetSetting: %v", err)
+	}
+	if v, _, _ := s.GetSetting("theme"); v != "light" {
+		t.Fatalf("GetSetting after overwrite = %q", v)
+	}
+}

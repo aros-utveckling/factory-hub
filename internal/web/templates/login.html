@@ -1,0 +1,29 @@
+{{define "login"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>factory-hub &mdash; sign in</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <link rel="stylesheet" href="{{house "tokens.css"}}">
+  <link rel="stylesheet" href="{{house "base.css"}}">
+  <link rel="stylesheet" href="{{house "components.css"}}">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <main class="auth">
+    <div class="auth-card">
+      <span class="brand-mark brand-mark--lg">t</span>
+      <div>
+        <h1>Sign in</h1>
+        <p class="muted">factory-hub</p>
+      </div>
+      {{if .Error}}
+      <div class="alert alert--danger" role="alert">{{icon "alert-circle"}}<div>{{.Error}}</div></div>
+      {{end}}
+      <a href="/login/oidc" class="btn btn--primary btn--block">Sign in with homeauth</a>
+    </div>
+  </main>
+</body>
+</html>
+{{end}}

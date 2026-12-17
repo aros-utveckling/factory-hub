@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Welcome</h1>
+    <p class="page-head__sub">Signed in as {{.Email}}</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card__head"><h2>It works</h2></div>
+  <div class="card__body muted">This is the factory-hub skeleton (version {{.Version}}).</div>
+  <!-- Replace this page (and add sibling handlers/routes in internal/web) with
+       your app's domain. The migration→store→web→template→htmx flow is the
+       house style; see CLAUDE.md and the tv-tracker reference for a worked
+       example. Components and their classes: the house-style preview. -->
+</div>
+{{end}}

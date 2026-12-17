@@ -1,0 +1,47 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>factory-hub</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <link rel="stylesheet" href="{{house "tokens.css"}}">
+  <link rel="stylesheet" href="{{house "base.css"}}">
+  <link rel="stylesheet" href="{{house "components.css"}}">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="{{house "htmx.min.js"}}"></script>
+  <script src="{{house "house.js"}}" defer></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <button class="btn-icon burger" aria-label="Menu" aria-expanded="false" aria-controls="nav">{{icon "menu"}}</button>
+      <a class="brand" href="/"><span class="brand-mark">t</span>factory-hub</a>
+      <!-- Add your app's sections here (see internal/web/server.go routes). Up to five; use .sidebar for more. -->
+      <nav class="topnav" id="nav" aria-label="Main">
+        <a href="/"{{if eq .Active "home"}} aria-current="page"{{end}}>Home</a>
+      </nav>
+      <div class="topbar__end">
+        <details class="menu">
+          <summary class="user-btn"><span class="avatar">{{.Avatar}}</span><span class="user-btn__email">{{.Email}}</span>{{icon "chevron-down"}}</summary>
+          <div class="menu__panel">
+            <div class="menu__head">{{.Email}}</div>
+            <form method="post" action="/logout"><button type="submit" class="menu__item menu__item--danger">{{icon "log-out"}}Log out</button></form>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <main class="main">
+        <div class="main__inner">
+          {{template "content" .}}
+        </div>
+      </main>
+    </div>
+
+    <footer class="app-footer"><span>factory-hub</span></footer>
+  </div>
+</body>
+</html>
+{{end}}

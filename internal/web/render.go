@@ -1,0 +1,34 @@
+package web
+
+import (
+	"embed"
+	"html/template"
+	"net/http"
+
+	house "github.com/aros-utveckling/house-app/web"
+	"github.com/aros-utveckling/house-style"
+)
+
+//go:embed templates
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+var tmpl = house.Templates{FS: templateFS, LayoutPath: "templates/layout.html", Funcs: housestyle.Funcs()}
+
+func parsePage(contentFiles ...string) *template.Template {
+	files := make([]string, 0, len(contentFiles))
+	for _, f := range contentFiles {
+		files = append(files, "templates/"+f)
+	}
+	return tmpl.Page(files...)
+}
+
+func parseStandalone(name string) *template.Template {
+	return tmpl.Standalone("templates/" + name + ".html")
+}
+
+func render(w http.ResponseWriter, t *template.Template, name string, data any) {
+	house.Render(w, t, name, data)
+}

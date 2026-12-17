@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- factory-hub placeholder brand mark: a rounded square with a wedge.
+       Colors track the accent/accent-fg tokens in app.css; keep them in sync.
+       Replace this with your app's own mark. -->
+  <style>
+    .mark { fill: #B45518; stroke: #B45518; }
+    .glyph { fill: #FFFFFF; stroke: #FFFFFF; }
+    @media (prefers-color-scheme: dark) {
+      .mark { fill: #E68B3C; stroke: #E68B3C; }
+      .glyph { fill: #1A1204; stroke: #1A1204; }
+    }
+  </style>
+  <rect class="mark" x="6" y="6" width="52" height="52" rx="13" stroke="none"/>
+  <path class="glyph" d="M25 22 44 32 25 42 Z" stroke-width="5" stroke-linejoin="round"/>
+</svg>

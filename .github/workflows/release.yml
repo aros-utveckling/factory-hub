@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+
+    # factory-hub depends on the private modules github.com/aros-utveckling/{house-auth-client,house-app,house-style}.
+    # The built-in GITHUB_TOKEN can only read THIS repo, so `go` (in CI and in
+    # the Docker build) authenticates to those repos with GO_MODULES_PAT — a
+    # fine-grained PAT with read access to them, stored as an Actions secret.
+    # GOPRIVATE makes `go` fetch them straight from GitHub (skipping the proxy
+    # and the checksum database).
+    env:
+      GOPRIVATE: github.com/aros-utveckling/*
+
+    steps:
+      # persist-credentials: false so checkout's github.com auth header (scoped
+      # to this repo only) isn't left behind to shadow the PAT when `go` fetches
+      # the private module repos below.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Authenticate to private Go modules
+        env:
+          GO_MODULES_PAT: ${{ secrets.GO_MODULES_PAT }}
+        run: |
+          git config --global \
+            url."https://x-access-token:${GO_MODULES_PAT}@github.com/aros-utveckling/".insteadOf \
+            "https://github.com/aros-utveckling/"
+
+      - name: Determine version
+        id: ver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          COMMIT=$(git rev-parse --short HEAD)
+
+          # Read the last published build number for this tag and increment it.
+          # On the first push the release doesn't exist yet, so we start at 0.
+          LAST=$(gh release view "${TAG}" --json name --jq '.name' 2>/dev/null || echo "")
+          if [[ "${LAST}" =~ \.([0-9]+)$ ]]; then
+            BUILD=$(( ${BASH_REMATCH[1]} + 1 ))
+          else
+            BUILD=0
+          fi
+
+          VERSION="${TAG}.${BUILD}"
+          echo "tag=${TAG}"         >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}"   >> "$GITHUB_OUTPUT"
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Build Linux amd64
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          COMMIT: ${{ steps.ver.outputs.commit }}
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: 0
+        run: |
+          LDFLAGS="-X github.com/aros-utveckling/factory-hub/internal/version.Version=${VERSION} -X github.com/aros-utveckling/factory-hub/internal/version.Commit=${COMMIT}"
+          go build -ldflags "${LDFLAGS}" -o bin/factory-hub-linux-amd64 ./cmd/factory-hub
+
+      - name: Build Linux arm64
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          COMMIT: ${{ steps.ver.outputs.commit }}
+          GOOS: linux
+          GOARCH: arm64
+          CGO_ENABLED: 0
+        run: |
+          LDFLAGS="-X github.com/aros-utveckling/factory-hub/internal/version.Version=${VERSION} -X github.com/aros-utveckling/factory-hub/internal/version.Commit=${COMMIT}"
+          go build -ldflags "${LDFLAGS}" -o bin/factory-hub-linux-arm64 ./cmd/factory-hub
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          VERSION="${{ steps.ver.outputs.version }}"
+          FILES=(
+            bin/factory-hub-linux-amd64
+            bin/factory-hub-linux-arm64
+          )
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "${VERSION}"
+            gh release upload "${TAG}" "${FILES[@]}" --clobber
+          else
+            gh release create "${TAG}" --title "${VERSION}" --generate-notes "${FILES[@]}"
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          secrets: |
+            go_modules_pat=${{ secrets.GO_MODULES_PAT }}
+          build-args: |
+            VERSION=${{ steps.ver.outputs.version }}
+            COMMIT=${{ steps.ver.outputs.commit }}
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ steps.ver.outputs.version }}
+            ghcr.io/${{ github.repository }}:${{ steps.ver.outputs.tag }}
+            ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
