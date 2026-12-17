@@ -224,3 +224,54 @@ func listening(t *testing.T, pid int) []string {
 	}
 	return out
 }
+
+func TestWorkerDoesNotImportHubCode(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "../../cmd/factory-worker").CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, out)
+	}
+	for _, pkg := range []string{"/internal/store", "/internal/web"} {
+		if strings.Contains(string(out), "factory-hub"+pkg+"\n") {
+			t.Errorf("factory-worker imports %s", pkg)
+		}
+	}
+}
+
+// TestC3_StopSignalToEveryProcess is C3 when systemd signals the worker,
+// the guard and Claude at once (its default KillMode).
+func TestC3_StopSignalToEveryProcess(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{Hang: true, Usage: e.okUsage()})
+	e.send("Draft a boot requirement.")
+	p := e.startBinary()
+	e.waitFor("Claude to start", 10*time.Second, func() bool { return e.claudePID() != 0 })
+	claude := e.claudePID()
+	guard := parentPID(t, claude)
+	for _, pid := range []int{claude, guard, p.cmd.Process.Pid} {
+		syscall.Kill(pid, syscall.SIGTERM)
+	}
+	done := make(chan error, 1)
+	go func() { done <- p.cmd.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the worker did not exit within 30 seconds")
+	}
+	task, r := e.lastTask(), e.lastRun()
+	if task.State != "ready" || task.FailedAttempts != 0 || r.Outcome != "given_back" {
+		t.Fatalf("want ready with no failed attempt and the run given back, got %s/%d/%s\n%s", task.State, task.FailedAttempts, r.Outcome, p.out.String())
+	}
+}
+
+func parentPID(t *testing.T, pid int) int {
+	t.Helper()
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	fs := strings.Fields(s[strings.LastIndex(s, ")")+2:])
+	var ppid int
+	fmt.Sscan(fs[1], &ppid)
+	return ppid
+}

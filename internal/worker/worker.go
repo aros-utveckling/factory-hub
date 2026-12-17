@@ -209,6 +209,14 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		w.send(ctx, p)
 		return true
 	}
+	if res.Stopped == "" && ctx.Err() != nil {
+		// Claude ended while the worker stops, for example when systemd
+		// signals every process at once: give back, don't report.
+		res.Stopped = "stopped"
+		if errors.Is(context.Cause(ctx), errLeaseLost) {
+			res.Stopped = "lease lost"
+		}
+	}
 	w.logf("run %d: Claude ended: %s", p.RunID, describe(res))
 	if res.Stopped != "stopped" && res.Stopped != "lease lost" {
 		w.noteUsage(res.Usage)
