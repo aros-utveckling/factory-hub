@@ -30,6 +30,8 @@ type pending struct {
 type pause struct {
 	Until  time.Time `json:"until"`
 	Reason string    `json:"reason"`
+	// Shown is true once a give back told the human about the pause.
+	Shown bool `json:"shown"`
 }
 
 // usageState is the last usage read from Claude (WK-17).

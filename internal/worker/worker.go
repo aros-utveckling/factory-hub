@@ -69,8 +69,9 @@ func (w *Worker) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
-		if until, ok := w.paused(); ok {
-			w.sleepUntil(ctx, until)
+		pz, paused := w.paused()
+		if paused && pz.Shown {
+			w.sleepUntil(ctx, pz.Until)
 			continue
 		}
 		if w.clk.Now().Before(w.retryWait) {
@@ -102,6 +103,17 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			continue
 		}
+		if paused {
+			// A pause that began after a finished task: give back the next
+			// task once, so the session shows why and until when.
+			if pz, still := w.paused(); still {
+				w.logf("claimed run %d during a pause", c.RunID)
+				w.giveBack(c.RunID, pz.Reason, pz.Until)
+				pz.Shown = true
+				w.save(pauseFile, pz)
+				continue
+			}
+		}
 		w.handle(ctx, c)
 	}
 	w.logf("stopped")
@@ -120,7 +132,7 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 		w.logf("usage file unreadable, treating usage as unknown: %v", err)
 	}
 	if until, why := gate(c.Kind, us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.clk.Now()); !until.IsZero() {
-		w.setPause(until, why)
+		w.setPause(until, why, true)
 		w.giveBack(c.RunID, why, until)
 		return
 	}
@@ -247,7 +259,7 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 			reason = "Claude began to use paid extra usage, so the worker stopped it"
 		}
 		w.remove(pendingFile)
-		w.setPause(until, reason)
+		w.setPause(until, reason, true)
 		w.giveBack(p.RunID, reason, until)
 		return true
 	case trouble != "":
@@ -270,7 +282,7 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 func (w *Worker) noteUsage(u *Usage) {
 	now := w.clk.Now()
 	if u == nil {
-		w.setPause(now.Add(unknownUsagePause), "Claude's usage could not be read; one task will check again after this pause")
+		w.setPause(now.Add(unknownUsagePause), "Claude's usage could not be read; one task will check again after this pause", false)
 		return
 	}
 	if err := w.save(usageFile, usageState{Usage: u}); err != nil {
@@ -279,7 +291,7 @@ func (w *Worker) noteUsage(u *Usage) {
 	w.logf("usage: 5-hour %s (resets %s), weekly %s (resets %s), status %s, extra usage %s",
 		pct(u.FiveHour), stamp(u.FiveReset), pct(u.Week), stamp(u.WeekReset), u.Status, u.OverageStatus)
 	if u.OverageStatus == "allowed" {
-		w.setPause(now.Add(unknownUsagePause), "paid extra usage is turned on for this Claude account; turn it off on claude.ai. One task will check again after this pause")
+		w.setPause(now.Add(unknownUsagePause), "paid extra usage is turned on for this Claude account; turn it off on claude.ai. One task will check again after this pause", false)
 	}
 }
 
@@ -441,33 +453,34 @@ func (w *Worker) giveBack(runID int64, reason string, at time.Time) bool {
 }
 
 // setPause stops AI tasks until the given time, also across restarts
-// (WK-20, WK-21). A later pause already set is kept.
-func (w *Worker) setPause(until time.Time, reason string) {
+// (WK-20, WK-21). shown says a give back already told the human. A later
+// pause already set is kept.
+func (w *Worker) setPause(until time.Time, reason string, shown bool) {
 	var cur pause
 	if ok, _ := w.load(pauseFile, &cur); ok && cur.Until.After(until) {
 		return
 	}
-	if err := w.save(pauseFile, pause{Until: until, Reason: reason}); err != nil {
+	if err := w.save(pauseFile, pause{Until: until, Reason: reason, Shown: shown}); err != nil {
 		w.logf("could not save the pause: %v", err)
 	}
 }
 
-// paused returns the end of a pause still running, and logs it once.
-func (w *Worker) paused() (time.Time, bool) {
+// paused returns a pause still running, and logs it once.
+func (w *Worker) paused() (pause, bool) {
 	var p pause
 	if ok, err := w.load(pauseFile, &p); !ok || err != nil {
-		return time.Time{}, false
+		return pause{}, false
 	}
 	if !w.clk.Now().Before(p.Until) {
 		w.remove(pauseFile)
 		w.logf("pause over; claiming again")
-		return time.Time{}, false
+		return pause{}, false
 	}
 	if !p.Until.Equal(w.pauseSeen) {
 		w.pauseSeen = p.Until
 		w.logf("paused until %s: %s", stamp(p.Until), p.Reason)
 	}
-	return p.Until, true
+	return p, true
 }
 
 // sleepUntil waits until the clock reaches t or ctx ends.

@@ -47,6 +47,7 @@ func TestC15_UnknownUsageOneRunThenNoneForAnHour(t *testing.T) {
 	e.start(e.config())
 	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
 	e.send("Second.")
+	e.waitFor("the give back that shows the pause", 5*time.Second, func() bool { return e.lastRun().Outcome == "given_back" })
 	e.advanceFor(59*time.Minute, time.Minute)
 	if n := len(e.calls()); n != 1 {
 		t.Fatalf("Claude ran %d times within the hour", n)
@@ -117,6 +118,9 @@ func TestExtraUsageTurnedOnPausesAnHourThenChecksAgain(t *testing.T) {
 	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
 	e.waitFor("the pause", 5*time.Second, func() bool { return strings.Contains(e.log.String(), "paid extra usage is turned on") })
 	e.send("Second.")
+	e.waitFor("the give back that shows the pause", 5*time.Second, func() bool {
+		return strings.Contains(e.lastRun().GiveBackReason, "paid extra usage is turned on")
+	})
 	e.advanceFor(59*time.Minute, time.Minute)
 	if n := len(e.calls()); n != 1 {
 		t.Fatalf("Claude ran %d times during the pause", n)
@@ -190,4 +194,26 @@ func TestC21_TemporaryErrorsAndExpiredLoginGiveBack(t *testing.T) {
 	if task := e.lastTask(); task.FailedAttempts != 0 || task.State != "done" {
 		t.Fatalf("task %s with %d failed attempts", task.State, task.FailedAttempts)
 	}
+}
+
+func TestPauseAfterATaskIsShownOnTheNextTask(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{Output: answer("Answered, but no usage was reported.")}, run{Usage: e.okUsage(), Output: answer("After the pause.")})
+	e.send("First.")
+	start := e.clk.Now()
+	e.start(e.config())
+	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
+
+	e.send("Second.")
+	e.waitFor("the give back", 5*time.Second, func() bool { return e.lastRun().Outcome == "given_back" })
+	r := e.lastRun()
+	if !strings.Contains(r.GiveBackReason, "usage could not be read") || store.ParseTime(r.AvailableAt).Sub(start) != time.Hour {
+		t.Fatalf("give back: %q at %q", r.GiveBackReason, r.AvailableAt)
+	}
+	task := e.lastTask()
+	e.advanceFor(59*time.Minute, time.Minute)
+	if n := len(e.runs(task.ID)); n != 1 {
+		t.Fatalf("claimed %d times during the pause", n)
+	}
+	e.advanceUntil("the reply after the pause", 30*time.Second, 3*time.Minute, func() bool { return len(e.replies()) == 2 })
 }
