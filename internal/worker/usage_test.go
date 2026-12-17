@@ -1,0 +1,136 @@
+package worker_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aros-utveckling/factory-hub/internal/store"
+)
+
+func TestC14_WriteIgnoresWeeklyPaceButNotTheCap(t *testing.T) {
+	// The plan half of C14 is in gate_test.go: the hub has no plan tasks yet.
+	e := newEnv(t)
+	now := e.clk.Now()
+	weekReset := now.Add(84 * time.Hour) // half the week has passed
+	half := &usage{FiveHour: 0.1, Week: 0.5, FiveReset: now.Add(4 * time.Hour).Unix(), WeekReset: weekReset.Unix(), Status: "allowed", OverageStatus: "rejected"}
+	over := *half
+	over.Week = 0.91
+	e.script(run{Usage: half, Output: answer("One.")}, run{Usage: &over, Output: answer("Two.")}, run{Usage: &over, Output: answer("Three.")})
+	e.send("First.")
+	e.start(e.config())
+	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
+
+	// Weekly use 50% is past the pace of 45%, but write tasks ignore it.
+	e.send("Second.")
+	e.waitFor("the second reply", 5*time.Second, func() bool { return len(e.replies()) == 2 })
+
+	// Weekly use 91% is past the 90% cap: nothing starts.
+	e.send("Third.")
+	e.waitFor("the give back", 5*time.Second, func() bool { return e.lastRun().Outcome == "given_back" })
+	r := e.lastRun()
+	if !strings.Contains(r.GiveBackReason, "weekly usage is 91%") || store.ParseTime(r.AvailableAt).Unix() != weekReset.Unix() {
+		t.Fatalf("give back: %q at %q, want the weekly reset %s", r.GiveBackReason, r.AvailableAt, weekReset)
+	}
+	if n := len(e.calls()); n != 2 {
+		t.Fatalf("Claude ran %d times", n)
+	}
+}
+
+func TestC15_UnknownUsageOneRunThenNoneForAnHour(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{Output: answer("Answered, but no usage was reported.")})
+	e.send("First.")
+	e.start(e.config())
+	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
+	e.send("Second.")
+	e.advanceFor(59*time.Minute, time.Minute)
+	if n := len(e.calls()); n != 1 {
+		t.Fatalf("Claude ran %d times within the hour", n)
+	}
+	if !strings.Contains(e.log.String(), "usage could not be read") {
+		t.Errorf("the pause is not logged:\n%s", e.log.String())
+	}
+	e.advanceUntil("the run after the hour", 30*time.Second, 3*time.Minute, func() bool { return len(e.calls()) == 2 })
+}
+
+func TestC16_LimitGivesBackAndPausesAcrossRestart(t *testing.T) {
+	e := newEnv(t)
+	reset := e.clk.Now().Add(2 * time.Hour)
+	limited := &usage{FiveHour: 1, Week: 0.4, FiveReset: reset.Unix(), WeekReset: e.clk.Now().Add(72 * time.Hour).Unix(), Status: "rejected", OverageStatus: "rejected"}
+	// is_error with subtype "success", as Claude reports a limit.
+	e.script(run{Usage: limited, IsError: true, Result: "You've hit your limit · resets 11pm"},
+		run{Usage: e.okUsage(), Output: answer("Back after the reset.")})
+	e.send("Draft a boot requirement.")
+	stop := e.start(e.config())
+	e.waitFor("the give back", 5*time.Second, func() bool { return e.lastRun().Outcome == "given_back" })
+	task, r := e.lastTask(), e.lastRun()
+	if task.State != "ready" || task.FailedAttempts != 0 {
+		t.Fatalf("task %s with %d failed attempts", task.State, task.FailedAttempts)
+	}
+	if r.GiveBackReason != "Claude usage limit reached" || store.ParseTime(r.AvailableAt).Unix() != reset.Unix() {
+		t.Fatalf("give back: %q at %q, want %s", r.GiveBackReason, r.AvailableAt, reset)
+	}
+
+	stop()
+	e.start(e.config()) // a restart keeps the pause
+	e.advanceFor(115*time.Minute, 5*time.Minute)
+	if n := len(e.runs(task.ID)); n != 1 {
+		t.Fatalf("a task was claimed during the pause: %d runs", n)
+	}
+	e.advanceUntil("the reply after the reset", time.Minute, 10*time.Minute, func() bool { return len(e.replies()) == 1 })
+	if n := len(e.calls()); n != 2 {
+		t.Fatalf("Claude ran %d times", n)
+	}
+}
+
+func TestC16_ExtraUsageStopsClaudeAtOnce(t *testing.T) {
+	e := newEnv(t)
+	u := e.okUsage()
+	u.UsingOverage = true
+	e.script(run{Hang: true, Usage: u})
+	e.send("Draft a boot requirement.")
+	e.start(e.config())
+	e.waitFor("the give back", 5*time.Second, func() bool { return e.lastRun().Outcome == "given_back" })
+	if pid := e.claudePID(); alive(pid) {
+		t.Fatal("Claude is still running")
+	}
+	r := e.lastRun()
+	if !strings.Contains(r.GiveBackReason, "paid extra usage") || r.AvailableAt == "" {
+		t.Fatalf("give back: %q at %q", r.GiveBackReason, r.AvailableAt)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "state", "pause.json")); err != nil {
+		t.Fatal("no pause saved")
+	}
+}
+
+func TestExtraUsageTurnedOnPausesAnHourThenChecksAgain(t *testing.T) {
+	e := newEnv(t)
+	u := e.okUsage()
+	u.OverageStatus = "allowed"
+	e.script(run{Usage: u, Output: answer("One.")}, run{Usage: e.okUsage(), Output: answer("Two.")})
+	e.send("First.")
+	e.start(e.config())
+	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
+	e.waitFor("the pause", 5*time.Second, func() bool { return strings.Contains(e.log.String(), "paid extra usage is turned on") })
+	e.send("Second.")
+	e.advanceFor(59*time.Minute, time.Minute)
+	if n := len(e.calls()); n != 1 {
+		t.Fatalf("Claude ran %d times during the pause", n)
+	}
+	e.advanceUntil("the check run", 30*time.Second, 3*time.Minute, func() bool { return len(e.replies()) == 2 })
+}
+
+func TestLimitWithoutResetTimePausesAnHour(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{IsError: true, Result: "Claude usage limit reached."})
+	e.send("Draft a boot requirement.")
+	start := e.clk.Now()
+	e.start(e.config())
+	e.waitFor("the give back", 5*time.Second, func() bool { return e.lastRun().Outcome == "given_back" })
+	if at := store.ParseTime(e.lastRun().AvailableAt); at.Sub(start) != time.Hour {
+		t.Fatalf("available at %s, want 1 hour after %s", at, start)
+	}
+}
