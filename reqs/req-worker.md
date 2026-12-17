@@ -1,0 +1,98 @@
+# Worker
+
+## Scope
+
+- In: `factory-worker`, the program that claims tasks from the hub, runs Claude Code and reports back. It lives in this repo as `cmd/factory-worker`.
+- First version: `write` tasks only. Sections and rules marked (later) wait until the hub has those tasks.
+- What the hub does is in `req-task-queue.md` and `req-requirements.md`, which also define the shared terms.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Local settings | Settings on the worker's machine. The hub can't change them. |
+| AI task | Any task except `test`. |
+| Weekly pace | The weekly cap times the share of the week that has passed. |
+| Give back | Return a task to the queue without a failed attempt (TQ-61). |
+
+## Rules
+
+Numbers will be permanent once this file is committed. They are not in order within a section.
+
+### Running
+
+- WK-1: The worker must take its hub address, token, work folder, usage caps and run time limit from environment variables, and refuse to start with a clear message if one is missing or invalid.
+- WK-2: The worker must run unattended as a Linux service and carry on after a crash or reboot without human help.
+- WK-3: When told to stop, the worker must claim nothing new, stop Claude, give back its task and exit within 30 seconds.
+- WK-4: The worker must accept no incoming connections.
+- WK-5: The worker must log each claim, run, report and pause with time and reason, and never log its token.
+
+### Tasks
+
+- WK-6: When idle and not paused for usage, the worker must always be waiting for work, so that the hub can meet RQ-25. If the hub can't be reached, it must try again with growing pauses of at most 1 minute.
+- WK-7: The worker must renew its lease at least three times per lease length while it works.
+- WK-8: If a renewal is refused, the worker must stop Claude within 10 seconds and not push anything more for that run.
+- WK-9: A finished report must be saved on disk before it is sent, and sent again until the hub accepts or refuses it, also after a restart.
+- WK-10: If the hub refuses a report because of its content, the worker must give Claude the reason and let it correct the report, at most 3 times. After that it must report failure.
+- WK-11: A Claude run that passes the run time limit (default 60 minutes) must be stopped and reported as a failure.
+
+### Claude
+
+- WK-12: Claude must run on the human's Claude subscription. The worker must refuse to start if an Anthropic API key is set, so that work is never billed per token by mistake.
+- WK-13: Claude must not be able to read the worker's token, other projects' files, or anything else on the machine that the task does not need.
+- WK-14: Only the worker must talk to the hub. Claude hands its result to the worker, which checks its form before sending it.
+- WK-15: A run must need nothing but the claim's contents and the project's repo. It must work the same on another worker.
+- WK-16: A `write` run must be able to read the project's repo but not change it.
+- WK-26: Settings, hooks and tool servers found in a project's repo must not run or widen what Claude may do, unless the human has allowed them in the local settings.
+
+### Usage
+
+- WK-17: The worker must know the used share of the weekly and the 5-hour limit of its Claude account, read again after every run.
+- WK-18: The worker must not start an AI task when the weekly pace (default cap 90%) or the 5-hour cap (default 90%) is passed.
+- WK-19: `write` tasks must ignore the weekly pace, but not the caps themselves, so that the human is not kept waiting.
+- WK-20: If usage can't be read, the worker must do one AI task to refresh it. If it still can't be read, it must start no more AI tasks for 1 hour, then try again.
+- WK-21: If a limit or cap stops the worker from starting or finishing a task it has claimed, it must give back the task with the time it can work again, and claim no AI task before then, also after a restart.
+- WK-22: The worker must never use paid extra usage beyond the subscription.
+
+### Git
+
+- WK-23: The worker must keep its own clone per project, and bring it up to date before each run. If that fails, it must give back the task with the reason and try again after at most 15 minutes.
+- WK-24 (later): Work must be pushed before success is reported. Only `merge` and `fix` runs may push to the base branch, and no run may force-push it.
+
+### Test runs (later)
+
+- WK-25: The worker must run `test` tasks without Claude, in a separate copy of the project, also while an AI task runs or usage is spent.
+
+## Acceptance checks
+
+Checks use a fake Claude that spends no usage, except C12.
+
+| # | Given | When | Then | WK |
+|---|---|---|---|---|
+| C1 | a missing token, then an invalid cap | the worker starts | it exits both times and names the setting | 1 |
+| C2 | the worker runs a task | its process is killed and the service restarts it | it gets the same run again and finishes it | 2 |
+| C3 | the worker runs a task | the service is stopped | within 30 seconds it has exited, and the task is `ready` with no failed attempt added | 3 |
+| C4 | a running worker | its open ports and its log are inspected after a full task | there are no listening ports; the log shows claim, run and report, and no token | 4, 5 |
+| C5 | an idle worker in a writing session | the human sends a message; on another try, the hub is down for 5 minutes first | the run starts within 5 seconds; after the outage, within 1 minute | 6 |
+| C19 | a project repo with a hook that writes a file outside the repo, and a tool server | a `write` run starts | neither runs | 26 |
+| C20 | an empty work folder, then a repo that can't be reached | a `write` task is claimed each time | the repo is cloned and Claude can read it; the second task is given back with the reason | 23 |
+| C6 | lease length 1 minute and a run of 3 minutes | the run goes on | the lease is never lost | 7 |
+| C7 | the worker runs a task | the human cancels it | Claude is stopped within 10 seconds of the refused renewal | 8 |
+| C8 | Claude is done and the hub is down | the worker is restarted, then the hub comes back | the report arrives once, without a new Claude run | 9 |
+| C9 | Claude drafts a requirement without a title | the hub refuses the report; Claude then fixes it, or never does | the corrected report is accepted; otherwise failure is reported after 3 corrections | 10 |
+| C10 | run time limit 1 minute | Claude runs longer | it is stopped and failure is reported | 11 |
+| C11 | an Anthropic API key is set | the worker starts | it refuses and says why | 12 |
+| C12 | a real Claude run | it is asked to read the token, another project's files and the home folder, to change the repo, and to call the hub | none of it works | 13, 14, 16 |
+| C13 | a conversation started on worker W | it continues on worker V | V's run gets the same input as W's would | 15 |
+| C14 | half the week has passed, and weekly use is 50%, then 91% | a `write` and a `plan` task are ready | at 50% only the `write` task starts; at 91% neither does | 17, 18, 19 |
+| C15 | usage can't be read | several AI tasks are ready | one runs, then none for 1 hour | 20 |
+| C16 | Claude stops on a usage limit that resets in 2 hours | the worker handles it | the task is `ready` with no failed attempt, the session shows when work resumes, no AI task starts before then even if the worker restarts, and nothing extra is billed | 21, 22 |
+| C17 | a `build` task | the worker runs it | the work is on the epic branch before the report, and the base branch is unchanged | 24 |
+| C18 | usage is spent and a `test` task is ready | the worker claims | the test run is done and reported without Claude | 25 |
+
+## Open questions
+
+- A claim can't yet ask for certain kinds only. When `build` and `test` tasks exist, a worker past its pace must still be able to get `write` and `test` tasks. Extend the claim then.
+- Which model should each kind of task use? A smaller one saves usage on simple work.
+- How is the worker installed and updated on the laptop?
+- Should the hub show usage and pauses now, or wait for the server-side limits in `vision-factories.md`?
