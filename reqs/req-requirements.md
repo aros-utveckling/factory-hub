@@ -1,0 +1,167 @@
+# Requirements
+
+## Scope
+
+- In: requirements, writing them together with a worker, their tests, planning epics from them, and test results.
+- Epics, tasks, claims and leases follow `req-task-queue.md`, which also defines the shared terms.
+- Here "requirement" means one kept in the app for a project, not a file in this repo's `reqs/`.
+
+## The flow
+
+| Step | Who | Result |
+|---|---|---|
+| 1. Write requirements and describe their tests | human with a worker (`write`) | drafts |
+| 2. Approve requirements | human | `approved` requirements |
+| 3. Plan | worker (`plan`) | `proposed` epics |
+| 4. Approve epics | human | `approved` epics |
+| 5. Break down: draft, check and revise in a loop | worker (`split`, `check`) | `build` tasks |
+| 6. Build, including tests and test environments | worker (`build`) | epic in `review` |
+| 7. Accept the finished epic | human | `accepted` epic |
+| 8. Merge | worker (`merge`) | `done` epic |
+| 9. Run all automatic tests every day | worker, by script without AI (`test`) | `verified` or `failing` |
+| 10. Turn failures into bugs, and fix them | worker (`triage`, `fix`) | bugfix queue, then `verified` |
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Requirement | Something the project must do or be. |
+| Test | A description of how to check a requirement. The app stores it and never runs it. |
+| Automatic test | A test that the project's own code performs, with no AI and no human. Epics build that code. |
+| Test command | The command that runs all of a project's automatic tests and gives a result per test number. |
+| Test worker | The one worker that runs a project's tests. |
+| Test approach | The project's text on how it is tested, for example unit tests only, or running the whole program in a harness. |
+| Writing session | A conversation in the web UI between the human and one allocated worker, to write requirements for one project. |
+| Live epic | An epic linked to the requirement's `approved` version that is not `rejected` or `cancelled`. |
+| Current result | A test's newest result for the `approved` version, given after its last live epic became `done`. |
+
+## Requirement versions
+
+A requirement has at most one `draft` and one `approved` version. The `approved` one applies until a newer one is approved. A version includes its tests.
+
+| From | To | Trigger | Who |
+|---|---|---|---|
+| (new) | `draft` | create a requirement, or edit one that has no draft | human / worker (`write`) |
+| `draft` | `approved` | approve | human |
+| `draft` | `discarded` | discard | human |
+| `approved` | `replaced` | a newer version is approved | server |
+| `draft`, `approved` | `retired` | retire the requirement | human |
+
+`discarded`, `replaced` and `retired` are final. No other transition is allowed.
+
+## Progress
+
+Only a requirement with an `approved` version has progress. The first row that fits applies.
+
+| Progress | When |
+|---|---|
+| `in work` | a live epic is not `done` |
+| `uncovered` | there is no live epic |
+| `failing` | a current result is fail or blocked |
+| `verified` | every test has a current result, and all are pass |
+| `built` | otherwise: built, but not fully tested |
+
+## Rules
+
+Numbers will be permanent once this file is committed. They are not in order within a section.
+
+### Requirements and tests
+
+- RQ-1: The human must be able to create and edit requirements and tests by hand. A worker must be able to do so only through a `write` report, and only as `draft`. Only the human must be able to approve, discard and retire.
+- RQ-2: A requirement must have a project, a title, a text, a priority and a number that is unique in the project and never reused.
+- RQ-3: Approving a requirement that has no test must be refused.
+- RQ-4: A test must have a title, a description of how to perform it, an expected result, whether it is automatic or performed by the human, and a number that is unique in the project and never reused.
+- RQ-5: All versions must stay readable. When a new version is approved, epics in progress for the old one carry on and must be marked "requirement changed".
+- RQ-6: The server must work out progress from the table above. Nobody can set it by hand.
+
+### Writing sessions
+
+- RQ-20: The human must be able to open a writing session for a project and allocate one of that project's workers to it, close it, reopen it, and move it to another worker. A project and a worker must each have at most one open session.
+- RQ-21: The human must be able to send messages in an open session at any time. A message must create one `write` task, unless the session already has one that is not `done` or `cancelled`. Messages that task has not received must go into the next one, created as soon as it ends.
+- RQ-22: While its session is open, an allocated worker must get only that session's `write` tasks, besides any `test` tasks, and no other worker must get them. A run the worker already has must finish first, and the session must show that it is busy.
+- RQ-23: A `write` claim must return the whole conversation, the project's requirements with tests, versions and progress.
+- RQ-24: A successful `write` report must carry a reply to the human, and may create or edit any number of drafts. If any draft is invalid, all of it must be refused, with the reason, and the task stays `running`.
+- RQ-25: When an allocated worker is waiting for work, a new message must reach it within 5 seconds.
+- RQ-26: A session with no message and no `write` run for 30 minutes must close by itself and free its worker. The human must be able to change that time in the UI.
+- RQ-27: A closed session's messages must stay readable, and reopening it must continue the same conversation.
+
+### Planning
+
+- RQ-7: The human must be able to start planning for a project. This must create one `plan` task holding the requirements the human picks among those that are `uncovered` or `failing`, by default all `uncovered` ones. It must be refused if none is picked, or if the project has a `plan` task that is not `done` or `cancelled`.
+- RQ-8: A `plan` claim must return the requirements to plan with their tests and current results, all other `approved` requirements, all epics with their states, and the feedback on rejected epics.
+- RQ-9: A `plan` report must hold epics that each meet TQ-27 and TQ-46, and must cover every requirement to plan with at least one epic or a reason why not. Otherwise all of it must be refused, with the reason, and the task stays `running`.
+- RQ-10: An accepted `plan` report must create all its epics as `proposed` in one step, and show each reason why not on its requirement.
+
+### Testing
+
+- RQ-11: The server must never run a test itself.
+- RQ-30: The human, or a `build` or `fix` report, must be able to set a project's test command. Changes must be shown with who and when.
+- RQ-12: The server must create one `test` task per project every day at a time the human sets (default 03:00). The human must also be able to start one. None must be created while the project has no test command or test worker, or already has a `test` task that is not `done` or `cancelled`.
+- RQ-13: The human must choose each project's test worker. Only that worker must get the project's `test` tasks. The claim must return the test command and the numbers of all automatic tests in `approved` versions.
+- RQ-36: A `test` task must need no AI, so it must run also when the worker has no Claude usage left.
+- RQ-14: A successful `test` report must hold the base branch commit and, for each of those tests, pass, fail or blocked, with a log for the last two. A test that is missing, could not start or did not finish is blocked, also when the project does not build. A failing test is a result, not a failed run.
+- RQ-29: A requirement that is `uncovered` or `in work` must never be shown as a problem or cause triage, whatever its tests give. Any number of requirements may wait like that before any code exists.
+- RQ-35: Failing tests must never hold up epics or `build` tasks.
+- RQ-15: Only the human must be able to record results for tests performed by the human: pass or fail, with a note.
+- RQ-16: Every result must be kept with its requirement version, commit, time and who, and the app must offer no way to edit or delete it.
+
+### Bugfix queue
+
+- RQ-31: When a `test` task is `done`, the server must create one `triage` task if a `failing` requirement has a failed or blocked automatic test that no unfinished `fix` task covers.
+- RQ-32: A `triage` claim must return those tests with requirement, result and log, the last commit where each passed, the commits merged since, and the bugfix queue.
+- RQ-33: A `triage` report must cover each of those tests with a new `fix` task, an unfinished one, or a reason why not. One `fix` task may cover many tests. Otherwise all of it must be refused, with the reason, and the task stays `running`.
+- RQ-34: If a test still fails in the test run after its third `fix` task in a row, it must get no more `fix` tasks until the human allows it or the test passes.
+- RQ-17: A `failing` requirement must not start planning by itself.
+
+### Pages
+
+- RQ-18: A project must open on its requirements, each with priority, versions, progress, epics and current results.
+- RQ-28: A writing session must show the conversation next to the project's drafts, each draft compared with its `approved` version, with approve, edit and discard. New replies must appear without reloading the page.
+- RQ-37: The UI must show each project's latest test run (time, commit, pass, fail and blocked counts), earlier runs, and the bugfix queue.
+- RQ-19: The UI must have one "Needs you" list across all projects: `proposed` epics, epics in `review`, epics that reached the round limit (TQ-57), requirement drafts, human tests without a current result on `built` requirements, failed tests with a reason why not (RQ-33) or no more fixes (RQ-34), projects whose daily test run did not finish within 24 hours, and `failed` tasks.
+
+## Acceptance checks
+
+| # | Given | When | Then | RQ |
+|---|---|---|---|---|
+| B1 | the human is signed in | they create, edit, approve and retire a requirement with a test | each succeeds; a worker trying to approve, discard or retire is refused | 1 |
+| B2 | requirements 1 and 2, and 2 is retired | the human saves one with no title, text or priority, then a complete one | the first is refused; the second gets number 3 | 2 |
+| B3 | a draft with no test | the human approves it, then adds a test and approves again | the first is refused, the second succeeds | 3 |
+| B4 | a test form missing a title, description, expected result or kind (automatic or human) | the human saves, then completes it | the first is refused; the second gets a new number | 4 |
+| B5 | an `approved` requirement with an `active` epic | a test is edited, then the human approves the draft | before approval version 1 still applies and it is `in work`; after, it is `uncovered`, version 1 is readable and the epic carries on, marked "requirement changed" | 5, 6 |
+| B6 | a requirement with one automatic and one human test | its epic is proposed, then done, the automatic test passes in the daily run, then the human test passes | progress goes `uncovered`, `in work`, `built`, `built`, `verified` | 6 |
+| B7 | requirements that are only drafts, `uncovered`, `in work`, `verified` and `failing` | the human starts planning with the default, then starts it again | one `plan` task holds only the `uncovered` ones, and the `failing` one could be picked; the second start is refused | 7 |
+| B8 | a rejected epic with feedback, and a `failing` requirement | a worker claims the `plan` task | the reply holds all that RQ-8 lists, including the feedback and the failing result | 8 |
+| B9 | W holds a `plan` task with two requirements | W reports an epic for one and nothing on the other; then adds a reason for the other | the first is refused and creates nothing; the second creates one `proposed` epic and shows the reason | 9, 10 |
+| B10 | a project with a test command and test worker, and one without a test command | 03:00 passes; then the human starts a run while the first is open | only the first project gets a `test` task, the server runs nothing itself, and the second start is refused | 11, 12 |
+| B11 | a requirement with only human tests | its last live epic becomes `done` | it is in "Needs you" | 19 |
+| B12 | project P with test worker W, and V also linked to P | both claim a test run | only W gets it, with the command and all automatic test numbers | 13 |
+| B13 | W holds that `test` task for two tests | W reports one result, then both with a fail without a log, then with a log | the first two are refused; after the third the task is `done` and the requirement is `failing` | 14 |
+| B14 | a test performed by the human | a worker reports a result for it, then the human does | the first is refused, the second is kept | 15 |
+| B15 | a requirement tested twice | the human opens its results | both are listed with version, commit, time and who; there is no edit or delete action | 16 |
+| B16 | two projects that together have one of each item in RQ-19 | the human opens "Needs you", then a project | all are listed; the project opens on its requirements as in RQ-18 | 18, 19 |
+| B17 | worker W in project P | the human opens a session in P with W, then a second in P, then one in another project with W | only the first succeeds; after closing it, the others can be opened | 20 |
+| B18 | W is running a `write` task | the human sends two more messages | no second task appears until the first ends; then one task holds both messages | 21 |
+| B19 | W is allocated while it runs a `build` task, and `build` tasks are `ready` | the human sends a message, W finishes, and W and V claim | the session shows W as busy until then; W gets the `write` task and V gets a `build` task; W gets no `build` task while the session is open | 22 |
+| B20 | a session with five messages, in a project with requirements | W claims | the reply holds all that RQ-23 lists | 23 |
+| B21 | W holds a `write` task | W reports two drafts, one without a title; then fixes it and edits an `approved` requirement too | the first is refused and changes nothing; after the second there are three drafts, none approved, and the reply is shown | 1, 24 |
+| B22 | W is allocated and waiting for work | the human sends a message | W has the task within 5 seconds | 25 |
+| B23 | an open session and the default time | 30 minutes pass with no message and no run; then the human reopens it and sends a message | it closed and W got other work in between; W now gets the whole conversation | 26, 27 |
+| B24 | W goes offline during a session | the human moves the session to V and sends a message | V gets the `write` task with the whole conversation | 20, 23 |
+| B26 | a new project with 100 `approved` requirements and no code | the human opens it and "Needs you", then starts planning with ten picked; a test run reports all as blocked | all 100 are `uncovered`, none is in "Needs you" and no `triage` task appears; the `plan` task holds only the ten | 7, 29 |
+| B25 | a session page is open, and one draft changes an `approved` requirement | W reports | the reply and drafts appear without a reload, and the draft is shown against the `approved` version | 28 |
+| B27 | a `build` report that sets a test command | the human opens the project | the command is shown with who and when | 30 |
+| B28 | W has no Claude usage left | the daily `test` task is created | W runs it and reports results | 36 |
+| B29 | a test run with three new failures, and one that an unfinished `fix` task covers | the run is `done` and W claims the `triage` task | the reply holds only the three, with all that RQ-32 lists | 31, 32 |
+| B30 | W holds that `triage` task | W covers two of the three, then gives one `fix` task for two and a reason for the third | the first is refused; after the second the queue has one new `fix` task and the third is in "Needs you"; no `plan` task appears | 17, 19, 33 |
+| B31 | a test that still fails after three `fix` tasks in a row | the next test run fails it; then the human allows more | no `fix` task can be created for it and it is in "Needs you"; after that it can | 34 |
+| B32 | a project with failing tests, a `proposed` epic and `ready` `build` tasks | the human approves the epic, and workers claim | both go on as if the tests had passed | 35 |
+| B33 | a project with several test runs and `fix` tasks | the human opens its test page | all that RQ-37 lists is shown | 37 |
+
+## Open questions
+
+- Should a small edit, such as a typo, keep the requirement's epics and results when it is approved?
+- Tests that need judgement, such as looks or fun, are human tests. Should AI be able to do some of them later?
+- Should the whole suite be split over several days or machines when it no longer fits in a night?
+- Should requirements also be exported to the project's git repo?
+- Can the human attach images or files in a writing session?

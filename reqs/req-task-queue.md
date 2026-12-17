@@ -1,0 +1,258 @@
+# Task queue
+
+## Scope
+
+- In: projects, epics, tasks, comments, workers, claiming, leases, reports, epic review, merging, retries, history, and the pages for them.
+- Requirements, their tests, writing sessions and planning are in `req-requirements.md`.
+- Out: everything in `vision-factories.md`. Also out: automatic creation of workers.
+- Human sign-in follows `req-auth.md`. Worker tokens are issued by this app, not by homeauth.
+
+The human decides on epics: first the proposal, then the finished result. Tasks run without the human, who can watch and comment.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Human | Anyone signed in to the web UI. Today that is only the owner. |
+| Project | One thing being built, in one git repo. Holds requirements and epics. |
+| Epic | A larger goal in one project that fulfils one or more requirements. |
+| Epic branch | The git branch where all of an epic's work is collected until the human accepts the epic. |
+| Breakdown | An epic's technical approach and its list of drafted `build` tasks. Each revision is a new version. |
+| Finding | A problem a `check` task found in a breakdown: blocking or minor. |
+| Round | One breakdown version and its check. |
+| Task | One unit of work a worker can claim, of one kind (see Task kinds). |
+| Comment | An optional note from the human on a `build` or `fix` task. |
+| Bugfix queue | A project's unfinished `fix` tasks. |
+| Worker | A machine running Claude Code unattended. It calls the server and is never called by it. |
+| Capability | A tool a worker has, such as `blender`, `godot` or `gpu`. |
+| Worker token | A secret that proves which worker is calling. |
+| Dependency | For a `build` task: another task in the same epic that must be finished first. For a `split` task: an epic that must be `done` first. |
+| Finished | A task that is `done` or `skipped`. |
+| Stuck | A `waiting` task with a dependency that is `failed`, `cancelled` or `rejected`. |
+| Lease | A worker's time-limited hold on one task. The worker must renew it to keep it. |
+| Run | One attempt at a task, from claim to report, expiry or cancel. |
+| Failed attempt | A run that ended in a failure report or lease expiry. The count restarts when the human retries the task. |
+| Attempt limit | The number of failed attempts at which a task becomes `failed`. |
+| Priority | A whole number from 1 (lowest) to 5 (highest). |
+| Accepted request | One the server has confirmed as successful. Browser sessions are not data. |
+
+## Task kinds
+
+| Kind | The worker | Belongs to | Created by |
+|---|---|---|---|
+| `write` | answers the human and drafts requirements | writing session | human's message (RQ-21) |
+| `plan` | turns requirements into proposed epics | project | human (RQ-7) |
+| `split` | writes or revises an epic's breakdown | epic | server (TQ-40, TQ-56) |
+| `check` | reviews a breakdown and lists findings | epic | server (TQ-54) |
+| `build` | implements, including tests and test environments, and merges into the epic branch | epic | server (TQ-56), or `build` report |
+| `merge` | merges an accepted epic branch into the base branch | epic | server (TQ-51) |
+| `test` | runs the project's automatic tests by script, without AI | project | server, daily, or human (RQ-12) |
+| `triage` | reads failed tests and fills the bugfix queue | project | server (RQ-31) |
+| `fix` | fixes a bug and merges it into the base branch | project | `triage` report |
+
+## Epic states
+
+| From | To | Trigger | Who |
+|---|---|---|---|
+| (new) | `proposed` | `plan` task succeeds | worker |
+| `proposed` | `approved` | approve the proposal | human |
+| `proposed` | `rejected` | reject with feedback | human |
+| `approved` | `active` | a check finds nothing blocking / go ahead anyway (see TQ-57) | server / human |
+| `active` | `paused` | pause | human |
+| `paused` | `active` | resume | human |
+| `active`, `paused` | `review` | all its work is finished (see TQ-29) | server |
+| `review` | `accepted` | accept the result | human |
+| `review` | `approved` | send back with feedback | human |
+| `accepted` | `done` | its `merge` task succeeds | server |
+| `accepted` | `approved` | send back with feedback, only if its `merge` task is `failed` | human |
+| `proposed`, `approved`, `active`, `paused`, `review` | `cancelled` | cancel | human |
+
+`done`, `rejected` and `cancelled` are final. No other transition is allowed.
+
+## Task states
+
+| From | To | Trigger | Who |
+|---|---|---|---|
+| (new) | `waiting` / `ready` | create (`ready` only if it has no unfinished dependency) | see Task kinds |
+| `waiting` | `ready` | last unfinished dependency is finished, or removed by an epic edit | server |
+| `ready` | `waiting` | epic edit adds an unfinished dependency | server |
+| `ready` | `running` | claim | worker |
+| `running` | `done` | success report | worker (lease holder) |
+| `running` | `skipped` | skip report, only `build` and `fix` | worker (lease holder) |
+| `running` | `ready` | failure report or lease expiry, attempt limit not reached | worker (lease holder) / server |
+| `running` | `failed` | failure report or lease expiry, attempt limit reached | worker (lease holder) / server |
+| `failed` | `ready` | retry | human |
+| `waiting`, `ready`, `running`, `failed` | `cancelled` | cancel (see TQ-43) | human |
+
+`done`, `skipped` and `cancelled` are final. No other transition is allowed.
+
+## Rules
+
+Numbers will be permanent once this file is committed. They are not in order within a section.
+
+### Projects
+
+- TQ-39: A project must have a name, a git repo URL, a base branch and a test approach: a text on how this project is tested. It may have a test command (see RQ-30) and a breakdown checklist: a text on what a good breakdown must meet.
+
+### Epics
+
+- TQ-26: Only the human must be able to edit, prioritise, approve, reject, pause, resume, accept, send back and cancel epics, and go ahead with an unfinished breakdown. Rejecting and sending back must require feedback.
+- TQ-27: An epic must have a project, a goal, acceptance criteria, a priority, one or more of that project's requirements, and a test note: which tests or test environments it builds, or why none. It may depend on other epics.
+- TQ-46: An epic may depend only on epics in the same project, and never in a circle. Its `split` task must not be `ready` until all of them are `done`.
+- TQ-53: Each epic must have its own epic branch name, unique in the project.
+- TQ-40: Approving an epic, or sending it back, must create one `split` task for it, starting at round 1.
+- TQ-42: A `split` report must hold a technical approach, at least one drafted `build` task, and an answer to every finding it was given: what changed, or why nothing. Every draft must meet TQ-2, TQ-4, TQ-32 and TQ-38. Otherwise all of it must be refused, with the reason, and the `split` task stays `running`.
+- TQ-54: An accepted `split` report must be kept as a new breakdown version and create one `check` task. It must not create `build` tasks.
+- TQ-55: A `check` report must list its findings, possibly none. Each must be blocking or minor, name the draft it is about or the whole breakdown, and say what is wrong. It must also say, for each blocking finding from the round before, whether it is solved; one that is not counts as blocking again.
+- TQ-56: If a check has no blocking finding, the server must create all the drafted `build` tasks and make the epic `active` in one step. If it has any, the server must create a new `split` task with all the findings, as the next round.
+- TQ-57: The human must be able to set the round limit in the UI (default 5). If the check in the last round still has a blocking finding, no new `split` task must be created. The human must then be able to go ahead with the latest version as in TQ-56, allow the same number of rounds again, or cancel the epic.
+- TQ-28: A `build` task must be claimable only while its epic is `active`. Pausing an epic must not affect runs in progress.
+- TQ-29: An epic must move to `review` when every `build` task in it is `done`, `skipped` or `cancelled` and no `split` or `check` task is open.
+- TQ-18: No epic's work must be merged into the base branch before the human accepts that epic. Besides accepted epics, only `fix` tasks may change the base branch.
+- TQ-51: Accepting an epic must create one `merge` task for it.
+- TQ-41: At most one `merge` task per project must be `running` at a time.
+- TQ-30: Cancelling an epic must cancel every task in it that is `waiting`, `ready`, `running` or `failed`.
+
+### Tasks
+
+- TQ-1: On tasks, the human must be able to view all, comment on `build` and `fix` tasks, retry `failed` tasks, and cancel as in TQ-43. The human must not be able to create, edit or approve a `build` or `fix` task. No task may wait for a human decision.
+- TQ-2: A `build` task must have an epic, a brief, acceptance criteria, a priority, zero or more dependencies and zero or more needed capabilities.
+- TQ-59: A `fix` task must have a project, a brief, acceptance criteria, a priority, one or more failed tests and zero or more needed capabilities. It has no epic and no dependencies, and needs no human decision.
+- TQ-3: A worker must be able to change the brief and acceptance criteria of the `build` or `fix` task it holds, as part of its report and with a reason. The earlier text must stay readable.
+- TQ-4: A set of dependencies that forms a circle, including a task depending on itself, must be refused.
+- TQ-5: A task must be `ready` only when every one of its dependencies is finished (`done` for epics). Until then it is `waiting`.
+- TQ-31: A `build` report must be able to add new `build` tasks to the same epic, if each meets TQ-2, TQ-4, TQ-32 and TQ-38. Tasks that depend on the reporting task must then also depend on the new ones.
+- TQ-32: A `build` task's dependencies must be in the same epic.
+- TQ-43: The human must be able to cancel `write`, `plan`, `test`, `triage` and `fix` tasks directly. `split`, `check`, `build` and `merge` tasks must be cancelled only by cancelling or sending back their epic.
+
+### Comments
+
+- TQ-47: The human must be able to add comments to a `build` or `fix` task while it is `waiting`, `ready`, `running` or `failed`. Comments are optional and must never hold up a task.
+- TQ-48: A claim must return all comments on the task. A lease renewal must return comments added since the worker last got them.
+- TQ-49: A done or skip report must answer every comment not answered by an earlier run: what the worker did about it, or why nothing. If a comment is unanswered or not yet delivered, the report must be refused and return those comments, and the task stays `running`.
+- TQ-50: A worker must be able to skip the `build` or `fix` task it holds, because of a comment or because it is not needed, with a reason.
+
+### Workers
+
+- TQ-6: The human must be able to create a worker in the web UI, replace its token and revoke it. A token must be shown once and stored only as a hash.
+- TQ-7: A worker request without a valid, current token must be refused. Replacing or revoking a token takes effect at once.
+- TQ-8: A worker token must give no access to the web UI. A web UI sign-in must give no access as a worker.
+- TQ-9: Only the human must be able to set a worker's capabilities and its projects (zero or more).
+- TQ-38: Capabilities on tasks and workers must be picked from one list that the human keeps.
+
+### Claiming and leases
+
+- TQ-10: A claim must return a claimable `ready` task from the worker's projects whose needed capabilities the worker all has. If there is none, it returns "no task". Order by kind: `merge`, `triage`, `plan`, `check`, `split`, `fix`, `build`. Within a kind: highest epic priority, then highest task priority, then oldest. `write` tasks follow RQ-22 and `test` tasks RQ-13 instead.
+- TQ-34: Every claim must return the kind of work, the run's ID, the lease end, the repo URL, base branch and test approach, and all summaries and commits from the task's earlier runs. Added per kind:
+  - `write`: see RQ-23. `plan`: see RQ-8. `test`: see RQ-13. `triage`: see RQ-32.
+  - `split`: the epic with its branch, requirements and their tests, the capability list, all feedback from being sent back, its earlier tasks with their outcomes, and all earlier breakdown versions with findings and answers.
+  - `check`: the same as `split`, the project's breakdown checklist, and an instruction to review in a fresh session, not one that wrote the breakdown.
+  - `build`: the epic with its branch, requirements and their tests, the task's brief and acceptance criteria, its comments, and the summaries and skip reasons of its dependencies.
+  - `fix`: the task's brief and acceptance criteria, its comments, the failed tests with their requirements, and their latest results and logs.
+  - `merge`: the epic with its branch and last commit.
+- TQ-11: Two workers must never hold a lease on the same task at the same time, including when they claim at the same moment.
+- TQ-60: A `build`, `fix` or `merge` claim must instruct the worker to run only the tests that concern its change, not the project's whole test suite.
+- TQ-12: A worker must hold at most one `test` task and one task of any other kind, so that test runs do not hold up development. A claim from a worker that already holds one of that sort must return that same task and run.
+- TQ-13: A lease must end after the set lease length unless its holder renews it. A renewal starts a new full lease length.
+- TQ-14: When a lease expires, the run must count as a failed attempt and the task must move as in the state table.
+- TQ-33: The human must be able to set the lease length (default 15 minutes) and the attempt limit (default 3) in the UI, for all tasks.
+- TQ-35: After a server restart, every lease that was active when the server stopped must last at least one full lease length from the start.
+
+### Reports
+
+- TQ-15: A failure report must carry a summary and may carry a commit. A success report must carry a summary and, per kind:
+  - `build`: the commit on the epic branch that holds the work. `merge`: the merge commit on the base branch. `fix`: the commit on the base branch.
+  - `write`: see RQ-24. `plan`: see RQ-9. `split`: see TQ-42. `check`: see TQ-55. `test`: see RQ-14. `triage`: see RQ-33.
+- TQ-16: A success report must end the lease and move the task to `done`. A skip report must end it and move the task to `skipped`.
+- TQ-17: A failure report must end the lease and move the task to `ready` if the attempt limit is not reached, or to `failed` if it is.
+- TQ-19: A worker must not be able to approve, accept or send back anything, or change a task it does not hold a lease on.
+
+### Pages
+
+- TQ-36: The UI must show each project's epics with state and progress (finished `build` tasks out of all not `cancelled`), and each epic's tasks by state, with stuck tasks and stuck epics marked.
+- TQ-52: The UI must show a task with its brief and earlier versions of it, acceptance criteria, state, runs, commits, and comments with the worker's answers. A `build` or `fix` task must have a comment box.
+- TQ-44: The UI must show a `proposed` epic with its goal, acceptance criteria, requirements, dependencies and test note, next to approve, reject and edit.
+- TQ-58: The UI must show each epic's breakdown versions with approach, drafts, findings and answers, and the current round out of the limit.
+- TQ-37: The UI must show an epic in `review` with its goal, acceptance criteria, requirements, branch, last commit, every task's outcome and summary, skip reasons, and comments with answers, next to accept and send back.
+- TQ-45: The UI must show each worker's last contact, current task, and whether it is allocated to a writing session.
+
+### Edge cases
+
+- TQ-20: Cancelling a task must move it to `cancelled` at once, without contacting any worker.
+- TQ-21: A renewal or report for a run whose lease has ended must be refused, say why (expired, cancelled or already reported) and not change the task. A late report from the run's own worker must be kept in history once, as a late result.
+- TQ-22: Repeating an already accepted report for the same run (for example after a lost reply) must get the same answer and be recorded once. This rule wins over TQ-21.
+
+### History and durability
+
+- TQ-23: Every run (worker, start, end, outcome, summary, commit), comment, answer, breakdown version, finding, and task and epic state change (time, from, to, who, feedback) must be kept, and the app must offer no way to edit or delete them.
+- TQ-24: Every accepted request must survive a server restart and an upgrade to a new version, including active leases.
+- TQ-25: The server must never start a connection to a worker.
+
+## Acceptance checks
+
+| # | Given | When | Then | TQ |
+|---|---|---|---|---|
+| A1 | an `active` epic with tasks in every state | the human opens each task | all can be viewed; comment shows on open ones and retry only on `failed`; create, edit and approve are offered nowhere | 1, 52 |
+| A2 | W holds a `split` task | W reports a task missing a brief, acceptance criteria or priority, or with priority 6 | it is refused | 2, 42 |
+| A3 | W holds `build` task T | W reports success with a changed brief, without and then with a reason | the first is refused; after the second the new brief is shown and the old one is still readable | 3, 52 |
+| A4 | W holds a `split` task | W reports tasks A and B that depend on each other, or A depending on itself | it is refused and no task is created | 4 |
+| A5 | B and C depend on A, which is `running` | A becomes `done`; or instead A is `skipped` | B and C move to `ready` in both cases | 5 |
+| A6 | the human creates worker W and sees its token | they reopen the page, replace the token, then revoke it | the token is not shown again; the old one fails after the replace, the new one after the revoke | 6, 7 |
+| A7 | a request with no token or an unknown token | it claims | it is refused | 7 |
+| A8 | W's token, and a signed-in browser | W opens a UI page; the browser calls a worker action | neither gets access | 8 |
+| A9 | W is linked to project P1 with capability `godot` | W tries to change its own projects or capabilities | it is refused; only the UI can change them | 9 |
+| A10 | W has P1 and `godot`. In P1: E1 (active, priority 3), E2 (active, 2), E3 (paused, 5). `ready` `build` tasks: T1 (E1, 1), T2 (E1, 5, needs `gpu`), T3 (E1, 4, older), T4 (E1, 4, newer), T5 (E2, 5), T6 (E3, 5). Also a `ready` `merge`, `triage`, `split` and `fix` task in P1, and T7 (5) in another project | W claims and reports success, again and again, and nothing else is created | W gets `merge`, `triage`, `split`, `fix`, T3, T4, T1, T5, then "no task" | 10, 28 |
+| A11 | one claimable task and two workers that both fit | both claim at the same moment | exactly one gets the task; the other gets "no task" | 11 |
+| A12 | W holds `build` task T and is the test worker of a project with a `ready` `test` task | W claims again, then claims a test run twice | W gets T and the same run; then the `test` task, both times the same run | 12 |
+| A13 | W holds a lease and renews it before the end | the original end time passes | W still holds the lease, until one full lease length after the renewal | 13 |
+| A14 | W holds a lease, attempt limit 2, no failed attempts yet | the lease ends without renewal | T is `ready` with 1 failed attempt; after a second expiry T is `failed` | 14 |
+| A15 | W holds `build` task T | W reports success without a commit, or failure without a summary | it is refused and T stays `running` | 15 |
+| A16 | W holds a `build` task and V a `merge` task | W reports skip with a reason, V reports success with a merge commit | they are `skipped` and `done`, and neither worker holds a lease | 15, 16 |
+| A17 | attempt limit 3 and two failed attempts | W reports failure; then the human retries | T is `failed`; then `ready` with no failed attempts | 1, 17 |
+| A18 | an epic in `review`, and a `fix` task held by W | the human accepts the epic; W reports success with a commit on the base branch | one `merge` task appears, and none existed before; after its success the epic is `done`; the `fix` task is `done` without any human decision | 18, 51, 59 |
+| A19 | an epic in `proposed`, one in `review`, and a task held by V | W tries to approve, accept or send back, or to report on V's task | all are refused and nothing changes | 19 |
+| A20 | W holds a lease on T | the human cancels T's epic | T is `cancelled` at once, the server makes no call to W, and W's next renewal is refused with reason "cancelled" | 20, 21, 25 |
+| A21 | W's lease on T expired and T was claimed by V | W reports success, twice | both are refused with reason "expired", T stays V's, and history shows one late result | 21 |
+| A22 | W reports success and the reply is lost | W sends the same report again | W gets the same answer and history holds one report | 22 |
+| A23 | an epic that was sent back once and accepted, with a commented task that ran twice | the human opens their history | every run, state change, comment and answer is listed with time and who; there is no edit or delete action | 23 |
+| A24 | an active lease, a finished run and an accepted report | the server restarts, then is upgraded to a version with a changed schema | all three are still there | 24 |
+| A25 | a project from first requirement to merged epic | the server's outgoing connections are watched | the server opens no connection to any worker | 25 |
+| A26 | epics in `proposed`, `active` and `review` | the human edits, prioritises and approves the first, pauses and resumes the second, and sends back the third without and then with feedback | only the send back without feedback is refused; a worker trying any of it is refused | 26 |
+| A27 | a `proposed` epic | the human saves it without a goal, acceptance criteria, priority, requirement or test note | it is refused | 27 |
+| A28 | W holds a lease on T in epic E, which has another `ready` task | the human pauses E | W can renew and report on T; nothing else in E can be claimed until E is resumed | 28 |
+| A29 | one epic with a `skipped` and a `running` task, and one with a `done` and a `failed` task | the running task succeeds | the first epic moves to `review`; the second stays `active` | 29 |
+| A30 | an epic with a `done`, a `skipped`, a `running` and a `failed` task | the human cancels the epic | the first two are unchanged and the others are `cancelled` | 30 |
+| A31 | W holds T, and B depends on T | W skips T and adds tasks T1 and T2; on another task, W adds a task with no brief | B stays `waiting` until T1 and T2 are finished; the other report is refused and adds nothing | 31 |
+| A32 | W holds a `split` task | W reports a task that depends on a task in another epic | it is refused | 32 |
+| A33 | a new install | the human opens settings, then sets lease length 5 minutes and attempt limit 1 | defaults are 15 minutes and 3; the next claim gets 5 minutes, and one failure makes its task `failed` | 33 |
+| A34 | one claimable task of each kind; the `build` task failed once and has a comment and a skipped dependency; the epic was sent back once | a worker claims each | every reply holds all that TQ-34 lists for it | 34 |
+| A35 | a lease with 2 minutes left, lease length 15 minutes | the server is down for 10 minutes, then starts | the lease is active for at least 15 more minutes and no failed attempt is added | 35 |
+| A36 | an epic with 1 `done`, 1 `skipped`, 1 `failed` and 1 `waiting` task that depends on the failed one | the human opens the project and the epic | progress is 2 of 4, tasks are grouped by state, and the waiting task is marked stuck | 36 |
+| A37 | one epic is `proposed` and one is in `review` | the human opens each | all that TQ-44 and TQ-37 list is shown | 37, 44 |
+| A38 | a capability list of `blender` and `godot` | the human edits a worker, and a `split` report needs `gpu` | only the two can be picked and the report is refused; after adding `gpu` to the list both work | 38, 42 |
+| A39 | a project form missing a name, repo URL, base branch or test approach | the human saves | it is refused | 39 |
+| A40 | a `proposed` epic E | the human approves E, and its `split` task succeeds with three drafts | there is one `check` task, no `build` task, and E is still `approved` | 40, 54 |
+| A41 | two `ready` `merge` tasks in one project | two workers claim at the same moment | only one gets a `merge` task | 41 |
+| A42 | an epic with a `ready` `split` task, one with a `ready` `check` task, and a `ready` `plan` task | the human tries to cancel all three tasks | only the `plan` task can be cancelled | 43 |
+| A43 | worker W claimed a task one minute ago and worker V is allocated to a writing session | the human opens the workers page | last contact, current task and the allocation are shown | 45 |
+| A44 | epic F depends on epic E; both are `approved` | a worker claims until E is `done`; the human also makes E depend on F | F's `split` task is `waiting` until E is `done`; the circular edit is refused | 5, 46 |
+| A45 | `build` and `fix` tasks in every state | the human comments on each, and leaves one `ready` task alone | comments are accepted on `waiting`, `ready`, `running` and `failed` only; the task without one runs as normal | 47 |
+| A46 | T has one comment, and W claims it | the human adds a second comment and W renews | the claim returned the first comment, the renewal returns the second | 48 |
+| A47 | W holds T with a delivered comment, and a new one was just added | W reports success answering only the first, then both | the first report is refused and returns the new comment; the second is accepted and the answers are shown | 49, 52 |
+| A48 | T has the comment "not needed" | W skips T without a reason, then with one | the first is refused; after the second T is `skipped` and the reason is shown | 50 |
+| A49 | two epics in one project | the human opens both | their branch names differ | 53 |
+| A50 | W holds a `check` task in round 2, after one blocking finding | W reports without saying if that finding is solved, then says it is not | the first is refused; after the second there is a new `split` task for round 3 | 55, 56 |
+| A51 | W holds the `split` task for round 2 with two findings | W answers one, then both | the first is refused; the second becomes version 2 and gets its own `check` task | 42, 54 |
+| A52 | a breakdown with three drafts | the check reports only minor findings | three `build` tasks appear and the epic is `active` in one step | 56 |
+| A53 | round limit 2, and the second check has a blocking finding | nothing more is done; then the human goes ahead, or on another such epic allows more rounds | no `split` task appears and the epic is in "Needs you"; the first becomes `active`; the second gets a `split` task | 26, 57 |
+| A54 | an epic that took three rounds | the human opens it | all three versions, findings and answers are shown, and round 3 of 5 | 23, 58 |
+| A55 | W holds a `triage` task | W reports a `fix` task without a failed test or brief | it is refused | 59 |
+| A56 | `ready` `build`, `fix` and `merge` tasks | a worker claims each | each reply holds the instruction in TQ-60 | 60 |
+
+## Open questions
+
+- Should there be a limit on how many tasks one epic can grow to?
+- Can a worker run several tasks at once? TQ-12 assumes one.
+- Should the worker endpoint sit on an internal-only port that is not public?
+- Can projects be renamed, archived or deleted?
+- Do worker tokens expire on their own?

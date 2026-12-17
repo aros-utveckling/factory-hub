@@ -11,7 +11,8 @@ This repo is the reference. Follow the patterns in its code. No frameworks.
 ## Store
 
 - `internal/store` owns all SQL. Raw `database/sql`, `ON CONFLICT` upserts (see `users.go`), `tx.Begin()` + `defer tx.Rollback()`, `querier` interface for helpers.
-- Exactly one migration: `schema/0001_init.sql`. Edit it in place. Never add `0002_*`.
+- Before the first production deployment: exactly one migration, `schema/0001_init.sql`. Edit it in place.
+- After it: never edit an applied migration. Add the next number (`0002_*`).
 
 ## Config
 
