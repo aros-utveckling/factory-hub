@@ -172,6 +172,30 @@ func (s *Server) handleAPIReport(w http.ResponseWriter, r *http.Request) {
 	w.Write(answer)
 }
 
+// handleAPIGiveBack hands back the task a worker holds, with a reason and
+// optionally when it can work again (TQ-61).
+func (s *Server) handleAPIGiveBack(w http.ResponseWriter, r *http.Request) {
+	wk := workerFromContext(r.Context())
+	runID, ok := apiRunID(w, r)
+	if !ok {
+		return
+	}
+	var g store.GiveBack
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&g); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "body must be a JSON give back: " + err.Error()})
+		return
+	}
+	answer, err := s.store.GiveBackRun(wk.ID, runID, g)
+	if err != nil {
+		apiRunError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(answer)
+}
+
 // wakeSession wakes the worker of the run's session, in case the report
 // created a follow-up write task.
 func (s *Server) wakeSession(runID int64) {
@@ -210,7 +234,7 @@ func apiRunError(w http.ResponseWriter, err error) {
 		}
 		writeJSON(w, http.StatusConflict, apiError{Error: ended.Reason, Reason: reasons[ended.Reason]})
 	case errors.As(err, &verr):
-		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "the report was refused; nothing changed and the task is still running", Problems: verr.Problems})
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "refused; nothing changed and the task is still running", Problems: verr.Problems})
 	case errors.Is(err, store.ErrNotYourRun):
 		writeJSON(w, http.StatusForbidden, apiError{Error: "not_your_run", Reason: "another worker holds this run"})
 	case errors.Is(err, store.ErrNotFound):

@@ -157,14 +157,16 @@ CREATE TABLE runs (
     started_at       TEXT NOT NULL,
     lease_end        TEXT NOT NULL,
     ended_at         TEXT,
-    outcome          TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('', 'success', 'failure', 'expired', 'cancelled', 'moved')),
+    outcome          TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('', 'success', 'failure', 'expired', 'cancelled', 'moved', 'given_back')),
     summary          TEXT NOT NULL DEFAULT '',
     commit_sha       TEXT NOT NULL DEFAULT '',
     report_hash      TEXT NOT NULL DEFAULT '',  -- SHA-256 of the accepted report
     report_status    INTEGER NOT NULL DEFAULT 0,
     report_response  TEXT NOT NULL DEFAULT '',  -- the answer given, repeated for a resent report (TQ-22)
     late_at          TEXT NOT NULL DEFAULT '',  -- a report that came after the lease ended (TQ-21)
-    late_report      TEXT NOT NULL DEFAULT ''
+    late_report      TEXT NOT NULL DEFAULT '',
+    give_back_reason TEXT NOT NULL DEFAULT '',  -- why the worker gave the task back (TQ-61)
+    available_at     TEXT NOT NULL DEFAULT ''   -- when it said it can work again, if it did
 );
 -- TQ-11: one lease per task. TQ-12: one lease per worker and slot.
 CREATE UNIQUE INDEX run_one_lease_per_task ON runs(task_id) WHERE ended_at IS NULL;

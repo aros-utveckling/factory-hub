@@ -26,6 +26,12 @@ func funcs() template.FuncMap {
 	f["has"] = func(list []string, v string) bool { return slices.Contains(list, v) }
 	f["hasID"] = func(list []int64, v int64) bool { return slices.Contains(list, v) }
 	f["workerActor"] = store.WorkerActor
+	f["when"] = func(v string) string {
+		if t := store.ParseTime(v); !t.IsZero() {
+			return t.Format("2006-01-02 15:04 MST")
+		}
+		return v
+	}
 	return f
 }
 

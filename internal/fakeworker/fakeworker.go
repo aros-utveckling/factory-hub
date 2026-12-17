@@ -171,3 +171,15 @@ func (w *Worker) Renew(runID int64) (Response, error) {
 func (w *Worker) Report(runID int64, rep Report) (Response, error) {
 	return w.Do(http.MethodPost, fmt.Sprintf("/api/worker/runs/%d/report", runID), rep)
 }
+
+// GiveBack is a give back of a held task: why, and optionally when the
+// worker can work again (RFC 3339).
+type GiveBack struct {
+	Reason      string `json:"reason"`
+	AvailableAt string `json:"available_at,omitempty"`
+}
+
+// GiveBack hands a held task back without it counting as a failure.
+func (w *Worker) GiveBack(runID int64, g GiveBack) (Response, error) {
+	return w.Do(http.MethodPost, fmt.Sprintf("/api/worker/runs/%d/give-back", runID), g)
+}

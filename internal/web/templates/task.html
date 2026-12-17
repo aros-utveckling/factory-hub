@@ -15,7 +15,7 @@
   <div class="table-wrap"><table class="table">
     <thead><tr><th>Run</th><th>Worker</th><th>Started</th><th>Lease end</th><th>Ended</th><th>Outcome</th><th>Summary</th><th>Commit</th></tr></thead>
     <tbody>{{range .Runs}}
-      <tr><td class="num">{{.ID}}</td><td>{{index $.Names (workerActor .WorkerID)}}</td><td class="num">{{.StartedAt}}</td><td class="num">{{.LeaseEnd}}</td><td class="num">{{.EndedAt}}</td><td>{{if .Outcome}}{{.Outcome}}{{else}}<span class="badge badge--accent">active</span>{{end}}</td><td class="pre">{{.Summary}}</td><td>{{.Commit}}</td></tr>
+      <tr><td class="num">{{.ID}}</td><td>{{index $.Names (workerActor .WorkerID)}}</td><td class="num">{{.StartedAt}}</td><td class="num">{{.LeaseEnd}}</td><td class="num">{{.EndedAt}}</td><td>{{if .Outcome}}{{.Outcome}}{{else}}<span class="badge badge--accent">active</span>{{end}}</td><td class="pre">{{.Summary}}{{if .GiveBackReason}}Gave back: {{.GiveBackReason}}{{if .AvailableAt}} (available {{when .AvailableAt}}){{end}}{{end}}</td><td>{{.Commit}}</td></tr>
       {{if .LateAt}}<tr><td></td><td colspan="7" class="muted">Late result at {{.LateAt}}: <span class="pre">{{.LateReport}}</span></td></tr>{{end}}
     {{end}}</tbody>
   </table></div>

@@ -180,6 +180,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	api("POST /api/worker/claim", s.handleAPIClaim)
 	api("POST /api/worker/runs/{run}/renew", s.handleAPIRenew)
 	api("POST /api/worker/runs/{run}/report", s.handleAPIReport)
+	api("POST /api/worker/runs/{run}/give-back", s.handleAPIGiveBack)
 }
 
 // --- session context plumbing ---

@@ -30,7 +30,7 @@ The human decides on epics: first the proposal, then the finished result. Tasks 
 | Finished | A task that is `done` or `skipped`. |
 | Stuck | A `waiting` task with a dependency that is `failed`, `cancelled` or `rejected`. |
 | Lease | A worker's time-limited hold on one task. The worker must renew it to keep it. |
-| Run | One attempt at a task, from claim to report, expiry or cancel. |
+| Run | One attempt at a task, from claim to report, give back, expiry or cancel. |
 | Failed attempt | A run that ended in a failure report or lease expiry. The count restarts when the human retries the task. |
 | Attempt limit | The number of failed attempts at which a task becomes `failed`. |
 | Priority | A whole number from 1 (lowest) to 5 (highest). |
@@ -80,6 +80,7 @@ The human decides on epics: first the proposal, then the finished result. Tasks 
 | `running` | `done` | success report | worker (lease holder) |
 | `running` | `skipped` | skip report, only `build` and `fix` | worker (lease holder) |
 | `running` | `ready` | failure report or lease expiry, attempt limit not reached | worker (lease holder) / server |
+| `running` | `ready` | give back (TQ-61) | worker (lease holder) |
 | `running` | `failed` | failure report or lease expiry, attempt limit reached | worker (lease holder) / server |
 | `failed` | `ready` | retry | human |
 | `waiting`, `ready`, `running`, `failed` | `cancelled` | cancel (see TQ-43) | human |
@@ -165,6 +166,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
   - `write`: see RQ-24. `plan`: see RQ-9. `split`: see TQ-42. `check`: see TQ-55. `test`: see RQ-14. `triage`: see RQ-33.
 - TQ-16: A success report must end the lease and move the task to `done`. A skip report must end it and move the task to `skipped`.
 - TQ-17: A failure report must end the lease and move the task to `ready` if the attempt limit is not reached, or to `failed` if it is.
+- TQ-61: A worker must be able to give back the task it holds, with a reason and optionally a time when it can work again. This must end the lease and move the task to `ready`, without counting as a failed attempt. A writing session must show the reason and time.
 - TQ-19: A worker must not be able to approve, accept or send back anything, or change a task it does not hold a lease on.
 
 ### Pages
@@ -248,6 +250,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | A54 | an epic that took three rounds | the human opens it | all three versions, findings and answers are shown, and round 3 of 5 | 23, 58 |
 | A55 | W holds a `triage` task | W reports a `fix` task without a failed test or brief | it is refused | 59 |
 | A56 | `ready` `build`, `fix` and `merge` tasks | a worker claims each | each reply holds the instruction in TQ-60 | 60 |
+| A57 | W holds the `write` task of a session | W gives it back with a reason and a time, then sends the same give back again after a lost reply | the task is `ready` with no failed attempt, W holds no lease, both answers are the same, and the session shows the reason and time | 22, 61 |
 
 ## Open questions
 

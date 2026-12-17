@@ -33,6 +33,7 @@ const (
 	OutcomeExpired   = "expired"
 	OutcomeCancelled = "cancelled"
 	OutcomeMoved     = "moved" // the session moved to another worker
+	OutcomeGivenBack = "given_back"
 )
 
 // Task is one unit of work a worker can claim.
@@ -61,6 +62,10 @@ type Run struct {
 	Commit     string
 	LateAt     string
 	LateReport string
+	// GiveBackReason and AvailableAt are set when the worker gave the task
+	// back (TQ-61). AvailableAt may be empty.
+	GiveBackReason string
+	AvailableAt    string
 }
 
 // TaskEvent is one task state change.
@@ -514,6 +519,83 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 	return answer, err
 }
 
+// GiveBack is a worker handing back the task it holds (TQ-61).
+type GiveBack struct {
+	Reason      string `json:"reason"`
+	AvailableAt string `json:"available_at,omitempty"` // RFC 3339, optional
+}
+
+// Hash is the identity of a give back, distinct from any report's.
+func (g GiveBack) Hash() string {
+	b, _ := json.Marshal(g)
+	sum := sha256.Sum256(append([]byte("give-back:"), b...))
+	return hex.EncodeToString(sum[:])
+}
+
+// GiveBackRun ends the worker's lease and moves the task to ready without
+// counting a failed attempt (TQ-61). A repeat of an accepted give back
+// gets the same answer (TQ-22).
+func (s *Store) GiveBackRun(workerID, runID int64, g GiveBack) ([]byte, error) {
+	limits, err := s.Limits()
+	if err != nil {
+		return nil, err
+	}
+	g.Reason = strings.TrimSpace(g.Reason)
+	var problems []string
+	if g.Reason == "" {
+		problems = append(problems, "reason is required")
+	}
+	var available string
+	if g.AvailableAt != "" {
+		t, err := time.Parse(time.RFC3339, g.AvailableAt)
+		if err != nil {
+			problems = append(problems, "available_at must be an RFC 3339 time")
+		}
+		available = ts(t)
+	}
+	hash := g.Hash()
+	var answer []byte
+	err = s.write(func(tx *sql.Tx) error {
+		now := s.Now()
+		if err := expireLeases(tx, now, limits); err != nil {
+			return err
+		}
+		run, task, err := ownRun(tx, workerID, runID)
+		if err != nil {
+			return err
+		}
+		if run.EndedAt != "" {
+			var storedHash, stored string
+			if err := tx.QueryRow(`SELECT report_hash, report_response FROM runs WHERE id = ?`, runID).Scan(&storedHash, &stored); err != nil {
+				return err
+			}
+			if storedHash == hash {
+				answer = []byte(stored)
+				return nil
+			}
+			return &RunEndedError{Reason: endedReason(run.Outcome)}
+		}
+		if len(problems) > 0 {
+			return &ValidationError{Problems: problems}
+		}
+		note := fmt.Sprintf("run %d given back: %s", runID, g.Reason)
+		if err := setTaskState(tx, task.ID, TaskRunning, TaskReady, WorkerActor(workerID), note, ts(now)); err != nil {
+			return err
+		}
+		answer, err = json.Marshal(ReportAnswer{Accepted: true, RunID: runID, TaskState: TaskReady})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = 'given_back', give_back_reason = ?, available_at = ?,
+			report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
+			ts(now), g.Reason, available, hash, string(answer), runID); err != nil {
+			return err
+		}
+		return touchSessionOfTask(tx, task.ID, ts(now))
+	})
+	return answer, err
+}
+
 // errLate rolls back the report transaction before the late report is kept.
 type errLate struct{ reason string }
 
@@ -641,11 +723,11 @@ func (s *Store) queryTasks(query string, args ...any) ([]Task, error) {
 	return out, rows.Err()
 }
 
-const runCols = `id, task_id, worker_id, slot, started_at, lease_end, COALESCE(ended_at, ''), outcome, summary, commit_sha, late_at, late_report`
+const runCols = `id, task_id, worker_id, slot, started_at, lease_end, COALESCE(ended_at, ''), outcome, summary, commit_sha, late_at, late_report, give_back_reason, available_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
-	err := row.Scan(&r.ID, &r.TaskID, &r.WorkerID, &r.Slot, &r.StartedAt, &r.LeaseEnd, &r.EndedAt, &r.Outcome, &r.Summary, &r.Commit, &r.LateAt, &r.LateReport)
+	err := row.Scan(&r.ID, &r.TaskID, &r.WorkerID, &r.Slot, &r.StartedAt, &r.LeaseEnd, &r.EndedAt, &r.Outcome, &r.Summary, &r.Commit, &r.LateAt, &r.LateReport, &r.GiveBackReason, &r.AvailableAt)
 	return r, err
 }
 

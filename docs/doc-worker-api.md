@@ -37,6 +37,7 @@ sequenceDiagram
 | `POST /claim` | `{"wait_seconds": 0-30}` (optional) | 200 claim, or 204 no task |
 | `POST /runs/{run_id}/renew` | none | `{run_id, lease_end}` |
 | `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers}` |
+| `POST /runs/{run_id}/give-back` | give back | `{accepted, run_id, task_state: "ready"}` |
 
 ## Claim (200)
 
@@ -83,6 +84,22 @@ sequenceDiagram
 - Unknown fields are refused.
 - Workers cannot approve, discard or retire. Only the human can.
 - A failure report counts as a failed attempt. After the attempt limit (default 3) the task is `failed` until the human retries it.
+
+## Give back
+
+Hand back a task you cannot finish now, for example when your Claude usage runs out. It ends your lease and the task goes back to `ready`. It does not count as a failed attempt.
+
+```json
+{"reason": "Claude usage limit reached", "available_at": "2026-12-17T14:00:00Z"}
+```
+
+| Field | Rule |
+|---|---|
+| `reason` | required; shown to the human |
+| `available_at` | optional, RFC 3339; when you can work again. Shown to the human. |
+
+- If you are allocated to a session, your next claim gets the same task again. Wait until `available_at` before you claim.
+- Sending the same give back again gets the same answer. A different one on the same run gets 409 `already_reported`.
 
 ## Errors
 

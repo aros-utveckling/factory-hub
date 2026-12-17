@@ -31,7 +31,7 @@
 <div class="session-status muted">
   {{if not $s.Open}}Closed {{$s.ClosedAt}}.
   {{else if .Busy}}<span class="badge badge--warning">busy</span> {{.Worker.Name}} is finishing another task first.
-  {{else if .Task}}{{if eq .Task.State "running"}}<span class="badge badge--accent">working</span> {{.Worker.Name}} is writing a reply.{{else if eq .Task.State "failed"}}<span class="badge badge--danger">failed</span> The <a href="/tasks/{{.Task.ID}}">write task</a> failed. Retry or cancel it.{{else}}<span class="badge">waiting</span> Waiting for {{.Worker.Name}} to pick up the message.{{end}}
+  {{else if .Task}}{{if eq .Task.State "running"}}<span class="badge badge--accent">working</span> {{.Worker.Name}} is writing a reply.{{else if eq .Task.State "failed"}}<span class="badge badge--danger">failed</span> The <a href="/tasks/{{.Task.ID}}">write task</a> failed. Retry or cancel it.{{else}}<span class="badge">waiting</span> Waiting for {{.Worker.Name}} to pick up the message.{{with .GivenBack}} {{index $.Names (workerActor .WorkerID)}} gave it back: <span class="pre">{{.GiveBackReason}}</span>.{{if .AvailableAt}} It can work again at {{when .AvailableAt}}.{{end}}{{end}}{{end}}
   {{else}}Idle.{{end}}
 </div>
 <div class="session-grid">

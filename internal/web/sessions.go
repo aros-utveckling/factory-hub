@@ -36,10 +36,13 @@ type SessionView struct {
 	Task     *store.Task
 	// Busy is set while the allocated worker still holds a run of another
 	// task, which must finish first (RQ-22).
-	Busy   bool
-	Drafts []draftView
-	Names  map[string]string
-	Stamp  string
+	Busy bool
+	// GivenBack is the open task's last run when the worker gave it back
+	// (TQ-61), so the page can show why and until when.
+	GivenBack *store.Run
+	Drafts    []draftView
+	Names     map[string]string
+	Stamp     string
 }
 
 type sessionData struct {
@@ -130,6 +133,15 @@ func (s *Server) loadSessionView(id int64) (SessionView, error) {
 	}
 	if v.Task, err = s.store.OpenWriteTask(id); err != nil {
 		return v, err
+	}
+	if v.Task != nil && v.Task.State == store.TaskReady {
+		runs, err := s.store.Runs(v.Task.ID)
+		if err != nil {
+			return v, err
+		}
+		if n := len(runs); n > 0 && runs[n-1].Outcome == store.OutcomeGivenBack {
+			v.GivenBack = &runs[n-1]
+		}
 	}
 	if ss.Open() {
 		st, err := s.store.WorkerStatus(ss.WorkerID)
