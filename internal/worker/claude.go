@@ -139,10 +139,14 @@ func (w *Worker) runClaude(ctx context.Context, dir string, args []string, promp
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
-	stdout, err := cmd.StdoutPipe()
+	// The pipe is the worker's own, not StdoutPipe: Wait would close that
+	// as soon as Claude exits, and lines not yet read would be lost.
+	stdout, pw, err := os.Pipe()
 	if err != nil {
 		return claudeResult{}, err
 	}
+	defer stdout.Close()
+	cmd.Stdout = pw
 
 	started := make(chan error, 1)
 	exited := make(chan error, 1)
@@ -157,7 +161,9 @@ func (w *Worker) runClaude(ctx context.Context, dir string, args []string, promp
 		started <- nil
 		exited <- cmd.Wait()
 	}()
-	if err := <-started; err != nil {
+	err = <-started
+	pw.Close()
+	if err != nil {
 		return claudeResult{}, fmt.Errorf("start claude: %w", err)
 	}
 	kill := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -195,12 +201,17 @@ func (w *Worker) runClaude(ctx context.Context, dir string, args []string, promp
 		case <-readDone:
 			readDone = nil
 		case err := <-exited:
-			for readDone != nil { // drain what is left
+			// Read to the end. A child Claude left behind may hold the
+			// pipe open; after a grace period the group is killed.
+			grace := time.After(2 * time.Second)
+			for readDone != nil {
 				select {
 				case e := <-events:
 					w.readEvent(e, &res)
 				case <-readDone:
 					readDone = nil
+				case <-grace:
+					kill()
 				}
 			}
 			var exit *exec.ExitError

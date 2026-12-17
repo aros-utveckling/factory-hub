@@ -23,8 +23,9 @@ type script struct {
 type run struct {
 	SleepMS    int             `json:"sleep_ms"`
 	Hang       bool            `json:"hang"`
-	WaitFile   string          `json:"wait_file"` // wait until this file exists
-	Plugins    []string        `json:"plugins"`   // loaded plugins in the init event
+	WaitFile   string          `json:"wait_file"`  // wait until this file exists
+	Plugins    []string        `json:"plugins"`    // loaded plugins in the init event
+	PaddingKB  int             `json:"padding_kb"` // assistant text written just before the result
 	SpawnChild bool            `json:"spawn_child"`
 	Usage      *usage          `json:"usage"`
 	Output     json.RawMessage `json:"output"`
@@ -131,6 +132,9 @@ func main() {
 		}
 		b, _ := json.Marshal(map[string]any{"reply": text, "summary": "read a file", "drafts": []any{}})
 		out = b
+	}
+	for i := 0; i < r.PaddingKB; i++ {
+		emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []map[string]string{{"type": "text", "text": strings.Repeat("x", 1000)}}}})
 	}
 	subtype := r.Subtype
 	if subtype == "" {

@@ -53,6 +53,7 @@ type run struct {
 	Hang       bool     `json:"hang,omitempty"`
 	WaitFile   string   `json:"wait_file,omitempty"`
 	Plugins    []string `json:"plugins,omitempty"`
+	PaddingKB  int      `json:"padding_kb,omitempty"`
 	SpawnChild bool     `json:"spawn_child,omitempty"`
 	Usage      *usage   `json:"usage,omitempty"`
 	Output     any      `json:"output,omitempty"`
