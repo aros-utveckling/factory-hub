@@ -25,6 +25,7 @@
 - WK-33: The box must have limits on memory, processor, disk and number of processes, set in the local settings.
 - WK-34: Nothing started in a box may live on after the run, also when the worker is killed. The workspace must be deleted when the run is over and its work is safe.
 - WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits may leave the box, as data.
+- WK-49: When the worker checks out a repo on the host, for read-only runs, work from a box may be in it. Git filters, hooks, submodules and symbolic links must be off.
 - WK-36: The box must give Claude only its login. Settings, history or memory from the host must not go in, and nothing from the box may come back, apart from a renewed login.
 - WK-37: The box's image, with a fixed Claude Code version, must be chosen in the local settings per project. At start the worker must check that each box starts and has the tools for the capabilities it claims, and not claim `build` tasks it can't do.
 
@@ -39,11 +40,13 @@
 - WK-44: When a run ends without success, its work so far must be kept on the rescue branch, also uncommitted work. The next run of that task must be able to continue from it. It must be deleted when the task is `done`, `skipped` or `cancelled`.
 - WK-45: If the hub refuses a report because of unanswered comments, Claude must get them and act on them. This does not count as a correction (WK-10).
 
-### Merging (later)
+### Merging
 
 - WK-46: If the base branch has not moved since the epic branch last had all of it, the worker must merge without Claude.
 - WK-47: Otherwise Claude must bring the two together in a box, with WK-39 to WK-41 for the base branch, and the report must list each conflict and how it was solved.
 - WK-48: A `merge` run must never force-push the base branch.
+- WK-50: A merge that needs no Claude must be done also when usage is spent. One that needs Claude must then be given back.
+- WK-51: A merge must check WK-43 again for everything it brings into the base branch.
 
 ## Acceptance checks
 
@@ -66,6 +69,9 @@ Checks use a real box and a fake Claude, except C25.
 | C36 | a run with one commit and one uncommitted change | it is stopped by a usage limit, and the task is claimed again | the rescue branch holds both, the new run continues from them, and the branch is gone when the task is `done` | 44 |
 | C37 | a comment arrives while Claude works | Claude reports success | the report is accepted only after Claude has answered it, and it used up no correction | 45 |
 | C38 | an accepted epic and an unchanged base branch; then one with a conflict | the `merge` task runs | the first is merged without Claude; the second with Claude, the report lists the conflict, and the base branch was not force-pushed | 46, 47, 48 |
+| C39 | a base branch holding a symbolic link to a file outside the repo, and a `.gitattributes` that names a filter set on the host | a `plan` run starts | the filter does not run and the link can't be followed | 49 |
+| C40 | usage is spent; one accepted epic merges cleanly and one has a conflict | the worker claims both | the first is merged; the second is given back with the time, and Claude is not started | 50 |
+| C41 | an epic branch that got a CI workflow file by another way than a `build` run | its `merge` task runs | nothing reaches the base branch, and the reason names the file | 51 |
 
 ## Open questions
 

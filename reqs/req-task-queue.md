@@ -98,7 +98,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 ### Epics
 
 - TQ-26: Only the human must be able to edit, prioritise, approve, reject, pause, resume, accept, send back and cancel epics, and go ahead with an unfinished breakdown. Rejecting and sending back must require feedback.
-- TQ-27: An epic must have a project, a goal, acceptance criteria, a priority, one or more of that project's requirements, and a test note: which tests or test environments it builds, or why none. It may depend on other epics.
+- TQ-27: An epic must have a project, a title of at most 60 characters, a goal, acceptance criteria, a priority, one or more of that project's requirements, and a test note: which tests or test environments it builds, or why none. It may depend on other epics.
 - TQ-46: An epic may depend only on epics in the same project, and never in a circle. Its `split` task must not be `ready` until all of them are `done`.
 - TQ-53: Each epic must have its own epic branch name, unique in the project.
 - TQ-40: Approving an epic, or sending it back, must create one `split` task for it, starting at round 1.
@@ -107,6 +107,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - TQ-55: A `check` report must list its findings, possibly none. Each must be blocking or minor, name the draft it is about or the whole breakdown, and say what is wrong. It must also say, for each blocking finding from the round before, whether it is solved; one that is not counts as blocking again.
 - TQ-56: If a check has no blocking finding, the server must create all the drafted `build` tasks and make the epic `active` in one step. If it has any, the server must create a new `split` task with all the findings, as the next round.
 - TQ-57: The human must be able to set the round limit in the UI (default 5). If the check in the last round still has a blocking finding, no new `split` task must be created. The human must then be able to go ahead with the latest version as in TQ-56, allow the same number of rounds again, or cancel the epic.
+- TQ-64: After an epic is sent back, its new breakdown must build on what is already on the epic branch and on the human's feedback. Rounds, findings and checks from before the send back must not count in it, but stay readable.
 - TQ-28: A `build` task must be claimable only while its epic is `active`. Pausing an epic must not affect runs in progress.
 - TQ-29: An epic must move to `review` when every `build` task in it is `done`, `skipped` or `cancelled` and no `split` or `check` task is open.
 - TQ-18: No epic's work must be merged into the base branch before the human accepts that epic. Besides accepted epics, only `fix` tasks may change the base branch.
@@ -176,8 +177,9 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - TQ-52: The UI must show a task with its brief and earlier versions of it, acceptance criteria, state, runs, commits, and comments with the worker's answers. A `build` or `fix` task must have a comment box.
 - TQ-44: The UI must show a `proposed` epic with its goal, acceptance criteria, requirements, dependencies and test note, next to approve, reject and edit.
 - TQ-58: The UI must show each epic's breakdown versions with approach, drafts, findings and answers, and the current round out of the limit.
-- TQ-37: The UI must show an epic in `review` with its goal, acceptance criteria, requirements, branch, last commit, every task's outcome and summary, skip reasons, and comments with answers, next to accept and send back.
+- TQ-37: The UI must show an epic in `review` with its goal, acceptance criteria, requirements, branch, last commit, every task's outcome and summary, skip reasons, and comments with answers, next to accept and send back. If the repo is on GitHub, it must link to the epic's changes there.
 - TQ-63: A `build` report must be able to set how the human can try the epic: the steps to get it and start it. The UI must show the newest text on the epic's page.
+- TQ-65: The UI must show all times in one time zone that the human can set (default Europe/Stockholm), without fractions of a second.
 - TQ-45: The UI must show each worker's last contact, current task, and whether it is allocated to a writing session.
 
 ### Edge cases
@@ -222,7 +224,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | A24 | an active lease, a finished run and an accepted report | the server restarts, then is upgraded to a version with a changed schema | all three are still there | 24 |
 | A25 | a project from first requirement to merged epic | the server's outgoing connections are watched | the server opens no connection to any worker | 25 |
 | A26 | epics in `proposed`, `active` and `review` | the human edits, prioritises and approves the first, pauses and resumes the second, and sends back the third without and then with feedback | only the send back without feedback is refused; a worker trying any of it is refused | 26 |
-| A27 | a `proposed` epic | the human saves it without a goal, acceptance criteria, priority, requirement or test note | it is refused | 27 |
+| A27 | a `proposed` epic | the human saves it without a title or goal, with a title of 61 characters, or without acceptance criteria, priority, requirement or test note | it is refused | 27 |
 | A28 | W holds a lease on T in epic E, which has another `ready` task | the human pauses E | W can renew and report on T; nothing else in E can be claimed until E is resumed | 28 |
 | A29 | one epic with a `skipped` and a `running` task, and one with a `done` and a `failed` task | the running task succeeds | the first epic moves to `review`; the second stays `active` | 29 |
 | A30 | an epic with a `done`, a `skipped`, a `running` and a `failed` task | the human cancels the epic | the first two are unchanged and the others are `cancelled` | 30 |
@@ -255,6 +257,8 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | A57 | W holds the `write` task of a session | W gives it back with a reason and a time, then sends the same give back again after a lost reply | the task is `ready` with no failed attempt, W holds no lease, both answers are the same, and the session shows the reason and time | 22, 61 |
 | A58 | a `ready` `plan` task and a `ready` `check` task in W's project | W claims with no kinds, then with kinds `write` only and a reason and time, then with `plan` and `check` | the first two get "no task" and the workers page shows the reason and time; the third gets the `plan` task | 62 |
 | A59 | two `build` tasks of an epic that each set how to try it | the human opens the epic | only the newest text is shown | 63 |
+| A60 | an epic whose first breakdown took two rounds with findings, accepted tasks and a send back with feedback | the new `split` and `check` tasks are claimed, and the check finds nothing blocking | both claims hold the feedback and the epic branch; the round is 1 with nothing to answer or judge; only the new tasks are created; the old rounds are still shown | 64 |
+| A61 | a task that changed state at 18:30 UTC in December | the human opens it, then sets the time zone to UTC | it shows 19:30, then 18:30, both without fractions | 65 |
 
 ## Open questions
 
