@@ -42,9 +42,25 @@
 <div class="card">
   <div class="card__head"><h2>Ready for your review</h2></div>
   <div class="card__body">
-    <p>All build work is finished on branch <code>{{$e.Branch}}</code>{{with .Work.LastCommit}}, last commit <code>{{.}}</code>{{end}}.</p>
+    <p>All build work is finished on branch <code>{{$e.Branch}}</code>{{with .Work.LastCommit}}, last commit <code class="wrap">{{.}}</code>{{end}}.</p>
+    {{with .Changes}}<p><a href="{{.}}">See the changes on GitHub</a></p>{{end}}
+    {{if .Work.LastCommit}}<form method="post" action="/epics/{{$e.ID}}/accept"><input type="hidden" name="commit" value="{{.Work.LastCommit}}"><button class="btn btn--primary">{{icon "check"}}Accept this commit</button></form>
+    <p class="muted">A worker then merges exactly this commit into {{$p.BaseBranch}}.</p>{{end}}
   </div>
 </div>
+{{end}}
+{{if eq $e.State "accepted" "done"}}{{with .Merge}}
+<div class="card">
+  <div class="card__head"><h2>{{if eq $e.State "done"}}Merged{{else}}Merging{{end}}</h2></div>
+  <div class="card__body">
+    <p>Accepted commit <code class="wrap">{{$e.AcceptedCommit}}</code> · <a href="/tasks/{{.Task.ID}}">merge task #{{.Task.ID}}</a> {{template "state" .Task.State}}</p>
+    {{with $.Changes}}<p><a href="{{.}}">See the changes on GitHub</a></p>{{end}}
+    {{range .Runs}}{{if .EndedAt}}<div class="run"><p class="muted">Run {{.ID}} · {{when .EndedAt}} · {{if .Outcome}}{{.Outcome}}{{end}}{{with .Commit}} · <code class="wrap">{{.}}</code>{{end}}</p>{{with .Summary}}<div class="pre">{{.}}</div>{{end}}{{with .GiveBackReason}}<div class="pre">Given back: {{.}}</div>{{end}}</div>{{end}}{{end}}
+    {{if .Conflicts}}<h3>Conflicts solved</h3><ul>{{range .Conflicts}}<li><code class="wrap">{{.Path}}</code>: {{.Resolution}}</li>{{end}}</ul>{{end}}
+  </div>
+</div>
+{{end}}{{end}}
+{{if or (eq $e.State "review") (and (eq $e.State "accepted") .Merge (eq .Merge.Task.State "failed"))}}
 <div class="card">
   <div class="card__head"><h2>Send back</h2></div>
   <div class="card__body">

@@ -107,9 +107,9 @@ type BreakdownContext struct {
 	EarlierTasks []EpicTaskOutcome
 	Breakdowns   []Breakdown // oldest first
 	Round        int
-	// ReadBranch is the branch to read: the epic branch once build work is
+	// StartFrom is the branch to read: the epic branch once build work is
 	// on it, as after a send back (TQ-64), else the base branch.
-	ReadBranch string
+	StartFrom string
 	// ToAnswer are the findings a split must answer. ToJudge are the
 	// blocking findings from the round before that a check must judge.
 	ToAnswer []Finding
@@ -401,7 +401,7 @@ func (s *Store) breakdownContext(task Task) (*BreakdownContext, error) {
 			bc.Feedback = append(bc.Feedback, ev.Note)
 		}
 	}
-	bc.ReadBranch = e.Branch
+	bc.StartFrom = e.Branch
 	var built bool
 	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM runs r JOIN tasks t ON t.id = r.task_id
 		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.commit_sha <> '')`, e.ID).Scan(&built); err != nil {
@@ -412,7 +412,7 @@ func (s *Store) breakdownContext(task Task) (*BreakdownContext, error) {
 		if err != nil {
 			return nil, err
 		}
-		bc.ReadBranch = p.BaseBranch
+		bc.StartFrom = p.BaseBranch
 	}
 	tasks, err := queryTasks(s.db, `SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND kind IN ('split', 'check') AND id <> ? ORDER BY id`, e.ID, task.ID)
 	if err != nil {

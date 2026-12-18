@@ -255,6 +255,7 @@ type Claim struct {
 	Plan        *PlanContext      // kind plan (RQ-8)
 	Breakdown   *BreakdownContext // kinds split and check (TQ-34)
 	Build       *BuildContext     // kind build (TQ-34)
+	Merge       *MergeContext     // kind merge (TQ-34)
 }
 
 // ClaimRequest is what a worker says with a claim (TQ-62): the kinds it
@@ -436,6 +437,8 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (in
 		AND (t.kind NOT IN ('split', 'check') OR e.state = 'approved')
 		AND (t.kind NOT IN ('split', 'check') OR t.cycle = 1 OR ? = 1)
 		AND (t.kind <> 'build' OR e.state = 'active')
+		AND (t.kind <> 'merge' OR (e.state = 'accepted' AND NOT EXISTS (SELECT 1 FROM tasks m
+			WHERE m.project_id = t.project_id AND m.kind = 'merge' AND m.state = 'running')))
 		AND t.kind IN (?`+strings.Repeat(", ?", len(other)-1)+`)
 		ORDER BY CASE t.kind WHEN 'merge' THEN 0 WHEN 'triage' THEN 1 WHEN 'plan' THEN 2 WHEN 'check' THEN 3
 			WHEN 'split' THEN 4 WHEN 'fix' THEN 5 WHEN 'build' THEN 6 ELSE 9 END,
@@ -513,6 +516,10 @@ func (s *Store) claimContent(runID int64) (*Claim, error) {
 		}
 	case KindBuild:
 		if c.Build, err = s.buildContext(task); err != nil {
+			return nil, err
+		}
+	case KindMerge:
+		if c.Merge, err = s.mergeContext(task); err != nil {
 			return nil, err
 		}
 	}
@@ -606,6 +613,8 @@ type Report struct {
 	NewTasks       []NewTaskInput       `json:"new_tasks,omitempty"`       // TQ-31
 	TestCommand    *string              `json:"test_command,omitempty"`    // RQ-30
 	TrySteps       string               `json:"try_steps,omitempty"`       // TQ-63
+	// merge: each conflict solved, and how (WK-47).
+	Conflicts []ConflictInput `json:"conflicts,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -674,6 +683,8 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				problems, err = acceptCheck(tx, task, &rep, who, ts(now))
 			case KindBuild:
 				a.NewTasks, problems, err = acceptBuild(tx, task, runID, &rep, who, ts(now))
+			case KindMerge:
+				err = acceptMerge(tx, task, runID, &rep, who, ts(now))
 			default:
 				err = fmt.Errorf("no report rule for kind %s", task.Kind)
 			}
@@ -864,6 +875,12 @@ func checkReport(kind string, rep *Report) []string {
 	}
 	if kind == KindBuild && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
 		p = append(p, checkBuildFields(rep)...)
+	}
+	if kind == KindMerge && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
+		p = append(p, checkMergeFields(rep)...)
+	}
+	if kind != KindMerge && len(rep.Conflicts) > 0 {
+		p = append(p, fmt.Sprintf("this %s report carries fields of a merge report", kind))
 	}
 	// Each kind's own fields belong in its own reports only.
 	has := map[string]bool{

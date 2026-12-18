@@ -72,8 +72,8 @@ func TestA60_SendBackStartsAtRoundOne(t *testing.T) {
 		}
 		m := decode(t, part)
 		fb, _ := m["feedback"].([]any)
-		if len(fb) != 1 || fb[0] != "Make the snake faster." || m["read_branch"] != e.Branch || m["round"] != 1.0 || m["cycle"] != 2.0 {
-			t.Errorf("%s claim: feedback %v, read_branch %v, round %v, cycle %v", kind, m["feedback"], m["read_branch"], m["round"], m["cycle"])
+		if len(fb) != 1 || fb[0] != "Make the snake faster." || m["start_from"] != e.Branch || m["round"] != 1.0 || m["cycle"] != 2.0 {
+			t.Errorf("%s claim: feedback %v, start_from %v, round %v, cycle %v", kind, m["feedback"], m["start_from"], m["round"], m["cycle"])
 		}
 		if m["findings_to_answer"] != nil || m["findings_to_judge"] != nil {
 			t.Errorf("%s claim has findings from before the send back: %v %v", kind, m["findings_to_answer"], m["findings_to_judge"])

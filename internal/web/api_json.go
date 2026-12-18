@@ -21,6 +21,17 @@ type claimReply struct {
 	Split       *breakdownJSON `json:"split,omitempty"`
 	Check       *breakdownJSON `json:"check,omitempty"`
 	Build       *buildJSON     `json:"build,omitempty"`
+	Merge       *mergeJSON     `json:"merge,omitempty"`
+}
+
+// mergeJSON is a merge claim's content (TQ-34, TQ-60): the epic with its
+// branch, and the commit the human accepted, which is the one to merge.
+// BuildTasks are the epic's build task IDs, for their rescue branches.
+type mergeJSON struct {
+	Epic        epicJSON `json:"epic"`
+	Commit      string   `json:"commit"`
+	BuildTasks  []int64  `json:"build_tasks"`
+	Instruction string   `json:"instruction"`
 }
 
 // buildJSON is a build claim's content (TQ-34, TQ-48, TQ-60).
@@ -114,7 +125,7 @@ type rejectedJSON struct {
 type breakdownJSON struct {
 	Epic          epicJSON            `json:"epic"`
 	Cycle         int                 `json:"cycle"`
-	ReadBranch    string              `json:"read_branch"`
+	StartFrom     string              `json:"start_from"`
 	Round         int                 `json:"round"`
 	RoundsAllowed int                 `json:"rounds_allowed"`
 	Requirements  []requirementJSON   `json:"requirements"`
@@ -299,8 +310,11 @@ func claimJSON(c *store.Claim) claimReply {
 		}
 		out.Build = bj
 	}
+	if m := c.Merge; m != nil {
+		out.Merge = &mergeJSON{Epic: epicToJSON(m.Epic), Commit: m.Commit, BuildTasks: nonNil(m.BuildTasks), Instruction: m.Instruction}
+	}
 	if b := c.Breakdown; b != nil {
-		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Cycle: c.Task.Cycle, ReadBranch: b.ReadBranch, Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,
+		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Cycle: c.Task.Cycle, StartFrom: b.StartFrom, Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,
 			Requirements: []requirementJSON{}, Capabilities: nonNil(b.Capabilities), Feedback: nonNil(b.Feedback),
 			EarlierTasks: []epicTaskJSON{}, Breakdowns: []breakdownVersJSON{}}
 		for _, r := range b.Requirements {

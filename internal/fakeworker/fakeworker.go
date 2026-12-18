@@ -127,6 +127,7 @@ type Claim struct {
 	Split json.RawMessage `json:"split"`
 	Check json.RawMessage `json:"check"`
 	Build json.RawMessage `json:"build"`
+	Merge json.RawMessage `json:"merge"`
 }
 
 // Test is a test in a claim or a draft. Number 0 means new.
@@ -171,6 +172,14 @@ type Report struct {
 	NewTasks       []NewTask       `json:"new_tasks,omitempty"`
 	TestCommand    *string         `json:"test_command,omitempty"`
 	TrySteps       string          `json:"try_steps,omitempty"`
+	// merge
+	Conflicts []Conflict `json:"conflicts,omitempty"`
+}
+
+// Conflict is a conflict a merge solved.
+type Conflict struct {
+	Path       string `json:"path"`
+	Resolution string `json:"resolution"`
 }
 
 // CommentAnswer answers a comment in a build report.

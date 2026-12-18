@@ -317,6 +317,26 @@ func TestA24UpgradeFrom030(t *testing.T) {
 	if _, err := s.SubmitReport(1, 8, Report{Outcome: OutcomeSuccess, Summary: "ok", Reply: "Done."}); err != nil {
 		t.Fatalf("report after upgrade: %v", err)
 	}
+
+	// The epic in review can be accepted; the running worker, which never
+	// lists merge, does not get the merge task, a 0.4.0 worker does.
+	last, err := lastBuildCommit(s.db, 1)
+	if err != nil || last == "" {
+		t.Fatalf("last commit of E1: %q %v", last, err)
+	}
+	if err := s.AcceptEpic(1, last, "user:1"); err != nil {
+		t.Fatalf("accept E1: %v", err)
+	}
+	if err := s.CloseSession(1, "user:1"); err != nil { // a worker in a session gets only write tasks
+		t.Fatal(err)
+	}
+	if c, err := s.Claim(1, token030, old); err != nil || c != nil {
+		t.Fatalf("a 0.3.0 claim got %+v %v", c, err)
+	}
+	c, err = s.Claim(1, token030, ClaimRequest{Kinds: append(old.Kinds, KindMerge)})
+	if err != nil || c == nil || c.Task.Kind != KindMerge || c.Merge.Commit != last {
+		t.Fatalf("a 0.4.0 claim: %+v %v", c, err)
+	}
 }
 
 // TitleFrom gives the same title as migration 0004 does for old epics.

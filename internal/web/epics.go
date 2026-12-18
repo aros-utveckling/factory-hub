@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -56,7 +57,11 @@ type epicData struct {
 	Names      map[string]string
 	Problems   []string
 	RoundLimit int
-	Work       store.EpicWork // build tasks' outcomes (TQ-37, TQ-63)
+	Work       store.EpicWork   // build tasks' outcomes (TQ-37, TQ-63)
+	Merge      *store.MergeWork // the merge task, once accepted
+	// Changes links to the epic's changes on GitHub, by commit, so it keeps
+	// working once the branch is merged; empty for other hosts (TQ-37).
+	Changes string
 }
 
 // taskGroup is an epic's tasks in one state (TQ-36).
@@ -96,7 +101,9 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 					if data.Events, err = s.store.EpicEvents(e.ID); err == nil {
 						if data.Names, err = s.store.ActorNames(); err == nil {
 							if limits, err = s.store.Limits(); err == nil {
-								data.Work, err = s.store.EpicWork(e.ID)
+								if data.Work, err = s.store.EpicWork(e.ID); err == nil {
+									data.Merge, err = s.store.EpicMerge(e.ID)
+								}
 							}
 						}
 					}
@@ -109,6 +116,7 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 		return
 	}
 	data.RoundLimit = limits.RoundLimit
+	data.Changes = changesLink(data.Project, e, data.Work.LastCommit, data.Merge)
 	for i := len(bs) - 1; i >= 0; i-- {
 		data.Breakdowns = append(data.Breakdowns, bs[i])
 	}
@@ -285,6 +293,51 @@ func rejectEpic(st *store.Store, id int64, r *http.Request, who string) error {
 	return st.RejectEpic(id, r.PostFormValue("feedback"), who)
 }
 
+func acceptEpic(st *store.Store, id int64, r *http.Request, who string) error {
+	return st.AcceptEpic(id, r.PostFormValue("commit"), who)
+}
+
 func sendBackEpic(st *store.Store, id int64, r *http.Request, who string) error {
 	return st.SendBackEpic(id, r.PostFormValue("feedback"), who)
+}
+
+// githubRepo returns https://github.com/<owner>/<repo> for a repo address
+// on GitHub, or "".
+func githubRepo(repoURL string) string {
+	u := strings.TrimSpace(repoURL)
+	for _, p := range []string{"git@github.com:", "ssh://git@github.com/", "https://github.com/", "http://github.com/", "git://github.com/"} {
+		if rest, ok := strings.CutPrefix(u, p); ok {
+			rest = strings.TrimSuffix(strings.TrimSuffix(rest, "/"), ".git")
+			if parts := strings.Split(rest, "/"); len(parts) == 2 && parts[0] != "" && parts[1] != "" {
+				return "https://github.com/" + rest
+			}
+		}
+	}
+	return ""
+}
+
+// changesLink links to an epic's changes on GitHub (TQ-37): once merged,
+// the merge commit, which GitHub shows against the base branch; before,
+// the base branch compared with the epic's last commit. Commits, not the
+// epic branch's name, so the link keeps working.
+func changesLink(p store.Project, e store.Epic, last string, m *store.MergeWork) string {
+	repo := githubRepo(p.RepoURL)
+	if repo == "" {
+		return ""
+	}
+	if e.State == store.EpicDone && m != nil {
+		for i := len(m.Runs) - 1; i >= 0; i-- {
+			if r := m.Runs[i]; r.Outcome == store.OutcomeSuccess && r.Commit != "" {
+				return repo + "/commit/" + url.PathEscape(r.Commit)
+			}
+		}
+	}
+	commit := last
+	if e.AcceptedCommit != "" {
+		commit = e.AcceptedCommit
+	}
+	if commit == "" {
+		return ""
+	}
+	return repo + "/compare/" + url.PathEscape(p.BaseBranch) + "..." + url.PathEscape(commit)
 }
