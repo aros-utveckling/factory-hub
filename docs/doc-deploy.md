@@ -28,6 +28,7 @@ Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgra
 | `docker-compose.yml` | `factory-hub/docker-compose.yml` |
 | `.env.example` | `factory-hub/.env.example` |
 | `deploy.sh` | `deploy/factory-hub.sh` (`chmod +x`, needs `deploy/lib.sh`) |
+| `backup-now.sh` | `deploy/factory-hub-backup.sh` (`chmod +x`, needs `deploy/lib.sh`) |
 | `dynamic.toml.snippet` | paste into `traefik/dynamic.toml` |
 
 - Host port `8430`, in compose, toml and `deploy.sh`. Taken: `2283, 5080, 8088, 8095, 8222, 8280/8281, 8290, 8380/8381, 8390/8391, 8400, 8410, 8420, 8480, 9080`.
@@ -45,6 +46,12 @@ Use an mTLS gate only if unauthenticated clients must not reach the app at all.
 
 ## Backup
 
-TODO: no nightly backup yet. Plan: a systemd timer like cmpy's that runs `sqlite3 data/factory-hub.db ".backup …"` to the NAS.
+`data/factory-hub.db` runs in WAL mode, and the server has no `sqlite3`. A file copy is safe only while the hub is stopped, so the backup stops it for a few seconds. Workers retry.
 
-`data/factory-hub.db` runs in WAL mode: never copy it with `cp` or `rsync` while the hub runs.
+| When | Command (from `home-server/`) | Result |
+|---|---|---|
+| Before every release | `./deploy/factory-hub-backup.sh` | copy in `~/backups/factory-hub/<UTC time>/` on this machine, checked with `PRAGMA integrity_check` |
+| Restore | `./deploy/factory-hub-backup.sh --restore ~/backups/factory-hub/<time>` | checks the copy, stops the hub, keeps the old files in `data/before-restore-<time>/`, starts the hub |
+| Back to a release | `FACTORY_HUB_TAG=<tag> ./deploy/factory-hub.sh -y` | after a restore, if the newer image must go too |
+
+TODO: no nightly backup yet.
