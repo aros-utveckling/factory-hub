@@ -116,28 +116,8 @@ How to work:
 - Run only the tests that concern your change, not the project's whole test suite.
 - Commit in small steps, each with a clear message, on the current branch. Do not push, switch branches, or rewrite commits that were there when you started. The worker pushes.
 - Never say a test passed unless you ran it and saw it pass.
-- Do not change files that run outside the box by themselves: CI workflows (.github and the like), git hooks (.githooks, .husky), .gitattributes, .gitmodules, editor and tool settings (.vscode, .idea, .devcontainer, .claude, .mcp.json, .envrc, .npmrc), or any other dot file a tool runs. The worker refuses work that changes them.
 `, r.c.Project.Name)
-	if len(r.pb.AllowPaths) > 0 {
-		fmt.Fprintf(&b, "  This project allows changes under: %s.\n", strings.Join(r.pb.AllowPaths, ", "))
-	}
-	b.WriteString("\nThe box:\n- Tools and versions:\n")
-	ck := r.w.boxChecks[r.pb.ProjectID]
-	for _, t := range append([]BoxTool{{Name: "git"}, {Name: "claude"}}, r.pb.Tools...) {
-		if ck != nil && !ck.Missing[t.Name] {
-			fmt.Fprintf(&b, "  - %s: %s\n", t.Name, ck.Tools[t.Name])
-		}
-	}
-	if len(r.pb.AllowHosts) > 0 {
-		fmt.Fprintf(&b, "- Network: only HTTPS (port 443) to %s. Nothing else is reachable: no other host, no other port, no local network.\n", strings.Join(r.pb.AllowHosts, ", "))
-	} else {
-		b.WriteString("- Network: none for your commands.\n")
-	}
-	b.WriteString("- Package install scripts are off (npm_config_ignore_scripts=true). Do not turn them on.\n")
-	b.WriteString("- Your home folder and /tmp are empty and go away after the run.\n")
-	if n := strings.TrimSpace(r.pb.Notes); n != "" {
-		b.WriteString("- " + strings.ReplaceAll(n, "\n", "\n  ") + "\n")
-	}
+	r.boxRules(&b)
 	fmt.Fprintf(&b, `
 When you report done:
 - All work must be committed. Uncommitted files go back to you.
@@ -147,6 +127,32 @@ When you report done:
 
 Put your whole answer in the structured output.`, r.w.boxes.Limits.testLimit)
 	return b.String()
+}
+
+// boxRules are the parts of the role that build and merge runs share:
+// protected files, and what the box has.
+func (r *buildRun) boxRules(b *strings.Builder) {
+	b.WriteString("- Do not change files that run outside the box by themselves: CI workflows (.github and the like), git hooks (.githooks, .husky), .gitattributes, .gitmodules, editor and tool settings (.vscode, .idea, .devcontainer, .claude, .mcp.json, .envrc, .npmrc), or any other dot file a tool runs. The worker refuses work that changes them.\n")
+	if len(r.pb.AllowPaths) > 0 {
+		fmt.Fprintf(b, "  This project allows changes under: %s.\n", strings.Join(r.pb.AllowPaths, ", "))
+	}
+	b.WriteString("\nThe box:\n- Tools and versions:\n")
+	ck := r.w.boxChecks[r.pb.ProjectID]
+	for _, t := range append([]BoxTool{{Name: "git"}, {Name: "claude"}}, r.pb.Tools...) {
+		if ck != nil && !ck.Missing[t.Name] {
+			fmt.Fprintf(b, "  - %s: %s\n", t.Name, ck.Tools[t.Name])
+		}
+	}
+	if len(r.pb.AllowHosts) > 0 {
+		fmt.Fprintf(b, "- Network: only HTTPS (port 443) to %s. Nothing else is reachable: no other host, no other port, no local network.\n", strings.Join(r.pb.AllowHosts, ", "))
+	} else {
+		b.WriteString("- Network: none for your commands.\n")
+	}
+	b.WriteString("- Package install scripts are off (npm_config_ignore_scripts=true). Do not turn them on.\n")
+	b.WriteString("- Your home folder and /tmp are empty and go away after the run.\n")
+	if n := strings.TrimSpace(r.pb.Notes); n != "" {
+		b.WriteString("- " + strings.ReplaceAll(n, "\n", "\n  ") + "\n")
+	}
 }
 
 // buildPrompt is the task for a build run, built only from the claim

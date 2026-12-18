@@ -63,6 +63,9 @@ type buildRun struct {
 	rescue  string // the rescue branch
 	start   string // the commit the work builds on
 	resumed bool   // continuing from the rescue branch
+	// merge is set for a merge run, which works like a build run on the
+	// base branch (WK-47): epic is then the base branch.
+	merge *mergeRun
 
 	proxy     *boxProxy
 	box       *box
@@ -82,23 +85,12 @@ func (r *buildRun) logf(format string, args ...any) {
 // handleBuild runs a build task in a box (WK-30 to WK-45). Without a
 // working box the task is given back and Claude never starts.
 func (w *Worker) handleBuild(ctx context.Context, c *Claim) {
-	pb := w.boxes.boxFor(c.Project.ID, c.Project.RepoURL)
-	later := w.clk.Now().Add(time.Hour)
-	switch {
-	case pb == nil:
-		w.giveBack(c.RunID, "this worker has no box for this project in its local settings, so it can't build", later)
-		return
-	case w.boxChecks[pb.ProjectID] == nil || !w.boxChecks[pb.ProjectID].OK:
-		why := "it was not checked"
-		if ck := w.boxChecks[pb.ProjectID]; ck != nil {
-			why = ck.Problem
-		}
-		w.giveBack(c.RunID, "this project's box failed the worker's start check: "+why, later)
+	pb, why := w.workingBox(c)
+	if pb == nil {
+		w.giveBack(c.RunID, why+", so it can't build", w.clk.Now().Add(time.Hour))
 		return
 	}
-	r := &buildRun{w: w, c: c, pb: pb, epic: c.Build.Epic.Branch, rescue: rescueBranch(c.TaskID),
-		dir: filepath.Join(w.cfg.Dir, "b", strconv.FormatInt(c.RunID, 10)), refs: "refs/fh/r" + strconv.FormatInt(c.RunID, 10),
-		deadline: w.clk.Now().Add(w.cfg.RunLimit)}
+	r := w.newBuildRun(c, pb, c.Build.Epic.Branch)
 	defer r.cleanup()
 	if reason := r.setup(ctx); reason != "" {
 		if w.ended(ctx, c.RunID) {
@@ -109,6 +101,29 @@ func (w *Worker) handleBuild(ctx context.Context, c *Claim) {
 		return
 	}
 	r.work(ctx)
+}
+
+// workingBox returns the project's box if it passed the start check, or
+// why there is none.
+func (w *Worker) workingBox(c *Claim) (*ProjectBox, string) {
+	pb := w.boxes.boxFor(c.Project.ID, c.Project.RepoURL)
+	if pb == nil {
+		return nil, "this worker has no box for this project in its local settings"
+	}
+	if ck := w.boxChecks[pb.ProjectID]; ck == nil || !ck.OK {
+		why := "it was not checked"
+		if ck != nil {
+			why = ck.Problem
+		}
+		return nil, "this project's box failed the worker's start check: " + why
+	}
+	return pb, ""
+}
+
+func (w *Worker) newBuildRun(c *Claim, pb *ProjectBox, branch string) *buildRun {
+	return &buildRun{w: w, c: c, pb: pb, epic: branch, rescue: rescueBranch(c.TaskID),
+		dir: filepath.Join(w.cfg.Dir, "b", strconv.FormatInt(c.RunID, 10)), refs: "refs/fh/r" + strconv.FormatInt(c.RunID, 10),
+		deadline: w.clk.Now().Add(w.cfg.RunLimit)}
 }
 
 // setup brings the own clone up to date, makes the start bundle, the
@@ -164,6 +179,13 @@ func (r *buildRun) setup(ctx context.Context) string {
 			return "git: " + cleanErr(err)
 		}
 		refs = append(refs, r.refs+"/rescue")
+	}
+	if r.merge != nil {
+		// The accepted commit goes in too, for Claude to merge.
+		if err := w.safeGit(ctx, repo, "update-ref", r.refs+"/epic", r.merge.m.Commit); err != nil {
+			return "git: " + cleanErr(err)
+		}
+		refs = append(refs, r.refs+"/epic")
 	}
 	if err := r.bundle(ctx, "start.bundle", refs...); err != nil {
 		return "git: " + cleanErr(err)
@@ -468,10 +490,16 @@ func (r *buildRun) claude(ctx context.Context, args []string, prompt string) cla
 // without prompts; repo hooks, settings and tool servers stay off.
 func (r *buildRun) buildArgs(session string, resume bool) []string {
 	tools := "Bash,Read,Edit,Write,Glob,Grep"
+	schema, role := buildSchema, ""
+	if r.merge != nil {
+		schema, role = mergeSchema, r.mergeRole()
+	} else {
+		role = r.role()
+	}
 	a := []string{"-p", "--output-format", "stream-json", "--verbose",
 		"--restricted", "--safe-mode", "--disable-slash-commands", "--settings", r.sandboxSettings(),
 		"--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--permission-prompts", "none",
-		"--json-schema", buildSchema, "--append-system-prompt", r.role()}
+		"--json-schema", schema, "--append-system-prompt", role}
 	if resume {
 		a = append(a, "--resume", session)
 	} else {
