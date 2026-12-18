@@ -12,7 +12,10 @@ type Project struct {
 	RepoURL      string
 	BaseBranch   string
 	TestApproach string
-	CreatedAt    string
+	// BreakdownChecklist is what a good breakdown must meet (TQ-39). It
+	// may be empty.
+	BreakdownChecklist string
+	CreatedAt          string
 }
 
 func (p *Project) validate() error {
@@ -20,6 +23,7 @@ func (p *Project) validate() error {
 	p.RepoURL = strings.TrimSpace(p.RepoURL)
 	p.BaseBranch = strings.TrimSpace(p.BaseBranch)
 	p.TestApproach = strings.TrimSpace(p.TestApproach)
+	p.BreakdownChecklist = strings.TrimSpace(p.BreakdownChecklist)
 	var problems []string
 	if p.Name == "" {
 		problems = append(problems, "name is required")
@@ -46,8 +50,8 @@ func (s *Store) CreateProject(p Project) (int64, error) {
 	}
 	var id int64
 	err := s.write(func(tx *sql.Tx) error {
-		res, err := tx.Exec(`INSERT INTO projects(name, repo_url, base_branch, test_approach, created_at) VALUES (?, ?, ?, ?, ?)`,
-			p.Name, p.RepoURL, p.BaseBranch, p.TestApproach, ts(s.Now()))
+		res, err := tx.Exec(`INSERT INTO projects(name, repo_url, base_branch, test_approach, breakdown_checklist, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			p.Name, p.RepoURL, p.BaseBranch, p.TestApproach, p.BreakdownChecklist, ts(s.Now()))
 		if err != nil {
 			return err
 		}
@@ -63,8 +67,8 @@ func (s *Store) UpdateProject(p Project) error {
 		return err
 	}
 	return s.write(func(tx *sql.Tx) error {
-		res, err := tx.Exec(`UPDATE projects SET name = ?, repo_url = ?, base_branch = ?, test_approach = ? WHERE id = ?`,
-			p.Name, p.RepoURL, p.BaseBranch, p.TestApproach, p.ID)
+		res, err := tx.Exec(`UPDATE projects SET name = ?, repo_url = ?, base_branch = ?, test_approach = ?, breakdown_checklist = ? WHERE id = ?`,
+			p.Name, p.RepoURL, p.BaseBranch, p.TestApproach, p.BreakdownChecklist, p.ID)
 		if err != nil {
 			return err
 		}
@@ -75,11 +79,11 @@ func (s *Store) UpdateProject(p Project) error {
 	})
 }
 
-const projectCols = `id, name, repo_url, base_branch, test_approach, created_at`
+const projectCols = `id, name, repo_url, base_branch, test_approach, breakdown_checklist, created_at`
 
 func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 	var p Project
-	err := row.Scan(&p.ID, &p.Name, &p.RepoURL, &p.BaseBranch, &p.TestApproach, &p.CreatedAt)
+	err := row.Scan(&p.ID, &p.Name, &p.RepoURL, &p.BaseBranch, &p.TestApproach, &p.BreakdownChecklist, &p.CreatedAt)
 	return p, err
 }
 
