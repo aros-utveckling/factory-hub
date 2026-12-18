@@ -472,6 +472,53 @@ func (s *Store) RejectEpic(epicID int64, feedback, who string) error {
 	})
 }
 
+// SendBackEpic sends an epic in review back with the human's feedback, or
+// an accepted one whose merge task failed (TQ-26). Feedback is required.
+// The epic starts a new cycle: a new split task at round 1, which builds
+// on the epic branch; earlier rounds stay readable but no longer count
+// (TQ-40, TQ-64). A failed merge task is cancelled (TQ-43).
+func (s *Store) SendBackEpic(epicID int64, feedback, who string) error {
+	feedback = strings.TrimSpace(feedback)
+	if feedback == "" {
+		return &ValidationError{Problems: []string{"feedback is required to send an epic back"}}
+	}
+	limits, err := s.Limits()
+	if err != nil {
+		return err
+	}
+	return s.write(func(tx *sql.Tx) error {
+		e, err := epicByID(tx, epicID)
+		if err != nil {
+			return err
+		}
+		now := ts(s.Now())
+		if e.State == EpicAccepted {
+			merges, err := queryTasks(tx, `SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND kind = 'merge' AND state NOT IN ('done', 'cancelled')`, e.ID)
+			if err != nil {
+				return err
+			}
+			if len(merges) == 0 || merges[0].State != TaskFailed {
+				return conflict(fmt.Sprintf("epic E%d is accepted; it can be sent back only once its merge task has failed", e.Number))
+			}
+			if err := cancelTask(tx, merges[0], who, "epic sent back", now); err != nil {
+				return err
+			}
+		}
+		if err := setEpicState(tx, e, EpicApproved, who, feedback, now, EpicReview, EpicAccepted); err != nil {
+			return err
+		}
+		e.Cycle++
+		e.State = EpicApproved
+		if _, err := tx.Exec(`UPDATE epics SET cycle = ?, rounds_allowed = ?, accepted_commit = '' WHERE id = ?`, e.Cycle, limits.RoundLimit, e.ID); err != nil {
+			return err
+		}
+		if _, err := createEpicTask(tx, KindSplit, e, 1, 0, who, now); err != nil {
+			return err
+		}
+		return refreshReadiness(tx, e.ProjectID, who, now)
+	})
+}
+
 // PauseEpic pauses an active epic. Runs in progress carry on (TQ-28).
 func (s *Store) PauseEpic(epicID int64, who string) error {
 	return s.write(func(tx *sql.Tx) error {
@@ -542,7 +589,7 @@ func loadEpics(q querier, projectID, epicID int64) ([]Epic, error) {
 		cycle, accepted_commit,
 		(SELECT COUNT(*) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'build' AND t.state IN ('done', 'skipped')),
 		(SELECT COUNT(*) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'build' AND t.state <> 'cancelled'),
-		(SELECT COALESCE(MAX(round), 0) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'split')
+		(SELECT COALESCE(MAX(round), 0) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'split' AND t.cycle = epics.cycle)
 		FROM epics WHERE (? = 0 OR project_id = ?) AND (? = 0 OR id = ?) ORDER BY number`, projectID, projectID, epicID, epicID)
 	if err != nil {
 		return nil, err

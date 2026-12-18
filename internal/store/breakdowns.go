@@ -14,6 +14,8 @@ type Breakdown struct {
 	ID          int64
 	EpicID      int64
 	Version     int
+	Cycle       int // the epic's cycle its split ran in (TQ-64)
+	Round       int
 	SplitTaskID int64
 	Approach    string
 	CreatedAt   string
@@ -105,6 +107,9 @@ type BreakdownContext struct {
 	EarlierTasks []EpicTaskOutcome
 	Breakdowns   []Breakdown // oldest first
 	Round        int
+	// ReadBranch is the branch to read: the epic branch once build work is
+	// on it, as after a send back (TQ-64), else the base branch.
+	ReadBranch string
 	// ToAnswer are the findings a split must answer. ToJudge are the
 	// blocking findings from the round before that a check must judge.
 	ToAnswer []Finding
@@ -118,18 +123,20 @@ type BreakdownContext struct {
 type EpicTaskOutcome struct {
 	TaskID    int64
 	Kind      string
+	Cycle     int
 	Round     int
 	State     string
 	Summaries []string
 }
 
-// createEpicTask adds a split or check task to an epic.
+// createEpicTask adds a split or check task to an epic, in the epic's
+// current cycle.
 func createEpicTask(tx *sql.Tx, kind string, e Epic, round int, breakdownID int64, who, now string) (int64, error) {
 	state := TaskReady
 	if kind == KindSplit {
 		state = TaskWaiting // refreshReadiness frees it once its epics are done
 	}
-	t := Task{Kind: kind, ProjectID: e.ProjectID, EpicID: e.ID, Round: round, BreakdownID: breakdownID, Priority: 3}
+	t := Task{Kind: kind, ProjectID: e.ProjectID, EpicID: e.ID, Round: round, Cycle: e.Cycle, BreakdownID: breakdownID, Priority: 3}
 	id, err := insertTask(tx, t, state, who, now)
 	if isUniqueViolation(err) {
 		return 0, conflict(fmt.Sprintf("epic E%d already has an open split or check task", e.Number))
@@ -141,14 +148,15 @@ func createEpicTask(tx *sql.Tx, kind string, e Epic, round int, breakdownID int6
 func (s *Store) Breakdowns(epicID int64) ([]Breakdown, error) { return loadBreakdowns(s.db, epicID) }
 
 func loadBreakdowns(q querier, epicID int64) ([]Breakdown, error) {
-	rows, err := q.Query(`SELECT id, epic_id, version, split_task_id, approach, created_at FROM breakdowns WHERE epic_id = ? ORDER BY version`, epicID)
+	rows, err := q.Query(`SELECT b.id, b.epic_id, b.version, t.cycle, t.round, b.split_task_id, b.approach, b.created_at
+		FROM breakdowns b JOIN tasks t ON t.id = b.split_task_id WHERE b.epic_id = ? ORDER BY b.version`, epicID)
 	if err != nil {
 		return nil, err
 	}
 	var out []Breakdown
 	for rows.Next() {
 		var b Breakdown
-		if err := rows.Scan(&b.ID, &b.EpicID, &b.Version, &b.SplitTaskID, &b.Approach, &b.CreatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.EpicID, &b.Version, &b.Cycle, &b.Round, &b.SplitTaskID, &b.Approach, &b.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -302,24 +310,28 @@ func checkBlocked(q querier, checkTaskID int64) (bool, error) {
 	return blocked, err
 }
 
-// lastCheck returns the epic's latest done check task, or 0.
-func lastCheck(q querier, epicID int64) (Task, error) {
-	t, err := scanTask(q.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND kind = 'check' AND state = 'done' ORDER BY round DESC, id DESC LIMIT 1`, epicID))
+// lastCheck returns the latest done check task of the epic's current
+// cycle, or 0. Checks from before a send back do not count (TQ-64).
+func lastCheck(q querier, e Epic) (Task, error) {
+	t, err := scanTask(q.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND cycle = ? AND kind = 'check' AND state = 'done'
+		ORDER BY round DESC, id DESC LIMIT 1`, e.ID, e.Cycle))
 	if err == sql.ErrNoRows {
 		return Task{}, nil
 	}
 	return t, err
 }
 
-// carriedFindings are the findings the check before round gave: every new
-// finding (for a split to answer), and the blocking ones from before it
-// judged not solved, which count as blocking again (TQ-55).
-func carriedFindings(q querier, epicID int64, round int) ([]Finding, error) {
-	if round <= 1 {
+// carriedFindings are the findings the check before the task's round, in
+// the same cycle, gave: every new finding (for a split to answer), and
+// the blocking ones from before it judged not solved, which count as
+// blocking again (TQ-55). Round 1 of a cycle has none (TQ-64).
+func carriedFindings(q querier, task Task) ([]Finding, error) {
+	if task.Round <= 1 {
 		return nil, nil
 	}
 	var checkID int64
-	err := q.QueryRow(`SELECT id FROM tasks WHERE epic_id = ? AND kind = 'check' AND round = ? AND state = 'done'`, epicID, round-1).Scan(&checkID)
+	err := q.QueryRow(`SELECT id FROM tasks WHERE epic_id = ? AND cycle = ? AND kind = 'check' AND round = ? AND state = 'done'
+		ORDER BY id DESC LIMIT 1`, task.EpicID, task.Cycle, task.Round-1).Scan(&checkID)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -360,7 +372,7 @@ func atRoundLimit(q querier, e Epic) (bool, error) {
 	if err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM tasks WHERE epic_id = ? AND kind IN ('split', 'check') AND state NOT IN ('done', 'cancelled'))`, e.ID).Scan(&open); err != nil || open {
 		return false, err
 	}
-	c, err := lastCheck(q, e.ID)
+	c, err := lastCheck(q, e)
 	if err != nil || c.ID == 0 || c.Round < e.RoundsAllowed {
 		return false, err
 	}
@@ -385,16 +397,29 @@ func (s *Store) breakdownContext(task Task) (*BreakdownContext, error) {
 		return nil, err
 	}
 	for _, ev := range events {
-		if ev.From == EpicReview && ev.To == EpicApproved && ev.Note != "" {
+		if (ev.From == EpicReview || ev.From == EpicAccepted) && ev.To == EpicApproved && ev.Note != "" {
 			bc.Feedback = append(bc.Feedback, ev.Note)
 		}
+	}
+	bc.ReadBranch = e.Branch
+	var built bool
+	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.commit_sha <> '')`, e.ID).Scan(&built); err != nil {
+		return nil, err
+	}
+	if !built {
+		p, err := s.Project(task.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		bc.ReadBranch = p.BaseBranch
 	}
 	tasks, err := queryTasks(s.db, `SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND kind IN ('split', 'check') AND id <> ? ORDER BY id`, e.ID, task.ID)
 	if err != nil {
 		return nil, err
 	}
 	for _, t := range tasks {
-		o := EpicTaskOutcome{TaskID: t.ID, Kind: t.Kind, Round: t.Round, State: t.State}
+		o := EpicTaskOutcome{TaskID: t.ID, Kind: t.Kind, Cycle: t.Cycle, Round: t.Round, State: t.State}
 		runs, err := s.Runs(t.ID)
 		if err != nil {
 			return nil, err
@@ -409,7 +434,7 @@ func (s *Store) breakdownContext(task Task) (*BreakdownContext, error) {
 	if bc.Breakdowns, err = s.Breakdowns(e.ID); err != nil {
 		return nil, err
 	}
-	carried, err := carriedFindings(s.db, e.ID, task.Round)
+	carried, err := carriedFindings(s.db, task)
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +593,7 @@ func acceptSplit(tx *sql.Tx, task Task, rep *Report, who, now string) ([]string,
 		capSet[c] = true
 	}
 	p = append(p, checkDrafts(rep.Tasks, capSet)...)
-	toAnswer, err := carriedFindings(tx, task.EpicID, task.Round)
+	toAnswer, err := carriedFindings(tx, task)
 	if err != nil {
 		return nil, err
 	}
@@ -677,7 +702,7 @@ func acceptCheck(tx *sql.Tx, task Task, rep *Report, who, now string) ([]string,
 			p = append(p, l+": text is required: say what is wrong")
 		}
 	}
-	carried, err := carriedFindings(tx, task.EpicID, task.Round)
+	carried, err := carriedFindings(tx, task)
 	if err != nil {
 		return nil, err
 	}

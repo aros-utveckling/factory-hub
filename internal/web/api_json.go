@@ -113,6 +113,8 @@ type rejectedJSON struct {
 // breakdownJSON is a split or check claim's content (TQ-34).
 type breakdownJSON struct {
 	Epic          epicJSON            `json:"epic"`
+	Cycle         int                 `json:"cycle"`
+	ReadBranch    string              `json:"read_branch"`
 	Round         int                 `json:"round"`
 	RoundsAllowed int                 `json:"rounds_allowed"`
 	Requirements  []requirementJSON   `json:"requirements"`
@@ -130,6 +132,7 @@ type breakdownJSON struct {
 type epicTaskJSON struct {
 	TaskID    int64    `json:"task_id"`
 	Kind      string   `json:"kind"`
+	Cycle     int      `json:"cycle"`
 	Round     int      `json:"round"`
 	State     string   `json:"state"`
 	Summaries []string `json:"summaries"`
@@ -137,6 +140,8 @@ type epicTaskJSON struct {
 
 type breakdownVersJSON struct {
 	Version  int           `json:"version"`
+	Cycle    int           `json:"cycle"`
+	Round    int           `json:"round"`
 	Approach string        `json:"approach"`
 	Tasks    []draftJSON   `json:"tasks"`
 	Answers  []answerJSON  `json:"answers"`
@@ -295,17 +300,17 @@ func claimJSON(c *store.Claim) claimReply {
 		out.Build = bj
 	}
 	if b := c.Breakdown; b != nil {
-		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,
+		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Cycle: c.Task.Cycle, ReadBranch: b.ReadBranch, Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,
 			Requirements: []requirementJSON{}, Capabilities: nonNil(b.Capabilities), Feedback: nonNil(b.Feedback),
 			EarlierTasks: []epicTaskJSON{}, Breakdowns: []breakdownVersJSON{}}
 		for _, r := range b.Requirements {
 			bj.Requirements = append(bj.Requirements, requirementToJSON(r))
 		}
 		for _, t := range b.EarlierTasks {
-			bj.EarlierTasks = append(bj.EarlierTasks, epicTaskJSON{TaskID: t.TaskID, Kind: t.Kind, Round: t.Round, State: t.State, Summaries: nonNil(t.Summaries)})
+			bj.EarlierTasks = append(bj.EarlierTasks, epicTaskJSON{TaskID: t.TaskID, Kind: t.Kind, Cycle: t.Cycle, Round: t.Round, State: t.State, Summaries: nonNil(t.Summaries)})
 		}
 		for _, v := range b.Breakdowns {
-			vj := breakdownVersJSON{Version: v.Version, Approach: v.Approach, Tasks: []draftJSON{}, Answers: []answerJSON{},
+			vj := breakdownVersJSON{Version: v.Version, Cycle: v.Cycle, Round: v.Round, Approach: v.Approach, Tasks: []draftJSON{}, Answers: []answerJSON{},
 				Findings: findingsToJSON(v.Findings), Verdicts: []verdictJSON{}}
 			for _, d := range v.Drafts {
 				vj.Tasks = append(vj.Tasks, draftJSON{Key: d.Key, Title: d.Title, Brief: d.Brief, Criteria: d.Criteria, Tests: d.Tests,

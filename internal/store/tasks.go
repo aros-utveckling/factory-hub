@@ -23,18 +23,19 @@ const (
 )
 
 // Task kinds (req-task-queue.md, "Task kinds"). This hub hands out write,
-// plan, split, check and build tasks.
+// plan, split, check, build and merge tasks.
 const (
 	KindWrite = "write"
 	KindPlan  = "plan"
 	KindSplit = "split"
 	KindCheck = "check"
 	KindBuild = "build"
+	KindMerge = "merge"
 )
 
 // claimableKinds are the kinds this hub hands out. A claim naming another
 // kind gets nothing of it (TQ-62).
-var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild}
+var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge}
 
 // Run outcomes.
 const (
@@ -56,8 +57,9 @@ type Task struct {
 	Priority       int
 	FailedAttempts int
 	CreatedAt      string
-	EpicID         int64 // split, check, build
-	Round          int   // split, check
+	EpicID         int64 // split, check, build, merge
+	Round          int   // split, check: the round within the cycle
+	Cycle          int   // split, check: the epic's cycle it ran in (TQ-64)
 	BreakdownID    int64 // check: the version it reviews; build: where it came from
 	Title          string
 	Brief          string
@@ -154,9 +156,12 @@ func insertTask(tx *sql.Tx, t Task, state, who, now string) (int64, error) {
 	if t.Priority == 0 {
 		t.Priority = 3
 	}
-	res, err := tx.Exec(`INSERT INTO tasks(kind, project_id, session_id, epic_id, round, breakdown_id, title, brief, criteria, tests, state, priority, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.Kind, t.ProjectID, null(t.SessionID), null(t.EpicID), t.Round, null(t.BreakdownID), t.Title, t.Brief, t.Criteria, t.Tests, state, t.Priority, now)
+	if t.Cycle == 0 {
+		t.Cycle = 1
+	}
+	res, err := tx.Exec(`INSERT INTO tasks(kind, project_id, session_id, epic_id, round, cycle, breakdown_id, title, brief, criteria, tests, state, priority, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.Kind, t.ProjectID, null(t.SessionID), null(t.EpicID), t.Round, t.Cycle, null(t.BreakdownID), t.Title, t.Brief, t.Criteria, t.Tests, state, t.Priority, now)
 	if err != nil {
 		return 0, err
 	}
@@ -405,6 +410,13 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (in
 	if len(other) == 0 {
 		return 0, "", nil
 	}
+	// Split and check tasks after a send back read the epic branch, which
+	// a worker before 0.4.0 does not do; such a worker never asks for
+	// merge tasks, so only a claim that does gets them.
+	newWorker := 0
+	if want[KindMerge] {
+		newWorker = 1
+	}
 	var kind string
 	// The claim may narrow the worker's capabilities to those its boxes
 	// have; the JSON list is read with json_each.
@@ -414,7 +426,7 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (in
 		b, _ := json.Marshal(*caps)
 		capList = string(b)
 	}
-	args := append([]any{workerID, workerID, narrowed, capList}, other...)
+	args := append([]any{workerID, workerID, narrowed, capList, newWorker}, other...)
 	err = tx.QueryRow(`SELECT t.id, t.kind FROM tasks t LEFT JOIN epics e ON e.id = t.epic_id
 		WHERE t.state = 'ready'
 		AND t.project_id IN (SELECT project_id FROM worker_projects WHERE worker_id = ?)
@@ -422,6 +434,7 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (in
 			AND (c.capability NOT IN (SELECT capability FROM worker_capabilities WHERE worker_id = ?)
 				OR (? = 1 AND c.capability NOT IN (SELECT value FROM json_each(?)))))
 		AND (t.kind NOT IN ('split', 'check') OR e.state = 'approved')
+		AND (t.kind NOT IN ('split', 'check') OR t.cycle = 1 OR ? = 1)
 		AND (t.kind <> 'build' OR e.state = 'active')
 		AND t.kind IN (?`+strings.Repeat(", ?", len(other)-1)+`)
 		ORDER BY CASE t.kind WHEN 'merge' THEN 0 WHEN 'triage' THEN 1 WHEN 'plan' THEN 2 WHEN 'check' THEN 3
@@ -925,12 +938,12 @@ func (s *Store) Retry(taskID int64, who string) error {
 }
 
 const taskCols = `id, kind, project_id, COALESCE(session_id, 0), state, priority, failed_attempts, created_at,
-	COALESCE(epic_id, 0), round, COALESCE(breakdown_id, 0), title, brief, criteria, tests`
+	COALESCE(epic_id, 0), round, cycle, COALESCE(breakdown_id, 0), title, brief, criteria, tests`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := row.Scan(&t.ID, &t.Kind, &t.ProjectID, &t.SessionID, &t.State, &t.Priority, &t.FailedAttempts, &t.CreatedAt,
-		&t.EpicID, &t.Round, &t.BreakdownID, &t.Title, &t.Brief, &t.Criteria, &t.Tests)
+		&t.EpicID, &t.Round, &t.Cycle, &t.BreakdownID, &t.Title, &t.Brief, &t.Criteria, &t.Tests)
 	return t, err
 }
 

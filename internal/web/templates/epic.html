@@ -43,7 +43,15 @@
   <div class="card__head"><h2>Ready for your review</h2></div>
   <div class="card__body">
     <p>All build work is finished on branch <code>{{$e.Branch}}</code>{{with .Work.LastCommit}}, last commit <code>{{.}}</code>{{end}}.</p>
-    <p class="muted">Accept and send back come in a later version of the hub.</p>
+  </div>
+</div>
+<div class="card">
+  <div class="card__head"><h2>Send back</h2></div>
+  <div class="card__body">
+    <form class="form" method="post" action="/epics/{{$e.ID}}/send-back">
+      <div class="field"><label class="label" for="sendback">Feedback</label><textarea class="input" id="sendback" name="feedback"></textarea><span class="hint">Required. A new breakdown starts at round 1 and builds on the epic branch.</span></div>
+      <div class="form-actions"><button class="btn btn--danger">Send back</button></div>
+    </form>
   </div>
 </div>
 {{end}}
@@ -84,21 +92,10 @@ Skipped: {{.SkipReason}}{{end}}</td>
   </div>
 </div>
 <div class="card">
-  <div class="card__head"><h2>Breakdown{{if $e.Round}} · round {{$e.Round}} of {{$e.RoundsAllowed}}{{end}}</h2></div>
+  <div class="card__head"><h2>Breakdown{{if $e.Round}} · round {{$e.Round}} of {{$e.RoundsAllowed}}{{end}}{{if gt $e.Cycle 1}} · cycle {{$e.Cycle}}{{end}}</h2></div>
   {{if not .Breakdowns}}<div class="card__body"><p class="muted">No breakdown yet.</p></div>{{end}}
-  {{range .Breakdowns}}
-  <div class="card__body">
-    <h3>Version {{.Version}}{{if .Checked}} {{if .Blocked}}<span class="badge badge--danger">blocked</span>{{else}}<span class="badge badge--success">passed</span>{{end}}{{else}} <span class="badge badge--accent">not checked yet</span>{{end}}</h3>
-    <p class="muted">Made {{.CreatedAt}} by <a href="/tasks/{{.SplitTaskID}}">split task #{{.SplitTaskID}}</a></p>
-    <h4>Approach</h4><div class="pre">{{.Approach}}</div>
-    <div class="table-wrap"><table class="table">
-      <thead><tr><th>Task</th><th>Brief</th><th>Acceptance criteria</th><th>Tests</th><th class="num">Priority</th><th>Depends on</th><th>Needs</th></tr></thead>
-      <tbody>{{range .Drafts}}<tr><td><strong>{{.Key}}</strong> {{if .TaskID}}<a href="/tasks/{{.TaskID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</td><td class="pre">{{.Brief}}</td><td class="pre">{{.Criteria}}</td><td class="pre">{{.Tests}}</td><td class="num">{{.Priority}}</td><td>{{range .DependsOn}}{{.}} {{end}}</td><td>{{range .Capabilities}}<span class="chip">{{.}}</span> {{end}}</td></tr>{{end}}</tbody>
-    </table></div>
-    {{if .Answers}}<h4>Answers to findings</h4><ul>{{range .Answers}}<li><strong>F{{.Finding}}</strong>: {{.Answer}}</li>{{end}}</ul>{{end}}
-    {{if .Verdicts}}<h4>Earlier blocking findings</h4><ul>{{range .Verdicts}}<li><strong>F{{.Finding}}</strong>: {{if .Solved}}solved{{else}}<span class="badge badge--danger">not solved</span>{{end}}{{if .Note}} · {{.Note}}{{end}}</li>{{end}}</ul>{{end}}
-    {{if .Checked}}<h4>Findings</h4>{{if .Findings}}<ul>{{range .Findings}}<li><strong>F{{.Number}}</strong> {{if .Blocking}}<span class="badge badge--danger">blocking</span>{{else}}<span class="badge">minor</span>{{end}} {{if .Draft}}{{.Draft}}{{else}}whole breakdown{{end}}: {{.Text}}</li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}{{end}}
-  </div>
+  {{range .Breakdowns}}{{if eq .Cycle $e.Cycle}}<div class="card__body">{{template "breakdown" .}}</div>{{else}}
+  <details class="card__body"><summary>Version {{.Version}}, round {{.Round}}: before send back {{.Cycle}}</summary>{{template "breakdown" .}}</details>{{end}}
   {{end}}
 </div>
 <div class="card">
@@ -116,4 +113,17 @@ Skipped: {{.SkipReason}}{{end}}</td>
     <tbody>{{range .Events}}<tr><td class="num">{{.At}}</td><td>{{if .From}}{{.From}}{{else}}(new){{end}}</td><td>{{.To}}</td><td>{{index $.Names .Who}}</td><td class="pre">{{.Note}}</td></tr>{{end}}</tbody>
   </table></div>
 </div>
+{{end}}
+
+{{define "breakdown"}}
+    <h3>Version {{.Version}} · round {{.Round}}{{if .Checked}} {{if .Blocked}}<span class="badge badge--danger">blocked</span>{{else}}<span class="badge badge--success">passed</span>{{end}}{{else}} <span class="badge badge--accent">not checked yet</span>{{end}}</h3>
+    <p class="muted">Made {{.CreatedAt}} by <a href="/tasks/{{.SplitTaskID}}">split task #{{.SplitTaskID}}</a></p>
+    <h4>Approach</h4><div class="pre">{{.Approach}}</div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Task</th><th>Brief</th><th>Acceptance criteria</th><th>Tests</th><th class="num">Priority</th><th>Depends on</th><th>Needs</th></tr></thead>
+      <tbody>{{range .Drafts}}<tr><td><strong>{{.Key}}</strong> {{if .TaskID}}<a href="/tasks/{{.TaskID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</td><td class="pre">{{.Brief}}</td><td class="pre">{{.Criteria}}</td><td class="pre">{{.Tests}}</td><td class="num">{{.Priority}}</td><td>{{range .DependsOn}}{{.}} {{end}}</td><td>{{range .Capabilities}}<span class="chip">{{.}}</span> {{end}}</td></tr>{{end}}</tbody>
+    </table></div>
+    {{if .Answers}}<h4>Answers to findings</h4><ul>{{range .Answers}}<li><strong>F{{.Finding}}</strong>: {{.Answer}}</li>{{end}}</ul>{{end}}
+    {{if .Verdicts}}<h4>Earlier blocking findings</h4><ul>{{range .Verdicts}}<li><strong>F{{.Finding}}</strong>: {{if .Solved}}solved{{else}}<span class="badge badge--danger">not solved</span>{{end}}{{if .Note}} · {{.Note}}{{end}}</li>{{end}}</ul>{{end}}
+    {{if .Checked}}<h4>Findings</h4>{{if .Findings}}<ul>{{range .Findings}}<li><strong>F{{.Number}}</strong> {{if .Blocking}}<span class="badge badge--danger">blocking</span>{{else}}<span class="badge">minor</span>{{end}} {{if .Draft}}{{.Draft}}{{else}}whole breakdown{{end}}: {{.Text}}</li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}{{end}}
 {{end}}

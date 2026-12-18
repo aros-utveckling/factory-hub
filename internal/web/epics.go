@@ -284,3 +284,7 @@ func simple(f func(*store.Store, int64, string) error) func(*store.Store, int64,
 func rejectEpic(st *store.Store, id int64, r *http.Request, who string) error {
 	return st.RejectEpic(id, r.PostFormValue("feedback"), who)
 }
+
+func sendBackEpic(st *store.Store, id int64, r *http.Request, who string) error {
+	return st.SendBackEpic(id, r.PostFormValue("feedback"), who)
+}

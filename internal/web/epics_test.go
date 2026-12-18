@@ -95,6 +95,29 @@ func TestA26_OnlyTheHumanDecidesOnEpics(t *testing.T) {
 	if e := s.epic(e3.ID); e.State != store.EpicActive || e.Priority != 4 || len(e.DependsOn) != 0 {
 		t.Fatalf("active epic: %+v", e)
 	}
+
+	// Review: send back needs feedback, and a worker can't send back.
+	for i := 0; i < 3; i++ {
+		s.accepted(s.claimBuild(), done("abc"+itoa(int64(i))))
+	}
+	if s.epic(e3.ID).State != store.EpicReview {
+		t.Fatal("not in review")
+	}
+	req := httptest.NewRequest(http.MethodPost, "/epics/"+itoa(e3.ID)+"/send-back", strings.NewReader("feedback=x"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Bearer "+s.wk.Token)
+	w := httptest.NewRecorder()
+	s.srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" || s.epic(e3.ID).State != store.EpicReview {
+		t.Fatalf("a worker could send back an epic: %d", w.Code)
+	}
+	if w := s.post("/epics/"+itoa(e3.ID)+"/send-back", url.Values{"feedback": {""}}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("send back without feedback = %d", w.Code)
+	}
+	s.mustPost("/epics/"+itoa(e3.ID)+"/send-back", url.Values{"feedback": {"More tests."}})
+	if e := s.epic(e3.ID); e.State != store.EpicApproved || e.Cycle != 2 {
+		t.Fatalf("after send back: %+v", e)
+	}
 }
 
 func TestA40_ApprovalMakesOneSplitThenOneCheck(t *testing.T) {

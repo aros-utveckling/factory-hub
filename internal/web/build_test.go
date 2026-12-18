@@ -326,8 +326,7 @@ func TestB27_BuildReportSetsTestCommand(t *testing.T) {
 
 // A37 (review part): an epic in review shows its goal, criteria,
 // requirements, branch, last commit, every task's outcome and summary,
-// skip reasons and comments with answers. Accept and send back wait for
-// slice 3B, so no such button is shown yet.
+// skip reasons and comments with answers, next to send back.
 func TestA37_ReviewEpicPage(t *testing.T) {
 	s := newPlanSetup(t, 0)
 	e, tasks := s.activeEpic("Snake")
@@ -361,10 +360,8 @@ func TestA37_ReviewEpicPage(t *testing.T) {
 	if home := s.get("/").Body.String(); !strings.Contains(home, "/epics/"+itoa(e.ID)) {
 		t.Error("the epic in review is not in Needs you")
 	}
-	for _, not := range []string{"/accept", "/send-back"} {
-		if strings.Contains(page, not) {
-			t.Errorf("review page offers %s, which is not in this slice", not)
-		}
+	if !strings.Contains(page, "/epics/"+itoa(e.ID)+"/send-back") {
+		t.Error("review page offers no send back")
 	}
 }
 
