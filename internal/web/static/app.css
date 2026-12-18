@@ -1,38 +1,22 @@
-:root { --accent: #0d6e66; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #3fb6a8; } }
-[data-theme="dark"] { --accent: #3fb6a8; }
-
-/* factory-hub screens */
-.pre { white-space: pre-wrap; }
-.req-text { white-space: pre-wrap; margin-bottom: var(--sp-3); }
-.page-head__actions form { display: inline; }
-
-/* factory-hub screens */
-.pre { white-space: pre-wrap; }
-.req-text { white-space: pre-wrap; margin-bottom: var(--sp-3); }
-.page-head__actions form { display: inline; }
-.form-inline { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-2) var(--sp-2) 0; }
-.token { user-select: all; word-break: break-all; }
-
-/* factory-hub screens */
-.pre { white-space: pre-wrap; }
-.req-text { white-space: pre-wrap; margin-bottom: var(--sp-3); }
-.page-head__actions form { display: inline; }
-.form-inline { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-2) var(--sp-2) 0; }
-.token { user-select: all; word-break: break-all; }
-.session-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); align-items: start; }
-@media (max-width: 900px) { .session-grid { grid-template-columns: 1fr; } }
-.session-status { margin-bottom: var(--sp-3); }
-.msg { padding: var(--sp-2) 0; border-bottom: 1px solid var(--border); }
-.msg--worker { padding-left: var(--sp-4); }
-.msg__meta { font-size: var(--fs-xs); color: var(--text-muted); }
-.draft { padding-bottom: var(--sp-4); margin-bottom: var(--sp-4); border-bottom: 1px solid var(--border); }
-.compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin: var(--sp-2) 0; }
-.compare .old { text-decoration: line-through; color: var(--text-muted); }
-.compare .new { background: var(--accent-weak); }
-.test-new > div:last-child, .test-changed > div:last-child { background: var(--accent-weak); }
-.test-removed > div:first-child { text-decoration: line-through; color: var(--text-muted); }
-.form-actions form { display: inline; }
+/* Minimal look: always dark, flat greys, monospace everywhere, no colour accent.
+   The second selector matches house-style's dark-mode selector, so this wins in every theme. */
+:root, :root:not([data-theme="light"]), [data-theme] {
+  color-scheme: dark;
+  --font-sans: var(--font-mono);
+  --bg: #1a1a1a;
+  --surface: #1a1a1a;
+  --surface-muted: #262626;
+  --surface-raised: #222222;
+  --border: #333333;
+  --border-strong: #555555;
+  --text: #f0f0f0;
+  --text-muted: #a3a3a3;
+  --accent: #e6e6e6;
+  --accent-fg: #1a1a1a;
+  --accent-hover: #ffffff;
+  --accent-weak: #333333;
+  --focus: #e6e6e6;
+}
 
 /* factory-hub screens */
 .pre { white-space: pre-wrap; }
