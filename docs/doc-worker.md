@@ -1,6 +1,8 @@
 # Worker
 
-`factory-worker` claims `write` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
+`factory-worker` claims `write`, `plan`, `split` and `check` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
+
+Within the weekly pace it asks for every kind. Past the pace it asks only for `write`, and tells the hub why and until when. Every kind runs in the same read-only Claude; only the role, prompt and answer form differ.
 
 ## Install
 
@@ -88,7 +90,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 |---|---|
 | `claude is logged in with …` | login method; the login comes from `CLAUDE_CONFIG_DIR` |
 | `claude account matches …` / `could not be checked` | result of the `FACTORY_WORKER_ACCOUNT` check |
-| `claimed run N` | got a task |
+| `claimed run N: <kind> task …` | got a task |
 | `run N: starting Claude` / `Claude ended` | a Claude run and how it ended |
 | `Claude started: model …, plugins […]` | only `cc-plugin-sec-default` may load; any other plugin fails the run |
 | `usage: 5-hour …` | usage read from that run |
@@ -103,7 +105,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | Path in `FACTORY_WORKER_DIR` | Holds |
 |---|---|
 | `repos/<project id>/` | the project's clone, reset to the base branch before each run |
-| `state/report.json` | a report not yet taken by the hub; sent again after a restart |
+| `state/report.json` | a report not yet taken by the hub, with its kind; sent again after a restart |
 | `state/pause.json` | until when no task starts, and why |
 | `state/usage.json` | the last usage read |
 

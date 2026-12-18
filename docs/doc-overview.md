@@ -15,7 +15,7 @@ flowchart LR
 |---|---|
 | `cmd/factory-hub` | wiring, homeauth registration, lease resume, sweeper, shutdown |
 | `internal/web` | handlers, templates, sessions, worker API |
-| `internal/store` | all SQL, `schema/0001_init.sql` |
+| `internal/store` | all SQL, migrations in `schema/` (never edit an applied one) |
 | `internal/clock` | the time source; tests use a fake clock |
 | `internal/fakeworker` | a test worker that uses the real API |
 | `cmd/factory-worker`, `internal/worker` | the worker program; never imports `store` or `web` |
@@ -27,12 +27,13 @@ flowchart LR
 
 | Route | Shows |
 |---|---|
-| `/` | Needs you: requirement drafts, failed tasks |
-| `/projects`, `/projects/{id}` | projects; a project's requirements, session, tasks |
+| `/` | Needs you: proposed epics, epics at the round limit, requirement drafts, failed tasks |
+| `/projects`, `/projects/{id}` | projects; a project's requirements, epics, planning form, session, tasks |
+| `/epics/{id}` | proposal, breakdown versions and findings, tasks by state; approve, reject, edit, pause, cancel, go ahead |
 | `/projects/{id}/requirements/{n}` | versions, tests, history; approve, discard, retire |
 | `/sessions/{id}` | conversation and drafts, updated every 2 s |
 | `/tasks/{id}` | runs and history; retry, cancel |
-| `/workers`, `/settings` | workers, tokens, capabilities; lease length, attempt limit, idle time |
+| `/workers`, `/settings` | workers, the kinds each takes and why, tokens, capabilities; lease length, attempt limit, idle time, round limit |
 
 Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Worker calls: see the worker API doc in this folder. Running a worker: see the worker doc.
 
@@ -43,9 +44,11 @@ Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Work
 | Auth and config | `users`, `settings` |
 | Requirements | `projects`, `requirements`, `requirement_versions`, `tests`, `test_versions`, `requirement_events` |
 | Workers | `workers`, `capabilities`, `worker_capabilities`, `worker_projects` |
-| Work | `writing_sessions`, `messages`, `tasks`, `runs`, `task_events` |
+| Work | `writing_sessions`, `messages`, `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
+| Epics | `epics`, `epic_requirements`, `epic_dependencies`, `epic_events`, `plan_requirements`, `plan_reasons`, `run_versions` |
+| Breakdowns | `breakdowns`, `breakdown_drafts`, `draft_dependencies`, `draft_capabilities`, `findings`, `finding_answers`, `finding_verdicts` |
 
-Rules held by unique indexes: one open session per project and per worker, one unfinished write task per session, one open lease per task, one open lease per worker and slot.
+Rules held by unique indexes: one open session per project and per worker, one unfinished write task per session, one open plan task per project, one open split or check per epic, one open lease per task, one open lease per worker and slot.
 
 ## Leases
 

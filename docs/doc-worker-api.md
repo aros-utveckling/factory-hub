@@ -10,15 +10,15 @@ How a worker program talks to factory-hub. The worker always calls; the server n
 | Auth | `Authorization: Bearer <token>` on every call. The token is shown once when the human creates the worker or replaces its token. |
 | Body | JSON, UTF-8 |
 | Times | RFC 3339, UTC |
-| Task kinds today | `write` only |
+| Task kinds handed out | `write`, `plan`, `split`, `check`. `build` tasks exist but are not handed out yet. |
 
 ## Loop
 
 ```mermaid
 sequenceDiagram
-  Worker->>Hub: POST /claim {wait_seconds: 30}
+  Worker->>Hub: POST /claim {wait_seconds: 30, kinds}
   Hub-->>Worker: 204 no task (after up to 30 s)
-  Worker->>Hub: POST /claim {wait_seconds: 30}
+  Worker->>Hub: POST /claim {wait_seconds: 30, kinds}
   Hub-->>Worker: 200 task + run_id + lease_end
   Worker->>Hub: POST /runs/{id}/renew (well before lease_end)
   Worker->>Hub: POST /runs/{id}/report
@@ -35,10 +35,16 @@ sequenceDiagram
 | Call | Body | Success |
 |---|---|---|
 | `GET /me` | none | `{id, name, capabilities, project_ids}` |
-| `POST /claim` | `{"wait_seconds": 0-30}` (optional) | 200 claim, or 204 no task |
+| `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…"}`, all optional | 200 claim, or 204 no task |
 | `POST /runs/{run_id}/renew` | none | `{run_id, lease_end}` |
 | `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers}` |
 | `POST /runs/{run_id}/give-back` | give back | `{accepted, run_id, task_state: "ready"}` |
+
+## Kinds in a claim
+
+- `kinds`: what you can do now. Without it you get only `write` tasks, as 0.1.0 workers expect.
+- `reason`, `until`: why you left kinds out and until when (RFC 3339). The workers page shows them.
+- Kinds the hub does not hand out are ignored. Plan, split and check claims and reports: see the planning doc in this folder.
 
 ## Claim (200)
 
