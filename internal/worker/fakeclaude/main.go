@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -119,6 +120,11 @@ func main() {
 	tools := r.Tools
 	if tools == nil {
 		tools = []string{"Glob", "Grep", "Read"}
+		// Like Claude Code 2.1.352: --json-schema adds the tool that
+		// returns the answer.
+		if slices.Contains(args, "--json-schema") {
+			tools = append(tools, "StructuredOutput")
+		}
 	}
 	servers := []map[string]string{}
 	for _, s := range r.McpServers {

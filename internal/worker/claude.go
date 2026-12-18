@@ -128,8 +128,10 @@ func (r claudeResult) Limited() bool {
 var offPlugins = []string{"cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy", "cc-plugin-plugin-authoring",
 	"cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs", "cc-plugin-easel", "cc-plugin-you-should-know"}
 
-// runTools are exactly the tools a worker run has (WK-16, WK-29).
-var runTools = []string{"Glob", "Grep", "Read"}
+// runTools are exactly the tools a worker run has (WK-16, WK-29): the
+// three read-only ones from --tools, and StructuredOutput, which
+// --json-schema adds to return the answer.
+var runTools = []string{"Glob", "Grep", "Read", "StructuredOutput"}
 
 // initEvent is the part of Claude's init event the run check reads.
 type initEvent struct {
