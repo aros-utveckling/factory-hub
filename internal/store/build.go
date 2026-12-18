@@ -406,3 +406,56 @@ func (s *Store) TaskChanges(taskID int64) ([]TaskChange, error) {
 	}
 	return out, rows.Err()
 }
+
+// EpicWork is an epic's build work so far, for its page (TQ-37, TQ-63).
+type EpicWork struct {
+	LastCommit string // the newest commit a build run reported
+	TrySteps   string // the newest text on how to try the epic
+	TryRun     int64
+	TryAt      string
+	Tasks      []TaskWork
+}
+
+// TaskWork is one build task's outcome: its last report, and its comments
+// with answers.
+type TaskWork struct {
+	Task       Task
+	Summary    string
+	SkipReason string
+	Commit     string
+	Comments   []Comment
+}
+
+// EpicWork returns an epic's build tasks with their outcomes.
+func (s *Store) EpicWork(epicID int64) (EpicWork, error) {
+	var w EpicWork
+	err := s.db.QueryRow(`SELECT r.commit_sha FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.commit_sha <> ''
+		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, epicID).Scan(&w.LastCommit)
+	if err != nil && err != sql.ErrNoRows {
+		return w, err
+	}
+	err = s.db.QueryRow(`SELECT r.try_steps, r.id, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.try_steps <> ''
+		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, epicID).Scan(&w.TrySteps, &w.TryRun, &w.TryAt)
+	if err != nil && err != sql.ErrNoRows {
+		return w, err
+	}
+	tasks, err := queryTasks(s.db, `SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND kind = 'build' ORDER BY id`, epicID)
+	if err != nil {
+		return w, err
+	}
+	for _, t := range tasks {
+		tw := TaskWork{Task: t}
+		err := s.db.QueryRow(`SELECT summary, skip_reason, commit_sha FROM runs WHERE task_id = ? AND ended_at IS NOT NULL AND outcome IN ('success', 'failure')
+			ORDER BY id DESC LIMIT 1`, t.ID).Scan(&tw.Summary, &tw.SkipReason, &tw.Commit)
+		if err != nil && err != sql.ErrNoRows {
+			return w, err
+		}
+		if tw.Comments, err = s.Comments(t.ID); err != nil {
+			return w, err
+		}
+		w.Tasks = append(w.Tasks, tw)
+	}
+	return w, nil
+}

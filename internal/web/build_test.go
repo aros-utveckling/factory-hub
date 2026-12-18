@@ -323,3 +323,67 @@ func TestB27_BuildReportSetsTestCommand(t *testing.T) {
 		t.Error("the next build claim lacks the test command")
 	}
 }
+
+// A37 (review part): an epic in review shows its goal, criteria,
+// requirements, branch, last commit, every task's outcome and summary,
+// skip reasons and comments with answers. Accept and send back wait for
+// slice 3B, so no such button is shown yet.
+func TestA37_ReviewEpicPage(t *testing.T) {
+	s := newPlanSetup(t, 0)
+	e, tasks := s.activeEpic("Snake")
+	saving := states2id(tasks, "Saving")
+	cid, _ := s.st.AddComment(saving, "Keep saves small.", "user:1")
+	c := s.claimBuild()
+	s.accepted(c, done("aaa111"))
+	for i := 0; i < 2; i++ {
+		c = s.claimBuild()
+		rep := done("bbb222")
+		if c.TaskID == saving {
+			rep = fakeworker.Report{Outcome: "success", Summary: "saves were there already", SkipReason: "D1 made saving too",
+				CommentAnswers: []fakeworker.CommentAnswer{{Comment: cid, Answer: "They are 1 KB."}}}
+		} else {
+			rep.Summary = "menu added"
+			rep.Commit = "ccc333"
+		}
+		s.accepted(c, rep)
+	}
+	e = s.epic(e.ID)
+	if e.State != store.EpicReview {
+		t.Fatalf("epic is %s, want review", e.State)
+	}
+	page := s.get("/epics/" + itoa(e.ID)).Body.String()
+	for _, want := range []string{"Ready for your review", e.Goal, e.Criteria, "R1", e.Branch, "ccc333",
+		"built", "menu added", "saves were there already", "D1 made saving too", "Keep saves small.", "They are 1 KB."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("review page lacks %q", want)
+		}
+	}
+	if home := s.get("/").Body.String(); !strings.Contains(home, "/epics/"+itoa(e.ID)) {
+		t.Error("the epic in review is not in Needs you")
+	}
+	for _, not := range []string{"/accept", "/send-back"} {
+		if strings.Contains(page, not) {
+			t.Errorf("review page offers %s, which is not in this slice", not)
+		}
+	}
+}
+
+// A59: when two build tasks each set how to try the epic, only the newest
+// text is shown.
+func TestA59_NewestTryStepsShown(t *testing.T) {
+	s := newPlanSetup(t, 0)
+	e, _ := s.activeEpic("Snake")
+	c := s.claimBuild()
+	rep := done("aaa")
+	rep.TrySteps = "Open index.html in a browser."
+	s.accepted(c, rep)
+	s.clk.Advance(1e9)
+	c = s.claimBuild()
+	rep = done("bbb")
+	rep.TrySteps = "Open index.html and press Start."
+	s.accepted(c, rep)
+	page := s.get("/epics/" + itoa(e.ID)).Body.String()
+	if !strings.Contains(page, "Open index.html and press Start.") || strings.Contains(page, "Open index.html in a browser.") {
+		t.Errorf("want only the newest try steps on the page")
+	}
+}

@@ -56,6 +56,7 @@ type epicData struct {
 	Names      map[string]string
 	Problems   []string
 	RoundLimit int
+	Work       store.EpicWork // build tasks' outcomes (TQ-37, TQ-63)
 }
 
 // taskGroup is an epic's tasks in one state (TQ-36).
@@ -94,7 +95,9 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 				if data.Stuck, err = s.store.StuckTasks(e.ProjectID); err == nil {
 					if data.Events, err = s.store.EpicEvents(e.ID); err == nil {
 						if data.Names, err = s.store.ActorNames(); err == nil {
-							limits, err = s.store.Limits()
+							if limits, err = s.store.Limits(); err == nil {
+								data.Work, err = s.store.EpicWork(e.ID)
+							}
 						}
 					}
 				}

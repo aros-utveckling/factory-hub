@@ -663,11 +663,11 @@ type EpicNeed struct {
 	AtLimit     bool
 }
 
-// EpicsNeedingYou returns proposed epics and epics at the round limit
-// (RQ-19).
+// EpicsNeedingYou returns proposed epics, epics in review and epics at
+// the round limit (RQ-19).
 func (s *Store) EpicsNeedingYou() ([]EpicNeed, error) {
 	rows, err := s.db.Query(`SELECT e.id, p.id, p.name FROM epics e JOIN projects p ON p.id = e.project_id
-		WHERE e.state IN ('proposed', 'approved') ORDER BY p.name, e.number`)
+		WHERE e.state IN ('proposed', 'approved', 'review') ORDER BY p.name, e.number`)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +694,7 @@ func (s *Store) EpicsNeedingYou() ([]EpicNeed, error) {
 		if err != nil {
 			return nil, err
 		}
-		if e.State == EpicProposed || e.AtLimit {
+		if e.State == EpicProposed || e.State == EpicReview || e.AtLimit {
 			out = append(out, EpicNeed{EpicID: e.ID, ProjectID: r.pid, ProjectName: r.name, Number: e.Number, Goal: e.Goal, State: e.State, AtLimit: e.AtLimit})
 		}
 	}

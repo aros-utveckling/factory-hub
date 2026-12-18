@@ -38,6 +38,39 @@
   </div>
 </div>
 {{end}}
+{{if eq $e.State "review"}}
+<div class="card">
+  <div class="card__head"><h2>Ready for your review</h2></div>
+  <div class="card__body">
+    <p>All build work is finished on branch <code>{{$e.Branch}}</code>{{with .Work.LastCommit}}, last commit <code>{{.}}</code>{{end}}.</p>
+    <p class="muted">Accept and send back come in a later version of the hub.</p>
+  </div>
+</div>
+{{end}}
+{{with .Work.TrySteps}}
+<div class="card">
+  <div class="card__head"><h2>How to try it</h2></div>
+  <div class="card__body"><div class="pre">{{.}}</div><p class="muted">From run {{$.Work.TryRun}} at {{$.Work.TryAt}}.</p></div>
+</div>
+{{end}}
+{{if .Work.Tasks}}
+<div class="card">
+  <div class="card__head"><h2>Build work</h2></div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Task</th><th>Outcome</th><th>Summary</th><th>Commit</th><th>Comments and answers</th></tr></thead>
+    <tbody>{{range .Work.Tasks}}<tr>
+      <td><a href="/tasks/{{.Task.ID}}">#{{.Task.ID}} {{.Task.Title}}</a></td>
+      <td>{{template "state" .Task.State}}</td>
+      <td class="pre">{{.Summary}}{{if .SkipReason}}
+Skipped: {{.SkipReason}}{{end}}</td>
+      <td>{{with .Commit}}<code>{{.}}</code>{{end}}</td>
+      <td>{{range .Comments}}<div class="pre">{{.Body}}{{with .Answer}}
+→ {{.Text}}{{else}}
+→ not answered yet{{end}}</div>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+</div>
+{{end}}
 <div class="card">
   <div class="card__head"><h2>Proposal</h2></div>
   <div class="card__body">
