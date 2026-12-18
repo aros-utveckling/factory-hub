@@ -92,7 +92,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `claude account matches …` / `could not be checked` | result of the `FACTORY_WORKER_ACCOUNT` check |
 | `claimed run N: <kind> task …` | got a task |
 | `run N: starting Claude` / `Claude ended` | a Claude run and how it ended |
-| `Claude started: model …, plugins […]` | only `cc-plugin-sec-default` may load; any other plugin fails the run |
+| `Claude started: model …, tools […], plugins […]` | plugins by source; the run is stopped unless tools are exactly `Glob Grep Read`, with no tool servers, no skills and only `@builtin` plugins |
 | `usage: 5-hour …` | usage read from that run |
 | `run N: report accepted` | done |
 | `run N: gave back: …` | task returned to the queue, with when it can work again: usage limit, pause, repo or temporary Claude error, expired login |
@@ -111,7 +111,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 
 ## How Claude is confined
 
-- Runs with `--restricted --safe-mode --disable-slash-commands --tools Read,Glob,Grep --strict-mcp-config --permission-prompts none` in the clone, and settings that turn off Claude Code's built-in plugins. The organization's security plugin `cc-plugin-sec-default` can't be turned off.
+- Runs with `--restricted --safe-mode --disable-slash-commands --tools Read,Glob,Grep --strict-mcp-config --permission-prompts none` in the clone, and settings that turn off Claude Code's built-in plugins where it allows. Built-in plugins that still load are allowed; a plugin from anywhere else stops the run.
 - No shell, no web, no writes; file tools stay inside the clone. Repo hooks, settings and tool servers don't run.
 - Its environment is built from nothing: `HOME`, `PATH`, `LANG`, `TZ`, `CLAUDE_CONFIG_DIR`, and the Claude login token. Never the worker's token.
 - If the worker dies, even by `kill -9`, Claude and its children die too.

@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -79,11 +81,12 @@ type claudeResult struct {
 	APIError int
 	Usage    *Usage
 	// Stopped says why the worker stopped Claude: "time limit",
-	// "stopped", "lease lost", "extra usage" or "plugin". Empty when
+	// "stopped", "lease lost", "extra usage" or "unsafe". Empty when
 	// Claude ended by itself.
 	Stopped string
-	// Plugin is a plugin that loaded although it may not.
-	Plugin   string
+	// Unsafe says what the init event showed that a worker run may not
+	// have (WK-26).
+	Unsafe   string
 	ExitCode int
 	Stderr   string
 }
@@ -120,12 +123,54 @@ func (r claudeResult) Limited() bool {
 }
 
 // offPlugins are Claude Code's built-in plugins, turned off for worker
-// runs. cc-plugin-sec-default is the one plugin allowed to load: an
-// organization's managed settings keep it on.
+// runs where Claude allows it. A built-in plugin that still loads is
+// allowed; the run check below decides from what Claude says it can do.
 var offPlugins = []string{"cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy", "cc-plugin-plugin-authoring",
-	"cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs"}
+	"cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs", "cc-plugin-easel", "cc-plugin-you-should-know"}
 
-const allowedPlugin = "cc-plugin-sec-default"
+// runTools are exactly the tools a worker run has (WK-16, WK-29).
+var runTools = []string{"Glob", "Grep", "Read"}
+
+// initEvent is the part of Claude's init event the run check reads.
+type initEvent struct {
+	Subtype    string   `json:"subtype"`
+	Model      string   `json:"model"`
+	Tools      []string `json:"tools"`
+	McpServers []struct {
+		Name string `json:"name"`
+	} `json:"mcp_servers"`
+	Plugins []struct {
+		Name   string `json:"name"`
+		Path   string `json:"path"`
+		Source string `json:"source"`
+	} `json:"plugins"`
+	Skills []string `json:"skills"`
+}
+
+// unsafe says what in the init event a worker run may not have, or "".
+// The tools must be exactly the read-only ones, with no tool servers and
+// no skills. A plugin may load only if it is built into Claude Code: the
+// init event names that source as name@builtin. Managed settings do not
+// show in the event, so a plugin they turn on is refused too.
+func (in initEvent) unsafe() string {
+	tools := append([]string(nil), in.Tools...)
+	sort.Strings(tools)
+	if !slices.Equal(tools, runTools) {
+		return fmt.Sprintf("Claude has tools %v; a worker run must have exactly %v", tools, runTools)
+	}
+	for _, s := range in.McpServers {
+		return fmt.Sprintf("Claude has tool server %q; a worker run may have none", s.Name)
+	}
+	for _, s := range in.Skills {
+		return fmt.Sprintf("Claude has skill %q; a worker run may have none", s)
+	}
+	for _, p := range in.Plugins {
+		if !strings.HasSuffix(p.Source, "@builtin") || p.Path != "builtin" {
+			return fmt.Sprintf("Claude loaded plugin %q (from %s); a worker run allows only plugins built into Claude Code", p.Source, p.Path)
+		}
+	}
+	return ""
+}
 
 func pluginSettings() string {
 	off := map[string]bool{}
@@ -258,8 +303,8 @@ func (w *Worker) runClaude(ctx context.Context, dir string, args []string, promp
 				res.Stopped = "extra usage"
 				kill()
 			}
-			if res.Plugin != "" && res.Stopped == "" {
-				res.Stopped = "plugin"
+			if res.Unsafe != "" && res.Stopped == "" {
+				res.Stopped = "unsafe"
 				kill()
 			}
 		case <-readDone:
@@ -307,25 +352,19 @@ func (w *Worker) readEvent(e map[string]json.RawMessage, res *claudeResult) {
 	json.Unmarshal(e["type"], &typ)
 	switch typ {
 	case "system":
-		var init struct {
-			Subtype string `json:"subtype"`
-			Model   string `json:"model"`
-			Plugins []struct {
-				Name string `json:"name"`
-			} `json:"plugins"`
-			Skills []string `json:"skills"`
-		}
+		var init initEvent
 		if json.Unmarshal(mustJSON(e), &init) != nil || init.Subtype != "init" {
 			return
 		}
 		names := []string{}
 		for _, p := range init.Plugins {
-			names = append(names, p.Name)
-			if p.Name != allowedPlugin && res.Plugin == "" {
-				res.Plugin = p.Name
-			}
+			names = append(names, p.Source)
 		}
-		w.logf("Claude started: model %s, plugins %v, %d skills", init.Model, names, len(init.Skills))
+		w.logf("Claude started: model %s, tools %v, %d tool servers, plugins %v, %d skills",
+			init.Model, init.Tools, len(init.McpServers), names, len(init.Skills))
+		if res.Unsafe == "" {
+			res.Unsafe = init.unsafe()
+		}
 	case "rate_limit_event":
 		var info struct {
 			Status         string `json:"status"`

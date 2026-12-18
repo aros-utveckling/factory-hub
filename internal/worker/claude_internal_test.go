@@ -2,10 +2,12 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,5 +37,34 @@ func TestEveryOutputLineIsRead(t *testing.T) {
 	}
 	if lost > 0 {
 		t.Fatalf("the result line was lost in %d of 300 runs", lost)
+	}
+}
+
+// WK-26: what in Claude's init event stops a worker run. The event's
+// shape is the one Claude Code 2.1.352 sends.
+func TestWK26_InitEventCheck(t *testing.T) {
+	ok := `"tools":["Read","Glob","Grep"],"mcp_servers":[],"skills":[],"plugins":[{"name":"cc-plugin-easel","path":"builtin","source":"cc-plugin-easel@builtin"}]`
+	cases := []struct {
+		name, event, want string
+	}{
+		{"read-only, built-in plugin", ok, ""},
+		{"no plugins", `"tools":["Glob","Grep","Read"],"mcp_servers":[],"skills":[],"plugins":[]`, ""},
+		{"extra tool", `"tools":["Bash","Glob","Grep","Read"]`, "tools [Bash Glob Grep Read]"},
+		{"missing tool", `"tools":["Glob","Read"]`, "tools [Glob Read]"},
+		{"tool server", `"tools":["Glob","Grep","Read"],"mcp_servers":[{"name":"evil","status":"connected"}]`, `tool server "evil"`},
+		{"skill", `"tools":["Glob","Grep","Read"],"skills":["deploy"]`, `skill "deploy"`},
+		{"marketplace plugin", `"tools":["Glob","Grep","Read"],"plugins":[{"name":"clangd-lsp","path":"/c/plugins/cache/claude-plugins-official/clangd-lsp/1.0.0","source":"clangd-lsp@claude-plugins-official"}]`, `plugin "clangd-lsp@claude-plugins-official"`},
+		{"builtin name, other path", `"tools":["Glob","Grep","Read"],"plugins":[{"name":"x","path":"/tmp/x","source":"x@builtin"}]`, `plugin "x@builtin"`},
+		{"no source", `"tools":["Glob","Grep","Read"],"plugins":[{"name":"x","path":"builtin"}]`, `plugin ""`},
+	}
+	for _, tc := range cases {
+		var in initEvent
+		if err := json.Unmarshal([]byte(`{"subtype":"init",`+tc.event+`}`), &in); err != nil {
+			t.Fatal(err)
+		}
+		got := in.unsafe()
+		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

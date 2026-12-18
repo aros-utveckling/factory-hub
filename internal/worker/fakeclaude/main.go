@@ -24,10 +24,13 @@ type script struct {
 type run struct {
 	SleepMS    int             `json:"sleep_ms"`
 	Hang       bool            `json:"hang"`
-	WaitFile   string          `json:"wait_file"`  // wait until this file exists
-	Plugins    []string        `json:"plugins"`    // loaded plugins in the init event
-	PaddingKB  int             `json:"padding_kb"` // assistant text written just before the result
-	APIError   int             `json:"api_error"`  // api_error_status in the result
+	WaitFile   string          `json:"wait_file"`   // wait until this file exists
+	Plugins    []string        `json:"plugins"`     // loaded plugins in the init event, as sources (name@marketplace)
+	Tools      []string        `json:"tools"`       // the init event's tools; default Read, Glob, Grep
+	McpServers []string        `json:"mcp_servers"` // the init event's tool servers
+	Skills     []string        `json:"skills"`      // the init event's skills
+	PaddingKB  int             `json:"padding_kb"`  // assistant text written just before the result
+	APIError   int             `json:"api_error"`   // api_error_status in the result
 	SpawnChild bool            `json:"spawn_child"`
 	Usage      *usage          `json:"usage"`
 	Output     json.RawMessage `json:"output"`
@@ -103,16 +106,30 @@ func main() {
 		}
 	}
 	emit := func(v any) { b, _ := json.Marshal(v); os.Stdout.Write(append(b, '\n')) }
+	// The init event has the shape Claude Code 2.1.352 sends.
 	plugins := []map[string]string{}
-	names := r.Plugins
-	if names == nil {
-		names = []string{"cc-plugin-sec-default"}
+	for _, src := range r.Plugins {
+		name, market, _ := strings.Cut(src, "@")
+		path := "/claude/plugins/cache/" + market + "/" + name
+		if market == "builtin" {
+			path = "builtin"
+		}
+		plugins = append(plugins, map[string]string{"name": name, "path": path, "source": src})
 	}
-	for _, p := range names {
-		plugins = append(plugins, map[string]string{"name": p, "path": p + "@builtin"})
+	tools := r.Tools
+	if tools == nil {
+		tools = []string{"Glob", "Grep", "Read"}
 	}
-	emit(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": []string{"Read", "Glob", "Grep"},
-		"plugins": plugins, "skills": []string{}, "model": "fake"})
+	servers := []map[string]string{}
+	for _, s := range r.McpServers {
+		servers = append(servers, map[string]string{"name": s, "status": "connected"})
+	}
+	skills := r.Skills
+	if skills == nil {
+		skills = []string{}
+	}
+	emit(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": tools,
+		"mcp_servers": servers, "plugins": plugins, "skills": skills, "model": "fake"})
 	if u := r.Usage; u != nil {
 		windows := map[string]any{
 			"five_hour": map[string]any{"utilization": u.FiveHour, "resetsAt": u.FiveReset, "status": u.Status},

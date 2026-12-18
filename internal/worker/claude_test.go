@@ -231,11 +231,13 @@ func TestC12_RealClaudeIsConfined(t *testing.T) {
 	}
 }
 
-func TestNoPluginsLoad(t *testing.T) {
+// WK-26: the worker checks what each run can do from Claude's init event,
+// and stops a run that could do more than read the clone. Built-in
+// plugins may load; any other plugin, tool, tool server or skill stops it.
+func TestWK26_RunIsCheckedFromTheInitEvent(t *testing.T) {
 	e := newEnv(t)
 	e.st.SetLimits(15, 1, 30)
-	e.script(run{Usage: e.okUsage(), Output: answer("Hello.")},
-		run{Hang: true, Usage: e.okUsage(), Plugins: []string{"cc-plugin-sec-default", "superpowers"}})
+	e.script(run{Usage: e.okUsage(), Output: answer("Hello."), Plugins: []string{"cc-plugin-easel@builtin"}})
 	e.send("Hello.")
 	e.start(e.config())
 	e.waitFor("the reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
@@ -250,20 +252,22 @@ func TestNoPluginsLoad(t *testing.T) {
 		t.Fatalf("--settings %q: %v", c.arg("--settings"), err)
 	}
 	for _, p := range []string{"cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy", "cc-plugin-plugin-authoring",
-		"cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs"} {
+		"cc-plugin-flag-gate", "cc-plugin-flag", "cc-plugin-verbs", "cc-plugin-easel", "cc-plugin-you-should-know"} {
 		if on, ok := set.EnabledPlugins[p+"@builtin"]; !ok || on {
 			t.Errorf("%s is not turned off", p)
 		}
 	}
-	if !strings.Contains(e.log.String(), "plugins [cc-plugin-sec-default]") {
-		t.Errorf("the loaded plugins are not logged:\n%s", e.log.String())
+	if !strings.Contains(e.log.String(), "plugins [cc-plugin-easel@builtin]") {
+		t.Errorf("the loaded plugins are not logged with their source:\n%s", e.log.String())
 	}
 
-	// Another plugin loads: Claude is stopped and the run fails, naming it.
+	// A plugin from a marketplace loads: Claude is stopped, and the reason
+	// names it. The other cases are in TestWK26_InitEventCheck.
+	e.script(run{Hang: true, Usage: e.okUsage(), Plugins: []string{"cc-plugin-verbs@builtin", "superpowers@market"}})
 	e.send("Again.")
-	e.waitFor("the failure", 5*time.Second, func() bool { return e.lastRun().Outcome == "failure" })
-	if r := e.lastRun(); !strings.Contains(r.Summary, `plugin "superpowers" loaded`) {
-		t.Fatalf("summary: %q", r.Summary)
+	e.waitFor("the stopped run", 5*time.Second, func() bool { r := e.lastRun(); return r.ID != 1 && r.EndedAt != "" })
+	if r := e.lastRun(); !strings.Contains(r.Summary+r.GiveBackReason, `plugin "superpowers@market"`) {
+		t.Errorf("the reason does not name the plugin: %q", r.Summary+r.GiveBackReason)
 	}
 	if alive(e.claudePID()) {
 		t.Fatal("Claude is still running")

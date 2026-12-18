@@ -52,7 +52,10 @@ type run struct {
 	SleepMS    int      `json:"sleep_ms,omitempty"`
 	Hang       bool     `json:"hang,omitempty"`
 	WaitFile   string   `json:"wait_file,omitempty"`
-	Plugins    []string `json:"plugins,omitempty"`
+	Plugins    []string `json:"plugins,omitempty"` // sources, like name@builtin
+	Tools      []string `json:"tools,omitempty"`
+	McpServers []string `json:"mcp_servers,omitempty"`
+	Skills     []string `json:"skills,omitempty"`
 	PaddingKB  int      `json:"padding_kb,omitempty"`
 	APIError   int      `json:"api_error,omitempty"`
 	SpawnChild bool     `json:"spawn_child,omitempty"`
