@@ -52,6 +52,29 @@ flowchart LR
 | Test | the reported test command runs on the committed work in a fresh box: no login, the project's hosts only, 10 minutes |
 | End | done or skipped deletes the rescue branch. Failure or a stop keeps it. |
 
+## A merge
+
+```mermaid
+flowchart LR
+  claim --> fetch[fetch base and epic branch]
+  fetch --> same{epic tip = accepted commit?}
+  same -- no --> fail[failure: nothing merged]
+  same -- yes --> prot{protected files?}
+  prot -- yes --> fail
+  prot -- no --> moved{base moved?}
+  moved -- no --> host[merge commit from git objects, on the host]
+  moved -- yes --> box[Claude merges in a box, checked as a build]
+```
+
+| Rule | How |
+|---|---|
+| Clean | `commit-tree` with the base and the accepted commit as parents: no checkout, no box, no Claude. Runs also when usage is spent or paused. |
+| Moved | Claude runs `git merge --no-ff` in a box on the base branch and lists each conflict. Then the build checks: committed, accepted commit in, no protected file, test in a fresh box, base moved again. |
+| Protected | checked on all the merge brings in; `allow_paths` applies |
+| Push | to the base branch, never forced; refused means start over |
+| No Claude | usage spent, a pause or no working box: given back with the time, and no merge is claimed until then |
+| After | the rescue branches of the epic's build tasks go, also of cancelled ones. The epic branch stays. |
+
 ## The box
 
 | Part | Setting |
@@ -64,6 +87,7 @@ flowchart LR
 | Sandbox writes | the workspace, `/tmp`, `~/.npm`, `~/.cache`, `~/.config/mozilla` (Firefox). The rest of the home folder is read-only. |
 | Placeholders | the sandbox covers files like `.bashrc`, `.mcp.json` and `.claude/` in the workspace while a command runs. The workspace's `.git/info/exclude` ignores them, so `git add -A` works. |
 | Claude | `--tools Bash,Read,Edit,Write,Glob,Grep` allowed without prompts, `--safe-mode`, no tool servers, no repo settings or hooks |
+| Logs | `--log-driver none`: podman keeps no copy of what a box prints |
 | Leftovers | boxes carry a label per worker folder. The guard removes the box if the worker dies; the next start removes any left. |
 
 ## On disk

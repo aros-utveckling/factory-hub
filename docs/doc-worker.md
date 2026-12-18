@@ -1,8 +1,8 @@
 # Worker
 
-`factory-worker` claims `write`, `plan`, `split`, `check` and `build` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
+`factory-worker` claims `write`, `plan`, `split`, `check`, `build` and `merge` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
 
-Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and tells the hub why and until when. The hub shows this on the Workers page and on the worker's own page. `write`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build` runs in a box, asked for only when a box passed its start check: see the worker build doc.
+Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and `merge` and tells the hub why and until when. A merge that needs no Claude runs anyway; during a pause the worker asks for one each minute. The hub shows this on the Workers page and on the worker's own page. `write`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build` runs in a box, asked for only when a box passed its start check: see the worker build doc, also for `merge`.
 
 ## Install
 
@@ -110,13 +110,16 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `box for project N is ready (…): tool version; …` / `can't be used` / `is missing tool` | the start check of each box |
 | `run N: box network: refused <host>` | the box tried a host it may not reach |
 | `run N: saved all work to factory/tN` | the rescue branch was updated |
+| `run N: merged … as …` / `merge failed: …` | a merge run's end |
+| `…; claiming no merge tasks until …` | a merge needed Claude, which can't run now; no merge is claimed until then |
+| `run N: gave back: Claude was killed by … from outside the worker` | something other than the worker stopped Claude; tried again later, not a failed attempt |
 | `run N: testing …` / `test passed` / `pushed … to <epic branch>` | the worker's own checks of done work |
 
 ## On disk
 
 | Path in `FACTORY_WORKER_DIR` | Holds |
 |---|---|
-| `repos/<project id>/` | the project's clone, reset to the base branch before each run |
+| `repos/<project id>/` | the project's clone, reset before each run to the base branch, or for a sent-back split or check to the epic branch. The checkout runs without the user's global git config, hooks, filters, submodules or symbolic links (links become plain files). |
 | `state/report.json` | a report not yet taken by the hub, with its kind; sent again after a restart |
 | `state/pause.json` | until when no task starts, and why |
 | `state/usage.json` | the last usage read |

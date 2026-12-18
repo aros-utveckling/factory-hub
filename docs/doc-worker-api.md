@@ -10,7 +10,7 @@ How a worker program talks to factory-hub. The worker always calls; the server n
 | Auth | `Authorization: Bearer <token>` on every call. The token is shown once when the human creates the worker or replaces its token. |
 | Body | JSON, UTF-8 |
 | Times | RFC 3339, UTC |
-| Task kinds handed out | `write`, `plan`, `split`, `check`, `build` |
+| Task kinds handed out | `write`, `plan`, `split`, `check`, `build`, `merge` |
 
 ## Loop
 
@@ -45,7 +45,9 @@ sequenceDiagram
 - `kinds`: what you can do now. Without it you get only `write` tasks, as 0.1.0 workers expect.
 - `reason`, `until`: why you left kinds out and until when (RFC 3339). The workers page shows them.
 - `capabilities`: the worker's capabilities its boxes have. Given, no task needing another is handed out; left out, all the worker's capabilities count.
-- Kinds the hub does not hand out are ignored. Plan, split, check and build claims and reports: see the planning doc in this folder.
+- Kinds the hub does not hand out are ignored. Plan, split, check, build and merge claims and reports: see the planning doc in this folder.
+- List `merge` only if you merge. A split or check after a send back reads the epic branch (`start_from`), so it goes only to a claim that lists `merge`.
+- `merge` comes first in the claim order. At most one merge per project runs at a time.
 - A 0.2.0 worker asks only for `write`, `plan`, `split` and `check`, so it never gets `build`.
 
 ## Claim (200)

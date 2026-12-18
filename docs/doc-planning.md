@@ -1,6 +1,6 @@
 # Planning and breakdown
 
-From approved requirements to a checked breakdown, built task by task, then reviewed. Accept and send back come later.
+From approved requirements to a checked breakdown, built task by task, reviewed, then merged.
 
 ```mermaid
 flowchart LR
@@ -14,6 +14,14 @@ flowchart LR
   build -- all done or skipped --> review[epic in review]
 ```
 
+```mermaid
+flowchart LR
+  review[review] -- accept a commit --> acc[accepted: one merge task]
+  acc -- merge success --> done[done: dependents get their split]
+  review -- send back, feedback --> again[approved: new cycle, round 1]
+  acc -- merge failed, send back --> again
+```
+
 ## Rules worth knowing
 
 | Rule | How |
@@ -22,7 +30,15 @@ flowchart LR
 | One open | One plan task per project, one split or check per epic. |
 | Rounds | Round limit in settings (default 5), copied to an epic when it is approved. "More rounds" adds the limit again. |
 | Blocking | A check blocks with a new blocking finding, or an earlier blocking one it judges not solved. |
-| Edits | `proposed`: everything. `approved`: priority and dependencies. `active`, `paused`: priority. |
+| Edits | `proposed`: everything. `approved`: priority and dependencies. `active`, `paused`: priority. Title: in every state but `done`, `rejected`, `cancelled`; it never changes the branch. |
+| Titles | at most 60 characters. A plan report without one gets the goal's first line, cut at a word. Migration 0004 did the same for old epics. |
+| Accept | stores the commit the review page showed; refused if the epic has a newer one. The merge uses exactly that commit. |
+| Send back | needs feedback. From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |
+| Cycle 2+ | split and check go only to a claim that also lists `merge`: they read the epic branch, which a 0.3.0 worker can't. |
+| Merge | one `running` per project. Success makes the epic `done` and frees dependents' splits. GitHub links use commits, so they outlive the branch. |
+| Results | the human records pass or fail (with a note) for human tests, once the requirement is built. Kept with version, last merge commit, time and who. |
+| Progress | current result = newest for the approved version since the last live epic became `done`. Any fail or blocked: `failing`; all pass: `verified`. |
+| Times | shown in the time zone from settings (default Europe/Stockholm), to the minute. |
 | Cancel | `plan` tasks directly; `split` and `check` only by cancelling the epic. |
 | Comments | the human can comment on a `build` task that is waiting, ready, running or failed. A claim or renewal delivers them; a done or skip report must answer each. |
 | Review | an epic moves to `review` once every build task is done, skipped or cancelled. Its page shows each task's outcome, skip reasons, comments with answers and the newest "how to try it". |
@@ -32,21 +48,23 @@ flowchart LR
 | Kind | Key | Holds |
 |---|---|---|
 | `plan` | `plan` | `requirements_to_plan`, `other_requirements` (the approved version only), `epics`, `rejected_epics` with feedback |
-| `split` | `split` | `epic`, `round`, `rounds_allowed`, `requirements`, `capabilities`, `feedback`, `earlier_tasks`, `breakdowns` (all versions), `findings_to_answer` |
+| `split` | `split` | `epic` (with `title`), `cycle`, `start_from` (branch to read), `round`, `rounds_allowed`, `requirements`, `capabilities`, `feedback`, `earlier_tasks`, `breakdowns` (all versions, with `cycle` and `round`), `findings_to_answer` |
 | `check` | `check` | as split, plus `version` to review, `checklist`, `instruction`, `findings_to_judge` |
+| `merge` | `merge` | `epic` (with `branch`), `commit` (the accepted one), `build_tasks` (IDs, for rescue branches), `instruction` |
 | `build` | `build` | `epic`, `approach`, `requirements`, `title`, `brief`, `criteria`, `tests`, `capabilities`, `comments` (`id`, `text`, `at`, `answer`), `dependencies` with their summaries and skip reasons, `test_command`, `instruction` |
 
 ## Report fields
 
 | Kind | Fields |
 |---|---|
-| `plan` | `epics`: `key`, `goal`, `criteria`, `test_note`, `priority`, `requirements` (numbers), `depends_on` (keys), `depends_on_epics` (numbers). `not_covered`: `requirement`, `reason`. Every requirement to plan needs an epic or a reason. |
+| `plan` | `epics`: `key`, `title`, `goal`, `criteria`, `test_note`, `priority`, `requirements` (numbers), `depends_on` (keys), `depends_on_epics` (numbers). `not_covered`: `requirement`, `reason`. Every requirement to plan needs an epic or a reason. |
 | `split` | `approach`, `tasks`: `key`, `title`, `brief`, `criteria`, `tests`, `priority`, `depends_on` (keys), `capabilities`. `answers`: `finding`, `answer`, one per finding to answer. |
 | `check` | `findings`: `severity` (`blocking` or `minor`), `about` (a task key or `breakdown`), `text`. `verdicts`: `finding`, `solved`, `note`, one per finding to judge. |
 | `build` | success: `commit` on the epic branch, or `skip_reason` to skip. `comment_answers`: `comment`, `answer`. `task_change`: whole new `brief`, `criteria`, and a `reason`; the old text is kept. `new_tasks`: as split tasks, plus `depends_on_tasks` (IDs); tasks waiting on this one wait on them too. `test_command` sets the project's; `try_steps` says how to try the epic. A failure carries only `summary` and maybe `commit`. |
+| `merge` | success: `commit` (the merge commit on the base branch) and `conflicts`: `path`, `resolution`, maybe empty. A failure carries only `summary`. |
 
 A bad report is refused whole with `problems`; the task stays `running`.
 
 ## Worker prompts
 
-The worker gives Claude the latest breakdown in full, and only findings and answers from earlier versions, to save usage.
+The worker gives Claude the latest breakdown in full, and only findings and answers from earlier versions, to save usage. After a send back it says the earlier breakdowns are built and on the epic branch, so the new one covers only the feedback.
