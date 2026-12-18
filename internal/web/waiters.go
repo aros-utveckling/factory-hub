@@ -24,6 +24,17 @@ func (w *waiters) channel(workerID int64) <-chan struct{} {
 	return ch
 }
 
+// wakeAll wakes every waiting claim, after a change that may give any
+// worker new work.
+func (w *waiters) wakeAll() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for id, ch := range w.m {
+		close(ch)
+		delete(w.m, id)
+	}
+}
+
 // wake wakes every claim the worker has waiting.
 func (w *waiters) wake(workerID int64) {
 	w.mu.Lock()

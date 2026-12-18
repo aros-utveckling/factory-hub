@@ -122,6 +122,10 @@ type Claim struct {
 			} `json:"versions"`
 		} `json:"requirements"`
 	} `json:"write"`
+	// Plan, Split and Check hold those kinds' content as sent.
+	Plan  json.RawMessage `json:"plan"`
+	Split json.RawMessage `json:"split"`
+	Check json.RawMessage `json:"check"`
 }
 
 // Test is a test in a claim or a draft. Number 0 means new.
@@ -149,12 +153,90 @@ type Report struct {
 	Commit  string  `json:"commit,omitempty"`
 	Reply   string  `json:"reply,omitempty"`
 	Drafts  []Draft `json:"drafts,omitempty"`
+	// plan
+	Epics      []Epic       `json:"epics,omitempty"`
+	NotCovered []NotCovered `json:"not_covered,omitempty"`
+	// split
+	Approach string      `json:"approach,omitempty"`
+	Tasks    []DraftTask `json:"tasks,omitempty"`
+	Answers  []Answer    `json:"answers,omitempty"`
+	// check
+	Findings []Finding `json:"findings,omitempty"`
+	Verdicts []Verdict `json:"verdicts,omitempty"`
+}
+
+// Epic is a proposed epic in a plan report.
+type Epic struct {
+	Key            string   `json:"key,omitempty"`
+	Goal           string   `json:"goal"`
+	Criteria       string   `json:"criteria"`
+	TestNote       string   `json:"test_note"`
+	Priority       int      `json:"priority"`
+	Requirements   []int64  `json:"requirements"`
+	DependsOn      []string `json:"depends_on,omitempty"`
+	DependsOnEpics []int64  `json:"depends_on_epics,omitempty"`
+}
+
+// NotCovered is a plan's reason for not covering a requirement.
+type NotCovered struct {
+	Requirement int64  `json:"requirement"`
+	Reason      string `json:"reason"`
+}
+
+// DraftTask is a drafted build task in a split report.
+type DraftTask struct {
+	Key          string   `json:"key"`
+	Title        string   `json:"title"`
+	Brief        string   `json:"brief"`
+	Criteria     string   `json:"criteria"`
+	Tests        string   `json:"tests,omitempty"`
+	Priority     int      `json:"priority"`
+	DependsOn    []string `json:"depends_on,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+}
+
+// Answer answers a finding in a split report.
+type Answer struct {
+	Finding int64  `json:"finding"`
+	Answer  string `json:"answer"`
+}
+
+// Finding is a check's finding.
+type Finding struct {
+	Severity string `json:"severity"`
+	About    string `json:"about"`
+	Text     string `json:"text"`
+}
+
+// Verdict judges a blocking finding from the round before.
+type Verdict struct {
+	Finding int64  `json:"finding"`
+	Solved  *bool  `json:"solved,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 // Claim asks for work, waiting up to wait seconds. It returns nil for "no
 // task".
 func (w *Worker) Claim(wait int) (*Claim, Response, error) {
 	r, err := w.Do(http.MethodPost, "/api/worker/claim", map[string]int{"wait_seconds": wait})
+	if err != nil || r.Status != http.StatusOK {
+		return nil, r, err
+	}
+	var c Claim
+	return &c, r, r.Decode(&c)
+}
+
+// ClaimKinds asks for work of the given kinds (TQ-62), saying why others
+// are left out and until when (RFC 3339), both optional.
+func (w *Worker) ClaimKinds(wait int, kinds []string, reason, until string) (*Claim, Response, error) {
+	body := map[string]any{"wait_seconds": wait, "kinds": kinds}
+	if reason != "" {
+		body["reason"] = reason
+	}
+	if until != "" {
+		body["until"] = until
+	}
+	r, err := w.Do(http.MethodPost, "/api/worker/claim", body)
 	if err != nil || r.Status != http.StatusOK {
 		return nil, r, err
 	}

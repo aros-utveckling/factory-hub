@@ -20,6 +20,11 @@ type Worker struct {
 	LastContactAt string
 	Capabilities  []string
 	ProjectIDs    []int64
+	// What it said with its last claim (TQ-62): the kinds it asked for,
+	// and why and until when it left others out.
+	ClaimKinds  string
+	KindsReason string
+	KindsUntil  string
 }
 
 // newToken returns a fresh token and the hash that is stored for it. The
@@ -134,7 +139,7 @@ func (s *Store) Worker(id int64) (Worker, error) {
 func (s *Store) Workers() ([]Worker, error) { return s.loadWorkers(0) }
 
 func (s *Store) loadWorkers(id int64) ([]Worker, error) {
-	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
+	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at, claim_kinds, kinds_reason, kinds_until FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +147,7 @@ func (s *Store) loadWorkers(id int64) ([]Worker, error) {
 	index := map[int64]int{}
 	for rows.Next() {
 		var w Worker
-		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt, &w.ClaimKinds, &w.KindsReason, &w.KindsUntil); err != nil {
 			rows.Close()
 			return nil, err
 		}

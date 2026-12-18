@@ -111,6 +111,9 @@ const tsLayout = "2006-01-02T15:04:05.000Z"
 
 func ts(t time.Time) string { return t.UTC().Format(tsLayout) }
 
+// Stamp turns a time into the stored form.
+func Stamp(t time.Time) string { return ts(t) }
+
 // ParseTime reads a time stored by this package. It returns the zero time
 // for an empty or broken value.
 func ParseTime(v string) time.Time {

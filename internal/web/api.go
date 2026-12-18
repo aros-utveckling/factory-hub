@@ -88,8 +88,14 @@ const maxWait = 30 * time.Second
 // was missed or a lease expired.
 const recheckEvery = time.Second
 
+// claimRequest is a claim's body. Kinds are what the worker can do now;
+// without them it gets only write tasks (TQ-62). Reason and Until say why
+// it left kinds out and until when; the workers page shows them.
 type claimRequest struct {
-	WaitSeconds int `json:"wait_seconds"`
+	WaitSeconds int      `json:"wait_seconds"`
+	Kinds       []string `json:"kinds"`
+	Reason      string   `json:"reason"`
+	Until       string   `json:"until"`
 }
 
 // handleAPIClaim gives the worker a task (200) or "no task" (204). With
@@ -105,11 +111,20 @@ func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	creq := store.ClaimRequest{Kinds: req.Kinds, Reason: req.Reason}
+	if req.Until != "" {
+		t, err := time.Parse(time.RFC3339, req.Until)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "until must be an RFC 3339 time"})
+			return
+		}
+		creq.Until = store.Stamp(t)
+	}
 	wait := min(max(time.Duration(req.WaitSeconds)*time.Second, 0), maxWait)
 	deadline := time.Now().Add(wait)
 	for {
 		woken := s.waiters.channel(wk.ID)
-		c, err := s.store.Claim(wk.ID, r.Context().Value(ctxKeyToken).(string))
+		c, err := s.store.Claim(wk.ID, r.Context().Value(ctxKeyToken).(string), creq)
 		if errors.Is(err, store.ErrBadToken) {
 			writeJSON(w, http.StatusUnauthorized, apiError{Error: "bad_token", Reason: "the token was replaced or revoked"})
 			return
@@ -179,6 +194,7 @@ func (s *Server) handleAPIReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.wakeSession(runID)
+	s.waiters.wakeAll() // a plan, split or check report may have made new work
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(answer)
 }

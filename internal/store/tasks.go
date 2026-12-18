@@ -22,9 +22,20 @@ const (
 	TaskCancelled = "cancelled"
 )
 
-// KindWrite is the only task kind in this slice. Other kinds add their
-// own constant, claim rule and report check.
-const KindWrite = "write"
+// Task kinds (req-task-queue.md, "Task kinds"). This hub hands out write,
+// plan, split and check tasks. It creates build tasks but gives them to no
+// worker yet.
+const (
+	KindWrite = "write"
+	KindPlan  = "plan"
+	KindSplit = "split"
+	KindCheck = "check"
+	KindBuild = "build"
+)
+
+// claimableKinds are the kinds this hub hands out. A claim naming another
+// kind gets nothing of it (TQ-62).
+var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck}
 
 // Run outcomes.
 const (
@@ -46,6 +57,13 @@ type Task struct {
 	Priority       int
 	FailedAttempts int
 	CreatedAt      string
+	EpicID         int64 // split, check, build
+	Round          int   // split, check
+	BreakdownID    int64 // check: the version it reviews; build: where it came from
+	Title          string
+	Brief          string
+	Criteria       string
+	Tests          string // build: the tests it adds
 }
 
 // Run is one attempt at a task.
@@ -86,7 +104,7 @@ func slotOf(kind string) string {
 }
 
 // cancellableKinds may be cancelled directly by the human (TQ-43).
-var cancellableKinds = map[string]bool{KindWrite: true}
+var cancellableKinds = map[string]bool{KindWrite: true, KindPlan: true}
 
 // ErrNotYourRun means a worker tried to renew or report on a run it does
 // not hold (TQ-19).
@@ -117,15 +135,25 @@ func addTaskEvent(tx *sql.Tx, taskID int64, from, to, who, note, now string) err
 	return err
 }
 
-// createTask adds a task in state ready (no kind in this slice has
-// dependencies) and records its creation.
+// createTask adds a ready write task and records its creation.
 func createTask(tx *sql.Tx, kind string, projectID, sessionID int64, who, now string) (int64, error) {
-	var session any
-	if sessionID != 0 {
-		session = sessionID
+	return insertTask(tx, Task{Kind: kind, ProjectID: projectID, SessionID: sessionID, Priority: 3}, TaskReady, who, now)
+}
+
+// insertTask adds a task in a state and records its creation.
+func insertTask(tx *sql.Tx, t Task, state, who, now string) (int64, error) {
+	null := func(id int64) any {
+		if id == 0 {
+			return nil
+		}
+		return id
 	}
-	res, err := tx.Exec(`INSERT INTO tasks(kind, project_id, session_id, state, created_at) VALUES (?, ?, ?, 'ready', ?)`,
-		kind, projectID, session, now)
+	if t.Priority == 0 {
+		t.Priority = 3
+	}
+	res, err := tx.Exec(`INSERT INTO tasks(kind, project_id, session_id, epic_id, round, breakdown_id, title, brief, criteria, tests, state, priority, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.Kind, t.ProjectID, null(t.SessionID), null(t.EpicID), t.Round, null(t.BreakdownID), t.Title, t.Brief, t.Criteria, t.Tests, state, t.Priority, now)
 	if err != nil {
 		return 0, err
 	}
@@ -133,7 +161,7 @@ func createTask(tx *sql.Tx, kind string, projectID, sessionID int64, who, now st
 	if err != nil {
 		return 0, err
 	}
-	return id, addTaskEvent(tx, id, "", TaskReady, who, "created", now)
+	return id, addTaskEvent(tx, id, "", state, who, "created", now)
 }
 
 // failAttempt counts a failed attempt and moves the running task to ready,
@@ -215,7 +243,35 @@ type Claim struct {
 	Run         Run
 	Project     Project
 	EarlierRuns []Run
-	Write       *WriteContext // kind write (RQ-23)
+	Write       *WriteContext     // kind write (RQ-23)
+	Plan        *PlanContext      // kind plan (RQ-8)
+	Breakdown   *BreakdownContext // kinds split and check (TQ-34)
+}
+
+// ClaimRequest is what a worker says with a claim (TQ-62): the kinds it
+// can do now and, if it leaves some out, why and until when.
+type ClaimRequest struct {
+	Kinds  []string
+	Reason string
+	Until  string // stored time, may be empty
+}
+
+// kinds returns the requested kinds this hub hands out. No kinds means
+// write only (TQ-62).
+func (r ClaimRequest) kinds() []string {
+	if len(r.Kinds) == 0 {
+		return []string{KindWrite}
+	}
+	var out []string
+	for _, k := range claimableKinds {
+		for _, want := range r.Kinds {
+			if k == want {
+				out = append(out, k)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // WriteContext is the extra content of a write claim (RQ-23).
@@ -234,7 +290,7 @@ var ErrBadToken = errors.New("token replaced or revoked")
 // (TQ-12). One lease per task is enforced by a unique index (TQ-11).
 // The token is checked in the same transaction that creates the run, so a
 // replaced or revoked token can never get a task (TQ-7).
-func (s *Store) Claim(workerID int64, token string) (*Claim, error) {
+func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, error) {
 	limits, err := s.Limits()
 	if err != nil {
 		return nil, err
@@ -252,6 +308,10 @@ func (s *Store) Claim(workerID int64, token string) (*Claim, error) {
 		if err := expireLeases(tx, now, limits); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`UPDATE workers SET claim_kinds = ?, kinds_reason = ?, kinds_until = ? WHERE id = ?`,
+			strings.Join(req.Kinds, ","), strings.TrimSpace(req.Reason), req.Until, workerID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(`SELECT id FROM runs WHERE worker_id = ? AND slot = 'work' AND ended_at IS NULL`, workerID).Scan(&runID)
 		if err == nil {
 			return markReceived(tx, runID)
@@ -259,7 +319,7 @@ func (s *Store) Claim(workerID int64, token string) (*Claim, error) {
 		if err != sql.ErrNoRows {
 			return err
 		}
-		taskID, kind, err := nextTaskFor(tx, workerID)
+		taskID, kind, err := nextTaskFor(tx, workerID, req.kinds())
 		if err != nil || taskID == 0 {
 			return err
 		}
@@ -280,6 +340,11 @@ func (s *Store) Claim(workerID int64, token string) (*Claim, error) {
 		if err := markReceived(tx, runID); err != nil {
 			return err
 		}
+		if kind == KindPlan {
+			if err := recordRunVersions(tx, runID, projectOfTask(tx, taskID)); err != nil {
+				return err
+			}
+		}
 		return touchSessionOfTask(tx, taskID, ts(now))
 	})
 	if err != nil || runID == 0 {
@@ -291,9 +356,13 @@ func (s *Store) Claim(workerID int64, token string) (*Claim, error) {
 // nextTaskFor picks the task a worker should get next, or 0.
 //
 // A worker allocated to an open writing session gets only that session's
-// write task (RQ-22). Other kinds will be picked here in the order of
-// TQ-10, for workers without a session.
-func nextTaskFor(tx *sql.Tx, workerID int64) (int64, string, error) {
+// write task (RQ-22). Other workers get the other kinds they asked for in
+// the order of TQ-10.
+func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string) (int64, string, error) {
+	want := map[string]bool{}
+	for _, k := range kinds {
+		want[k] = true
+	}
 	var taskID int64
 	var allocated bool
 	err := tx.QueryRow(`SELECT COALESCE(t.id, 0) FROM writing_sessions s
@@ -308,12 +377,44 @@ func nextTaskFor(tx *sql.Tx, workerID int64) (int64, string, error) {
 		allocated = true
 	}
 	if allocated {
-		if taskID == 0 {
+		if taskID == 0 || !want[KindWrite] {
 			return 0, "", nil
 		}
 		return taskID, KindWrite, nil
 	}
-	return 0, "", nil
+	var other []any
+	for _, k := range kinds {
+		if k != KindWrite {
+			other = append(other, k)
+		}
+	}
+	if len(other) == 0 {
+		return 0, "", nil
+	}
+	var kind string
+	args := append([]any{workerID, workerID}, other...)
+	err = tx.QueryRow(`SELECT t.id, t.kind FROM tasks t LEFT JOIN epics e ON e.id = t.epic_id
+		WHERE t.state = 'ready'
+		AND t.project_id IN (SELECT project_id FROM worker_projects WHERE worker_id = ?)
+		AND NOT EXISTS (SELECT 1 FROM task_capabilities c WHERE c.task_id = t.id
+			AND c.capability NOT IN (SELECT capability FROM worker_capabilities WHERE worker_id = ?))
+		AND (t.kind NOT IN ('split', 'check') OR e.state = 'approved')
+		AND (t.kind <> 'build' OR e.state = 'active')
+		AND t.kind IN (?`+strings.Repeat(", ?", len(other)-1)+`)
+		ORDER BY CASE t.kind WHEN 'merge' THEN 0 WHEN 'triage' THEN 1 WHEN 'plan' THEN 2 WHEN 'check' THEN 3
+			WHEN 'split' THEN 4 WHEN 'fix' THEN 5 WHEN 'build' THEN 6 ELSE 9 END,
+			COALESCE(e.priority, 0) DESC, t.priority DESC, t.created_at, t.id
+		LIMIT 1`, args...).Scan(&taskID, &kind)
+	if err == sql.ErrNoRows {
+		return 0, "", nil
+	}
+	return taskID, kind, err
+}
+
+func projectOfTask(tx *sql.Tx, taskID int64) int64 {
+	var id int64
+	tx.QueryRow(`SELECT project_id FROM tasks WHERE id = ?`, taskID).Scan(&id)
+	return id
 }
 
 // markReceived records that a write run has received every human message
@@ -364,6 +465,16 @@ func (s *Store) claimContent(runID int64) (*Claim, error) {
 			return nil, err
 		}
 		c.Write = &WriteContext{SessionID: task.SessionID, Messages: msgs, Requirements: reqs}
+	}
+	switch task.Kind {
+	case KindPlan:
+		if c.Plan, err = s.planContext(task, run.ID); err != nil {
+			return nil, err
+		}
+	case KindSplit, KindCheck:
+		if c.Breakdown, err = s.breakdownContext(task); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }
@@ -427,6 +538,16 @@ type Report struct {
 	Commit  string             `json:"commit,omitempty"`
 	Reply   string             `json:"reply,omitempty"`  // write
 	Drafts  []RequirementInput `json:"drafts,omitempty"` // write
+	// plan (RQ-9)
+	Epics      []EpicInput       `json:"epics,omitempty"`
+	NotCovered []NotCoveredInput `json:"not_covered,omitempty"`
+	// split (TQ-42)
+	Approach string        `json:"approach,omitempty"`
+	Tasks    []DraftInput  `json:"tasks,omitempty"`
+	Answers  []AnswerInput `json:"answers,omitempty"`
+	// check (TQ-55)
+	Findings []FindingInput `json:"findings,omitempty"`
+	Verdicts []VerdictInput `json:"verdicts,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -482,7 +603,25 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 		}
 		a := ReportAnswer{Accepted: true, RunID: runID}
 		who := WorkerActor(workerID)
-		if rep.Outcome == OutcomeSuccess {
+		if rep.Outcome == OutcomeSuccess && task.Kind != KindWrite {
+			var problems []string
+			switch task.Kind {
+			case KindPlan:
+				problems, err = acceptPlan(tx, task, runID, &rep, who, ts(now))
+			case KindSplit:
+				problems, err = acceptSplit(tx, task, &rep, who, ts(now))
+			case KindCheck:
+				problems, err = acceptCheck(tx, task, &rep, who, ts(now))
+			default:
+				err = fmt.Errorf("no report rule for kind %s", task.Kind)
+			}
+			if err != nil {
+				return err
+			}
+			if len(problems) > 0 {
+				return &ValidationError{Problems: problems}
+			}
+		} else if rep.Outcome == OutcomeSuccess {
 			if task.Kind == KindWrite {
 				nums, err := s.saveDrafts(tx, task.ProjectID, rep.Drafts, who, func(i int) string { return fmt.Sprintf("draft %d", i+1) })
 				if err != nil {
@@ -643,6 +782,18 @@ func checkReport(kind string, rep *Report) []string {
 	if rep.Outcome == OutcomeFailure && len(rep.Drafts) > 0 {
 		p = append(p, "a failure report cannot carry drafts")
 	}
+	// Each kind's own fields belong in its own reports only.
+	has := map[string]bool{
+		KindWrite: rep.Reply != "" || len(rep.Drafts) > 0,
+		KindPlan:  len(rep.Epics) > 0 || len(rep.NotCovered) > 0,
+		KindSplit: rep.Approach != "" || len(rep.Tasks) > 0 || len(rep.Answers) > 0,
+		KindCheck: len(rep.Findings) > 0 || len(rep.Verdicts) > 0,
+	}
+	for k, set := range has {
+		if set && (k != kind || rep.Outcome == OutcomeFailure) {
+			p = append(p, fmt.Sprintf("this %s %s report carries fields of a successful %s report", kind, rep.Outcome, k))
+		}
+	}
 	return p
 }
 
@@ -700,11 +851,13 @@ func (s *Store) Retry(taskID int64, who string) error {
 	})
 }
 
-const taskCols = `id, kind, project_id, COALESCE(session_id, 0), state, priority, failed_attempts, created_at`
+const taskCols = `id, kind, project_id, COALESCE(session_id, 0), state, priority, failed_attempts, created_at,
+	COALESCE(epic_id, 0), round, COALESCE(breakdown_id, 0), title, brief, criteria, tests`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
-	err := row.Scan(&t.ID, &t.Kind, &t.ProjectID, &t.SessionID, &t.State, &t.Priority, &t.FailedAttempts, &t.CreatedAt)
+	err := row.Scan(&t.ID, &t.Kind, &t.ProjectID, &t.SessionID, &t.State, &t.Priority, &t.FailedAttempts, &t.CreatedAt,
+		&t.EpicID, &t.Round, &t.BreakdownID, &t.Title, &t.Brief, &t.Criteria, &t.Tests)
 	return t, err
 }
 
@@ -729,8 +882,10 @@ func (s *Store) FailedTasks() ([]Task, error) {
 	return s.queryTasks(`SELECT ` + taskCols + ` FROM tasks WHERE state = 'failed' ORDER BY id`)
 }
 
-func (s *Store) queryTasks(query string, args ...any) ([]Task, error) {
-	rows, err := s.db.Query(query, args...)
+func (s *Store) queryTasks(query string, args ...any) ([]Task, error) { return queryTasks(s.db, query, args...) }
+
+func queryTasks(q querier, query string, args ...any) ([]Task, error) {
+	rows, err := q.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -15,8 +15,15 @@ const (
 	VersionRetired   = "retired"
 )
 
-// Progress values (RQ-6). Only "uncovered" can occur until epics exist.
-const ProgressUncovered = "uncovered"
+// Progress values (RQ-6). "failing" and "verified" need test results,
+// which do not exist yet.
+const (
+	ProgressInWork    = "in work"
+	ProgressUncovered = "uncovered"
+	ProgressFailing   = "failing"
+	ProgressVerified  = "verified"
+	ProgressBuilt     = "built"
+)
 
 // TestInput is one test as a human form or a write report gives it.
 // Number 0 means a new test.
@@ -80,6 +87,30 @@ type Requirement struct {
 	Retired   bool
 	// Progress is empty unless there is an approved version (RQ-6).
 	Progress string
+	// Epics link to one of its versions (RQ-18); NotCovered are plans'
+	// reasons for not covering it (RQ-10).
+	Epics      []RequirementEpic
+	NotCovered []PlanReason
+}
+
+// LastNotCovered is the latest plan's reason for not covering it, if any.
+func (r Requirement) LastNotCovered() string {
+	if len(r.NotCovered) == 0 {
+		return ""
+	}
+	return r.NotCovered[len(r.NotCovered)-1].Reason
+}
+
+// RequirementEpic is an epic that links to a version of a requirement.
+type RequirementEpic struct {
+	EpicID    int64
+	Number    int64
+	Goal      string
+	State     string
+	VersionID int64
+	Version   int
+	// Changed: the linked version is no longer the approved one (RQ-5).
+	Changed bool
 }
 
 // Current is the version to show first: the draft, else the approved one,
@@ -105,12 +136,30 @@ type RequirementEvent struct {
 }
 
 // progress works out a requirement's progress from the table in
-// req-requirements.md. Without epics only "uncovered" applies.
-func progress(hasApproved bool) string {
-	if !hasApproved {
+// req-requirements.md. A live epic links to the approved version and is
+// not rejected or cancelled. Without test results, "failing" and
+// "verified" cannot occur yet.
+func progress(r Requirement) string {
+	if r.Approved == nil {
 		return ""
 	}
-	return ProgressUncovered
+	live, open := 0, 0
+	for _, e := range r.Epics {
+		if e.VersionID != r.Approved.ID || e.State == EpicRejected || e.State == EpicCancelled {
+			continue
+		}
+		live++
+		if e.State != EpicDone {
+			open++
+		}
+	}
+	switch {
+	case open > 0:
+		return ProgressInWork
+	case live == 0:
+		return ProgressUncovered
+	}
+	return ProgressBuilt
 }
 
 // clean trims the input and returns what is wrong with it, each problem
@@ -474,7 +523,12 @@ func loadRequirements(q querier, projectID, number int64) ([]Requirement, error)
 				r.Retired = true
 			}
 		}
-		r.Progress = progress(r.Approved != nil)
+	}
+	if err := loadRequirementEpics(q, projectID, out); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Progress = progress(out[i])
 	}
 
 	trows, err := q.Query(`SELECT tv.version_id, t.number, tv.title, tv.how, tv.expected, tv.automatic
@@ -543,4 +597,51 @@ func (s *Store) Drafts() ([]DraftRef, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// loadRequirementEpics fills in each requirement's epics and plan reasons.
+func loadRequirementEpics(q querier, projectID int64, reqs []Requirement) error {
+	index := map[int64]int{}
+	for i, r := range reqs {
+		index[r.ID] = i
+	}
+	rows, err := q.Query(`SELECT er.requirement_id, e.id, e.number, e.goal, e.state, v.id, v.version, v.state <> 'approved'
+		FROM epic_requirements er JOIN epics e ON e.id = er.epic_id JOIN requirement_versions v ON v.id = er.version_id
+		WHERE e.project_id = ? ORDER BY e.number`, projectID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var rid int64
+		var e RequirementEpic
+		if err := rows.Scan(&rid, &e.EpicID, &e.Number, &e.Goal, &e.State, &e.VersionID, &e.Version, &e.Changed); err != nil {
+			rows.Close()
+			return err
+		}
+		if i, ok := index[rid]; ok {
+			reqs[i].Epics = append(reqs[i].Epics, e)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	prows, err := q.Query(`SELECT pr.requirement_id, pr.task_id, v.version, pr.reason, pr.at
+		FROM plan_reasons pr JOIN requirement_versions v ON v.id = pr.version_id JOIN requirements r ON r.id = pr.requirement_id
+		WHERE r.project_id = ? ORDER BY pr.at`, projectID)
+	if err != nil {
+		return err
+	}
+	defer prows.Close()
+	for prows.Next() {
+		var rid int64
+		var p PlanReason
+		if err := prows.Scan(&rid, &p.TaskID, &p.Version, &p.Reason, &p.At); err != nil {
+			return err
+		}
+		if i, ok := index[rid]; ok {
+			reqs[i].NotCovered = append(reqs[i].NotCovered, p)
+		}
+	}
+	return prows.Err()
 }

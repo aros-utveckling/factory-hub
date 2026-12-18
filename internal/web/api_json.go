@@ -17,7 +17,117 @@ type claimReply struct {
 	Project     projectJSON    `json:"project"`
 	EarlierRuns []runJSON      `json:"earlier_runs"`
 	Write       *writeTaskJSON `json:"write,omitempty"`
+	Plan        *planTaskJSON  `json:"plan,omitempty"`
+	Split       *breakdownJSON `json:"split,omitempty"`
+	Check       *breakdownJSON `json:"check,omitempty"`
 }
+
+// planTaskJSON is a plan claim's content (RQ-8). Each requirement holds
+// only the approved version given to this run.
+type planTaskJSON struct {
+	ToPlan   []planRequirementJSON `json:"requirements_to_plan"`
+	Others   []planRequirementJSON `json:"other_requirements"`
+	Epics    []epicJSON            `json:"epics"`
+	Rejected []rejectedJSON        `json:"rejected_epics"`
+}
+
+type planRequirementJSON struct {
+	requirementJSON
+	NotCovered     []string `json:"not_covered_before"`
+	CurrentResults []string `json:"current_results"` // none until tests run
+}
+
+type epicJSON struct {
+	Number             int64                 `json:"number"`
+	State              string                `json:"state"`
+	Goal               string                `json:"goal"`
+	Criteria           string                `json:"criteria"`
+	TestNote           string                `json:"test_note"`
+	Priority           int                   `json:"priority"`
+	Branch             string                `json:"branch"`
+	Requirements       []epicRequirementJSON `json:"requirements"`
+	DependsOn          []int64               `json:"depends_on"`
+	RequirementChanged bool                  `json:"requirement_changed"`
+}
+
+type epicRequirementJSON struct {
+	Number  int64 `json:"number"`
+	Version int   `json:"version"`
+	Changed bool  `json:"changed"`
+}
+
+type rejectedJSON struct {
+	Number   int64  `json:"number"`
+	Goal     string `json:"goal"`
+	Feedback string `json:"feedback"`
+}
+
+// breakdownJSON is a split or check claim's content (TQ-34).
+type breakdownJSON struct {
+	Epic          epicJSON            `json:"epic"`
+	Round         int                 `json:"round"`
+	RoundsAllowed int                 `json:"rounds_allowed"`
+	Requirements  []requirementJSON   `json:"requirements"`
+	Capabilities  []string            `json:"capabilities"`
+	Feedback      []string            `json:"feedback"`
+	EarlierTasks  []epicTaskJSON      `json:"earlier_tasks"`
+	Breakdowns    []breakdownVersJSON `json:"breakdowns"`
+	ToAnswer      []findingJSON       `json:"findings_to_answer,omitempty"`
+	ToJudge       []findingJSON       `json:"findings_to_judge,omitempty"`
+	Version       int                 `json:"version,omitempty"`
+	Checklist     string              `json:"checklist,omitempty"`
+	Instruction   string              `json:"instruction,omitempty"`
+}
+
+type epicTaskJSON struct {
+	TaskID    int64    `json:"task_id"`
+	Kind      string   `json:"kind"`
+	Round     int      `json:"round"`
+	State     string   `json:"state"`
+	Summaries []string `json:"summaries"`
+}
+
+type breakdownVersJSON struct {
+	Version  int           `json:"version"`
+	Approach string        `json:"approach"`
+	Tasks    []draftJSON   `json:"tasks"`
+	Answers  []answerJSON  `json:"answers"`
+	Findings []findingJSON `json:"findings"`
+	Verdicts []verdictJSON `json:"verdicts"`
+}
+
+type draftJSON struct {
+	Key          string   `json:"key"`
+	Title        string   `json:"title"`
+	Brief        string   `json:"brief"`
+	Criteria     string   `json:"criteria"`
+	Tests        string   `json:"tests"`
+	Priority     int      `json:"priority"`
+	DependsOn    []string `json:"depends_on"`
+	Capabilities []string `json:"capabilities"`
+}
+
+type answerJSON struct {
+	Finding int64  `json:"finding"`
+	Answer  string `json:"answer"`
+}
+
+type findingJSON struct {
+	Number   int64  `json:"number"`
+	Version  int    `json:"version"`
+	Severity string `json:"severity"`
+	About    string `json:"about"`
+	Text     string `json:"text"`
+}
+
+type verdictJSON struct {
+	Finding int64  `json:"finding"`
+	Solved  bool   `json:"solved"`
+	Note    string `json:"note"`
+}
+
+// freshSession is the check instruction TQ-34 asks for.
+const freshSession = "Review in a fresh session, not one that wrote this breakdown. Judge only what is written here and in the repository."
 
 type projectJSON struct {
 	ID           int64  `json:"id"`
@@ -102,17 +212,108 @@ func claimJSON(c *store.Claim) claimReply {
 			wj.Messages = append(wj.Messages, messageJSON{ID: m.ID, Author: m.Author, Text: m.Text, At: apiTime(m.At)})
 		}
 		for _, r := range c.Write.Requirements {
-			rj := requirementJSON{Number: r.Number, Progress: r.Progress, Retired: r.Retired, Versions: []versionJSON{}}
-			for _, v := range r.Versions {
-				vj := versionJSON{Version: v.Version, State: v.State, Title: v.Title, Text: v.Text, Priority: v.Priority, Tests: []testJSON{}}
-				for _, t := range v.Tests {
-					vj.Tests = append(vj.Tests, testJSON{Number: t.Number, Title: t.Title, How: t.How, Expected: t.Expected, Kind: t.Kind()})
-				}
-				rj.Versions = append(rj.Versions, vj)
-			}
-			wj.Requirements = append(wj.Requirements, rj)
+			wj.Requirements = append(wj.Requirements, requirementToJSON(r))
 		}
 		out.Write = wj
+	}
+	if c.Plan != nil {
+		pj := &planTaskJSON{ToPlan: []planRequirementJSON{}, Others: []planRequirementJSON{}, Epics: []epicJSON{}, Rejected: []rejectedJSON{}}
+		for _, r := range c.Plan.ToPlan {
+			pj.ToPlan = append(pj.ToPlan, planRequirementToJSON(r))
+		}
+		for _, r := range c.Plan.Others {
+			pj.Others = append(pj.Others, planRequirementToJSON(r))
+		}
+		for _, e := range c.Plan.Epics {
+			pj.Epics = append(pj.Epics, epicToJSON(e))
+		}
+		for _, r := range c.Plan.Rejected {
+			pj.Rejected = append(pj.Rejected, rejectedJSON{Number: r.Number, Goal: r.Goal, Feedback: r.Feedback})
+		}
+		out.Plan = pj
+	}
+	if b := c.Breakdown; b != nil {
+		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,
+			Requirements: []requirementJSON{}, Capabilities: nonNil(b.Capabilities), Feedback: nonNil(b.Feedback),
+			EarlierTasks: []epicTaskJSON{}, Breakdowns: []breakdownVersJSON{}}
+		for _, r := range b.Requirements {
+			bj.Requirements = append(bj.Requirements, requirementToJSON(r))
+		}
+		for _, t := range b.EarlierTasks {
+			bj.EarlierTasks = append(bj.EarlierTasks, epicTaskJSON{TaskID: t.TaskID, Kind: t.Kind, Round: t.Round, State: t.State, Summaries: nonNil(t.Summaries)})
+		}
+		for _, v := range b.Breakdowns {
+			vj := breakdownVersJSON{Version: v.Version, Approach: v.Approach, Tasks: []draftJSON{}, Answers: []answerJSON{},
+				Findings: findingsToJSON(v.Findings), Verdicts: []verdictJSON{}}
+			for _, d := range v.Drafts {
+				vj.Tasks = append(vj.Tasks, draftJSON{Key: d.Key, Title: d.Title, Brief: d.Brief, Criteria: d.Criteria, Tests: d.Tests,
+					Priority: d.Priority, DependsOn: nonNil(d.DependsOn), Capabilities: nonNil(d.Capabilities)})
+			}
+			for _, a := range v.Answers {
+				vj.Answers = append(vj.Answers, answerJSON{Finding: a.Finding, Answer: a.Answer})
+			}
+			for _, x := range v.Verdicts {
+				vj.Verdicts = append(vj.Verdicts, verdictJSON{Finding: x.Finding, Solved: x.Solved, Note: x.Note})
+			}
+			bj.Breakdowns = append(bj.Breakdowns, vj)
+		}
+		if c.Task.Kind == store.KindSplit {
+			bj.ToAnswer = findingsToJSON(b.ToAnswer)
+			out.Split = bj
+		} else {
+			bj.ToJudge = findingsToJSON(b.ToJudge)
+			bj.Version = b.Version
+			bj.Checklist = b.Checklist
+			bj.Instruction = freshSession
+			out.Check = bj
+		}
+	}
+	return out
+}
+
+func requirementToJSON(r store.Requirement) requirementJSON {
+	rj := requirementJSON{Number: r.Number, Progress: r.Progress, Retired: r.Retired, Versions: []versionJSON{}}
+	for _, v := range r.Versions {
+		vj := versionJSON{Version: v.Version, State: v.State, Title: v.Title, Text: v.Text, Priority: v.Priority, Tests: []testJSON{}}
+		for _, t := range v.Tests {
+			vj.Tests = append(vj.Tests, testJSON{Number: t.Number, Title: t.Title, How: t.How, Expected: t.Expected, Kind: t.Kind()})
+		}
+		rj.Versions = append(rj.Versions, vj)
+	}
+	return rj
+}
+
+func planRequirementToJSON(r store.Requirement) planRequirementJSON {
+	pj := planRequirementJSON{requirementJSON: requirementToJSON(r), NotCovered: []string{}, CurrentResults: []string{}}
+	for _, n := range r.NotCovered {
+		pj.NotCovered = append(pj.NotCovered, n.Reason)
+	}
+	return pj
+}
+
+func epicToJSON(e store.Epic) epicJSON {
+	ej := epicJSON{Number: e.Number, State: e.State, Goal: e.Goal, Criteria: e.Criteria, TestNote: e.TestNote, Priority: e.Priority,
+		Branch: e.Branch, Requirements: []epicRequirementJSON{}, DependsOn: []int64{}, RequirementChanged: e.RequirementChanged()}
+	for _, r := range e.Requirements {
+		ej.Requirements = append(ej.Requirements, epicRequirementJSON{Number: r.Number, Version: r.Version, Changed: r.Changed})
+	}
+	for _, d := range e.DependsOn {
+		ej.DependsOn = append(ej.DependsOn, d.Number)
+	}
+	return ej
+}
+
+func findingsToJSON(fs []store.Finding) []findingJSON {
+	out := []findingJSON{}
+	for _, f := range fs {
+		sev, about := "minor", f.Draft
+		if f.Blocking {
+			sev = "blocking"
+		}
+		if about == "" {
+			about = "breakdown"
+		}
+		out = append(out, findingJSON{Number: f.Number, Version: f.Version, Severity: sev, About: about, Text: f.Text})
 	}
 	return out
 }

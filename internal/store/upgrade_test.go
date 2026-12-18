@@ -100,7 +100,7 @@ func TestA24UpgradeFrom010(t *testing.T) {
 	if _, err := s.Renew(1, 1); err != nil {
 		t.Fatalf("renew the 0.1.0 lease: %v", err)
 	}
-	c, err := s.Claim(1, token010)
+	c, err := s.Claim(1, token010, ClaimRequest{})
 	if err != nil || c == nil || c.Run.ID != 1 || c.Write == nil || len(c.Write.Messages) != 1 {
 		t.Fatalf("claim after upgrade: %+v %v", c, err)
 	}
