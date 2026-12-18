@@ -5,14 +5,13 @@
 # credentials touch the server.
 #
 # Access model (same as tv-tracker / cmpy-hmi): Traefik fronts the web port
-# with plain HTTPS (https://factory-hub.factory-hub.kallsaby.se, see
+# with plain HTTPS (https://factory-hub.kallsaby.se, see
 # ../traefik/dynamic.toml); sign-in is relayed to homeauth, which also owns
 # factory-hub's own "user"/"admin" roles now — the container registers
 # itself with homeauth on every boot (POST /services/register) and access
 # requires the "user" role, granted from homeauth's own admin console.
 #
-# NOTE: 8400 is a PLACEHOLDER host port. Pick a free one on the server before
-# deploying and update it here AND in dynamic.toml.snippet.
+# Host port 8430 must match the url in traefik/dynamic.toml.
 services:
   factory-hub:
     image: factory-hub:local
@@ -20,12 +19,12 @@ services:
     restart: unless-stopped
     ports:
       # Web UI, published on the host's loopback only — Traefik proxies
-      # factory-hub.factory-hub.kallsaby.se to it.
-      - "127.0.0.1:8400:8080"
+      # factory-hub.kallsaby.se to it.
+      - "127.0.0.1:8430:8080"
     environment:
-      AUTH_URL: https://auth.factory-hub.kallsaby.se
+      AUTH_URL: https://auth.kallsaby.se
       # AUTH_SERVICE_KEY / AUTH_SERVICE_URL default to factory-hub /
-      # https://factory-hub.factory-hub.kallsaby.se/ — override only if either needs to
+      # https://factory-hub.kallsaby.se/ — override only if either needs to
       # differ from the subdomain. AUTH_SERVICE_SECRET is unset here; the
       # secret homeauth issues on first registration is cached in the SQLite
       # DB below. Only set it (temporarily) to recover a lost/rotated secret.

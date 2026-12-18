@@ -24,7 +24,7 @@ import (
 // wired up in cmd/factory-hub/main.go.
 type Config struct {
 	Addr            string // listen address, e.g. ":8080"
-	AuthURL         string // homeauth base URL, e.g. https://auth.factory-hub.kallsaby.se
+	AuthURL         string // homeauth base URL, e.g. https://auth.kallsaby.se
 	ServiceKey      string // this service's homeauth service_key
 	ServiceSecret   string // this service's homeauth service secret
 	RedirectURI     string // OIDC callback registered with homeauth

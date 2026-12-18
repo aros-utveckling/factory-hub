@@ -13,6 +13,6 @@ Creates the GitHub repo, copies files, renames tokens, pushes:
 | `FACTORY_HUB` | `MY_APP` (env prefix) |
 | `factory_hub` | `my_app` (cookie) |
 | `aros-utveckling` | `--org` |
-| `factory-hub.kallsaby.se` | `--domain` |
+| `kallsaby.se` | `--domain` |
 
 Known bug: `--org` other than `aros-utveckling` also rewrites the shared module imports. Revert those by hand.

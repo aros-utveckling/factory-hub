@@ -47,7 +47,7 @@ func run() error {
 	addr := envOr("FACTORY_HUB_ADDR", ":8080")
 	authURL := envOr("AUTH_URL", authclient.DefaultServerURL)
 	serviceKey := envOr("AUTH_SERVICE_KEY", "factory-hub")
-	serviceURL := envOr("AUTH_SERVICE_URL", "https://factory-hub.factory-hub.kallsaby.se/")
+	serviceURL := envOr("AUTH_SERVICE_URL", "https://factory-hub.kallsaby.se/")
 	serviceSecret := os.Getenv("AUTH_SERVICE_SECRET")
 	insecureCookies := os.Getenv("FACTORY_HUB_INSECURE_COOKIES") == "1"
 
@@ -167,7 +167,7 @@ database (settings table), not in config files:
   AUTH_SERVICE_URL               the URL registered with homeauth, where its
                                  dashboard sends users on launch; the OpenID
                                  Connect callback is <this>/oidc/callback
-                                 (default: https://factory-hub.factory-hub.kallsaby.se/)
+                                 (default: https://factory-hub.kallsaby.se/)
   AUTH_SERVICE_SECRET            override the cached homeauth service secret;
                                  only needed to recover from a lost/rotated one
   FACTORY_HUB_INSECURE_COOKIES  set to 1 to drop the Secure cookie flag, for
