@@ -15,7 +15,10 @@ type Project struct {
 	// BreakdownChecklist is what a good breakdown must meet (TQ-39). It
 	// may be empty.
 	BreakdownChecklist string
-	CreatedAt          string
+	// TestCommand runs all automatic tests (RQ-30). It is set apart from
+	// the other fields, with history; see SetTestCommand.
+	TestCommand string
+	CreatedAt   string
 }
 
 func (p *Project) validate() error {
@@ -79,11 +82,11 @@ func (s *Store) UpdateProject(p Project) error {
 	})
 }
 
-const projectCols = `id, name, repo_url, base_branch, test_approach, breakdown_checklist, created_at`
+const projectCols = `id, name, repo_url, base_branch, test_approach, breakdown_checklist, test_command, created_at`
 
 func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 	var p Project
-	err := row.Scan(&p.ID, &p.Name, &p.RepoURL, &p.BaseBranch, &p.TestApproach, &p.BreakdownChecklist, &p.CreatedAt)
+	err := row.Scan(&p.ID, &p.Name, &p.RepoURL, &p.BaseBranch, &p.TestApproach, &p.BreakdownChecklist, &p.TestCommand, &p.CreatedAt)
 	return p, err
 }
 
