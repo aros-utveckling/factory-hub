@@ -43,4 +43,6 @@ Use an mTLS gate only if unauthenticated clients must not reach the app at all.
 
 ## Backup
 
-`data/factory-hub.db` runs in WAL mode: copy it with `sqlite3 … ".backup …"`, never with `cp` or `rsync` while the hub runs.
+TODO: no nightly backup yet. Plan: a systemd timer like cmpy's that runs `sqlite3 data/factory-hub.db ".backup …"` to the NAS.
+
+`data/factory-hub.db` runs in WAL mode: never copy it with `cp` or `rsync` while the hub runs.
