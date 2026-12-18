@@ -1,0 +1,72 @@
+# Worker: build tasks in a box
+
+A `build` run gives Claude a shell and write access, so it runs in a rootless Podman box. Without a working box the worker never asks for `build`.
+
+## Install (worker machine)
+
+| Step | How |
+|---|---|
+| Podman and passt | `sudo pacman -S podman passt` (rootless; the worker runs as your own user) |
+| Image | built from Playwright `v1.66.1-noble` plus `git`, `bubblewrap`, `socat`, Claude Code pinned to one version, uid 1000. Claude Code's command sandbox needs `bubblewrap` and `socat`. |
+| Box token | `CLAUDE_CONFIG_DIR=… claude setup-token`, put it in `FACTORY_WORKER_BOX_TOKEN`. Use a token of its own, not `CLAUDE_CODE_OAUTH_TOKEN`. |
+| Box settings | a JSON file named by `FACTORY_WORKER_BOXES`, below |
+| Worker | `make build` makes a static `factory-worker`; it is also mounted read-only in each box as box-init |
+
+To remove a box token, see the worker doc.
+
+## Box settings file
+
+```json
+{"limits": {"memory": "6g", "cpus": 4, "processes": 1024, "workspace": "2g", "home": "1g", "tmp": "1g", "shm": "1g", "bundle_mb": 50, "save_every": "5m", "test_limit": "10m"},
+ "projects": [{"project_id": 1, "repo": "git@github.com:org/snake.git",
+   "image": "localhost/factory-box-snake@sha256:<64 hex>",
+   "allow_hosts": ["registry.npmjs.org"], "allow_paths": [],
+   "tools": [{"name": "node", "check": "node --version"}, {"name": "godot", "check": "godot --version", "capability": "godot"}],
+   "notes": "Use \"@playwright/test\": \"1.66.1\" exactly."}]}
+```
+
+- Limits shown are the defaults. `save_every` at most 5m, `test_limit` at most 10m.
+- A project's box applies only when both `project_id` and `repo` match the claim.
+- `image` must be fixed by digest.
+- `allow_paths`: protected paths the human allows work to change, like `.github/workflows`.
+- `tools`: checked at start; each check's first line goes into Claude's role prompt as the version. A missing tool drops its `capability` from every claim.
+- `test_mount` is for the worker's own tests only.
+
+## A run
+
+```mermaid
+flowchart LR
+  claim --> start[bundle of epic or base branch, plus rescue branch] --> box[Claude in box]
+  box --> save[save all work every 5 min and at end]
+  save --> checks[committed? protected files? test box passes? on newest epic branch?]
+  checks -- no --> box
+  checks -- yes --> push[push epic branch, no force] --> report
+```
+
+| Step | Rule |
+|---|---|
+| Start | newest epic branch, else base branch. A rescue branch `factory/t<task>` continues: its commits, its other files uncommitted. |
+| Save | box-init commits every file, also uncommitted, on a side index, and the worker force-pushes it to the rescue branch, the only forced push. Protected files are left out of that commit. |
+| Take | the box's bundle is copied with a size limit, fetched with hooks off and every object checked, never checked out on the host |
+| Checks | uncommitted files, a protected file, a failing test or a rebase conflict go back to Claude (up to 3 corrections). Unanswered comments go back too and are not a correction. |
+| Test | the reported test command runs on the committed work in a fresh box: no login, the project's hosts only, 10 minutes |
+| End | done or skipped deletes the rescue branch. Failure or a stop keeps it. |
+
+## The box
+
+| Part | Setting |
+|---|---|
+| User | uid 1000 in the box, an unused uid on the host; `--cap-drop all`, `no-new-privileges`, read-only root |
+| Disk | tmpfs only: `/work`, `/home/box`, `/tmp`; gone with the box |
+| Network | `--network none`. A proxy in the worker, on a Unix socket, allows HTTPS (port 443) to Claude's `api.anthropic.com` and the project's hosts. It refuses the hub, this machine, local and private addresses, and logs each refusal. |
+| Login | box-init reads the token on stdin and puts it only in Claude's environment. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` runs Claude's commands in its own sandbox without it; that sandbox needs `unmask=/proc/*`, set only on Claude's box. |
+| Claude | `--tools Bash,Read,Edit,Write,Glob,Grep` allowed without prompts, `--safe-mode`, no tool servers, no repo settings or hooks |
+| Leftovers | boxes carry a label per worker folder. The guard removes the box if the worker dies; the next start removes any left. |
+
+Known limit: Claude Code's command sandbox makes `package.json` and lock files read-only, so a Node project can't add or change dependencies yet.
+
+## On disk
+
+| Path in `FACTORY_WORKER_DIR` | Holds |
+|---|---|
+| `b/<run>/` | bundles in and out, the proxy sockets; removed when the run ends |

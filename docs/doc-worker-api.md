@@ -10,7 +10,7 @@ How a worker program talks to factory-hub. The worker always calls; the server n
 | Auth | `Authorization: Bearer <token>` on every call. The token is shown once when the human creates the worker or replaces its token. |
 | Body | JSON, UTF-8 |
 | Times | RFC 3339, UTC |
-| Task kinds handed out | `write`, `plan`, `split`, `check`. `build` tasks exist but are not handed out yet. |
+| Task kinds handed out | `write`, `plan`, `split`, `check`, `build` |
 
 ## Loop
 
@@ -35,16 +35,18 @@ sequenceDiagram
 | Call | Body | Success |
 |---|---|---|
 | `GET /me` | none | `{id, name, capabilities, project_ids}` |
-| `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…"}`, all optional | 200 claim, or 204 no task |
-| `POST /runs/{run_id}/renew` | none | `{run_id, lease_end}` |
-| `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers}` |
+| `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…", "capabilities": [...]}`, all optional | 200 claim, or 204 no task |
+| `POST /runs/{run_id}/renew` | none | `{run_id, lease_end, comments}`; `comments` are those added since the claim or last renewal, always empty outside build runs |
+| `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers, new_task_ids}` |
 | `POST /runs/{run_id}/give-back` | give back | `{accepted, run_id, task_state: "ready"}` |
 
 ## Kinds in a claim
 
 - `kinds`: what you can do now. Without it you get only `write` tasks, as 0.1.0 workers expect.
 - `reason`, `until`: why you left kinds out and until when (RFC 3339). The workers page shows them.
-- Kinds the hub does not hand out are ignored. Plan, split and check claims and reports: see the planning doc in this folder.
+- `capabilities`: the worker's capabilities its boxes have. Given, no task needing another is handed out; left out, all the worker's capabilities count.
+- Kinds the hub does not hand out are ignored. Plan, split, check and build claims and reports: see the planning doc in this folder.
+- A 0.2.0 worker asks only for `write`, `plan`, `split` and `check`, so it never gets `build`.
 
 ## Claim (200)
 
@@ -110,7 +112,7 @@ Hand back a task you cannot finish now, for example when your Claude usage runs 
 
 ## Errors
 
-Body: `{"error": code, "reason": text, "problems": [...]}`
+Body: `{"error": code, "reason": text, "problems": [...]}`. A build report refused for comments also has `comments`: answer them all and report again.
 
 | Status | `error` | Meaning |
 |---|---|---|

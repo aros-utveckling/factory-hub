@@ -1,8 +1,8 @@
 # Worker
 
-`factory-worker` claims `write`, `plan`, `split` and `check` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
+`factory-worker` claims `write`, `plan`, `split`, `check` and `build` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
 
-Within the weekly pace it asks for every kind. Past the pace it asks only for `write`, and tells the hub why and until when. Every kind runs in the same read-only Claude; only the role, prompt and answer form differ.
+Within the weekly pace it asks for every kind. Past the pace it asks only for `write`, and tells the hub why and until when. `write`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build` runs in a box, asked for only when a box passed its start check: see the worker build doc.
 
 ## Install
 
@@ -38,6 +38,11 @@ All from the environment.
 | `CLAUDE_CONFIG_DIR` | required | full path to the folder with the worker's own Claude login |
 | `FACTORY_WORKER_ACCOUNT` | none | email of the Claude account the worker must use |
 | `CLAUDE_CODE_OAUTH_TOKEN` | none | Claude login token; passed to Claude, never logged |
+| `FACTORY_WORKER_BOX_TOKEN` | none | Claude login for boxes only, from `claude setup-token`; never seen by host runs |
+| `FACTORY_WORKER_BOXES` | none | full path of the box settings file; without it, no `build` |
+| `FACTORY_WORKER_PODMAN` | `podman` | the podman program |
+
+Remove the box token at claude.ai, Settings, Claude Code, AND log out of all sessions, then make a new one. Revoking a token alone has been reported as unreliable.
 
 Repo addresses must not hold a password or token: Claude can read `.git/config`. Use SSH keys or a credential helper.
 
@@ -99,6 +104,10 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `paused until …` | no new task before then (usage, limit, unknown usage) |
 | `claim failed` / `renewal failed` | hub unreachable; retries |
 | `the hub refused this worker's token` | replace `FACTORY_WORKER_TOKEN`; retries each minute |
+| `box for project N is ready (…): tool version; …` / `can't be used` / `is missing tool` | the start check of each box |
+| `run N: box network: refused <host>` | the box tried a host it may not reach |
+| `run N: saved all work to factory/tN` | the rescue branch was updated |
+| `run N: testing …` / `test passed` / `pushed … to <epic branch>` | the worker's own checks of done work |
 
 ## On disk
 
@@ -109,7 +118,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `state/pause.json` | until when no task starts, and why |
 | `state/usage.json` | the last usage read |
 
-## How Claude is confined
+## How Claude is confined (read-only kinds)
 
 - Runs with `--restricted --safe-mode --disable-slash-commands --tools Read,Glob,Grep --strict-mcp-config --permission-prompts none` in the clone, and settings that turn off Claude Code's built-in plugins where it allows. Built-in plugins that still load are allowed; a plugin from anywhere else stops the run.
 - No shell, no web, no writes; file tools stay inside the clone. Repo hooks, settings and tool servers don't run.
