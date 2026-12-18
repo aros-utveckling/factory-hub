@@ -100,9 +100,10 @@ func (w *Worker) boxArgs(name, kind string, pb *ProjectBox, runDir, sockDir stri
 		a = append(a, "-v", filepath.Join(runDir, sockDir)+":"+boxSockDir+":ro")
 	}
 	if kind == boxClaude {
-		// Claude's Bash runs commands in their own sandbox that hides its
-		// environment, the login with it; that needs /proc unmasked
-		// (plan E6). Only this box has a login, and only this box gets it.
+		// Claude's Bash runs commands in Claude Code's sandbox, which
+		// mounts a fresh /proc so they can't see Claude's environment and
+		// the login in it. bubblewrap can mount it only with /proc
+		// unmasked. Only this box has a login, and only this box gets it.
 		a = append(a, "-v", filepath.Join(runDir, "out")+":"+boxOut+":rw", "--security-opt", "unmask=/proc/*")
 		if pb.TestMount != "" {
 			a = append(a, "-v", pb.TestMount+":"+boxFake+":rw")

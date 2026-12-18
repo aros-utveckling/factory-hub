@@ -204,6 +204,15 @@ func gitIn(dir string, env []string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// sandboxStubs are the files Claude Code's sandbox covers with
+// placeholders in the working folder while a command runs, so the
+// command can't write them. git can't add a placeholder, so `git add -A`
+// fails on them unless they are ignored. Ignoring changes nothing for
+// files git already tracks, and all of these are protected (WK-43).
+const sandboxStubs = "# Placeholders of Claude Code's command sandbox\n" +
+	"/.bashrc\n/.bash_profile\n/.bash_login\n/.bash_logout\n/.profile\n/.zshrc\n/.zshenv\n/.zprofile\n/.zlogin\n/.zlogout\n" +
+	"/.claude/\n/.gitconfig\n/.gitmodules\n/.idea\n/.mcp.json\n/.ripgreprc\n/.vscode\n"
+
 // workspace makes /work/repo from the bundle, at commit (test box), or
 // at start, or continuing from a rescue commit: its parent's commits
 // with its files on top, uncommitted (WK-44).
@@ -217,6 +226,9 @@ func (b *boxInit) workspace(st boxStart, commit string) error {
 		if _, err := gitIn(boxRepo, nil, s...); err != nil {
 			return err
 		}
+	}
+	if err := os.WriteFile(boxRepo+"/.git/info/exclude", []byte(sandboxStubs), 0o644); err != nil {
+		return err
 	}
 	switch {
 	case commit != "":
@@ -380,9 +392,14 @@ loop:
 // lines go out as they are; its OOM score makes the kernel kill it first,
 // so box-init lives to save the work (WK-44).
 func (b *boxInit) startClaude(program string, op boxOp, token string, done chan<- boxEvent) *exec.Cmd {
+	// The sandbox lets commands write only to folders that exist before
+	// it starts: npm's cache and other tools' caches.
+	for _, d := range sandboxCaches {
+		os.MkdirAll(d, 0o755)
+	}
 	cmd := exec.Command(program, op.Args...)
 	cmd.Dir = boxRepo
-	cmd.Env = boxEnv("CLAUDE_CONFIG_DIR="+boxHome+"/.claude", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1",
+	cmd.Env = boxEnv("CLAUDE_CONFIG_DIR="+boxHome+"/.claude",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1", EnvOAuthToken+"="+token)
 	cmd.Stdin = strings.NewReader(op.Prompt)
 	var stderr tailBuf

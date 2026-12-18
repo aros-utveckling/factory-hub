@@ -469,7 +469,7 @@ func (r *buildRun) claude(ctx context.Context, args []string, prompt string) cla
 func (r *buildRun) buildArgs(session string, resume bool) []string {
 	tools := "Bash,Read,Edit,Write,Glob,Grep"
 	a := []string{"-p", "--output-format", "stream-json", "--verbose",
-		"--restricted", "--safe-mode", "--disable-slash-commands", "--settings", pluginSettings(),
+		"--restricted", "--safe-mode", "--disable-slash-commands", "--settings", r.sandboxSettings(),
 		"--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--permission-prompts", "none",
 		"--json-schema", buildSchema, "--append-system-prompt", r.role()}
 	if resume {
@@ -481,6 +481,30 @@ func (r *buildRun) buildArgs(session string, resume bool) []string {
 		a = append(a, "--model", r.w.cfg.Model)
 	}
 	return a
+}
+
+// sandboxCaches are the folders outside the workspace that commands in
+// Claude's sandbox may write to: tool caches, Firefox's folder, and the
+// box's own /tmp, which browsers need. Box-init makes them before Claude starts.
+var sandboxCaches = []string{boxHome + "/.npm", boxHome + "/.cache", boxHome + "/.config/mozilla", "/tmp"}
+
+// sandboxSettings turns plugins off and runs every command Claude starts
+// in Claude Code's own sandbox, with no way around it (WK-30). Commands
+// don't get the login (WK-31), and reach only the project's hosts: the
+// sandbox's proxy checks each host, then goes on through the box's proxy,
+// which Claude's HTTPS_PROXY names (WK-32). A fresh /proc for the sandbox
+// needs unmask=/proc/* on Claude's box.
+func (r *buildRun) sandboxSettings() string {
+	set := map[string]any{}
+	json.Unmarshal([]byte(pluginSettings()), &set)
+	hosts := append([]string{}, r.pb.AllowHosts...)
+	set["sandbox"] = map[string]any{
+		"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false, "autoAllowBashIfSandboxed": true,
+		"filesystem":  map[string]any{"allowWrite": sandboxCaches},
+		"network":     map[string]any{"allowedDomains": hosts, "strictAllowlist": true},
+		"credentials": map[string]any{"envVars": []map[string]string{{"name": EnvOAuthToken, "mode": "deny"}}},
+	}
+	return string(mustJSON(set))
 }
 
 // work runs Claude until its answer is accepted, or the run ends.

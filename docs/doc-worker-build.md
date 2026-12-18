@@ -59,11 +59,12 @@ flowchart LR
 | User | uid 1000 in the box, an unused uid on the host; `--cap-drop all`, `no-new-privileges`, read-only root |
 | Disk | tmpfs only: `/work`, `/home/box`, `/tmp`; gone with the box |
 | Network | `--network none`. A proxy in the worker, on a Unix socket, allows HTTPS (port 443) to Claude's `api.anthropic.com` and the project's hosts. It refuses the hub, this machine, local and private addresses, and logs each refusal. |
-| Login | box-init reads the token on stdin and puts it only in Claude's environment. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` runs Claude's commands in its own sandbox without it; that sandbox needs `unmask=/proc/*`, set only on Claude's box. |
+| Login | box-init reads the token on stdin and puts it only in Claude's environment |
+| Command sandbox | Claude's commands run in Claude Code's own sandbox, set by `--settings`: required, no way out, `CLAUDE_CODE_OAUTH_TOKEN` denied, only the project's hosts (through the box's proxy). It needs `unmask=/proc/*` for a fresh `/proc`, set only on Claude's box. |
+| Sandbox writes | the workspace, `/tmp`, `~/.npm`, `~/.cache`, `~/.config/mozilla` (Firefox). The rest of the home folder is read-only. |
+| Placeholders | the sandbox covers files like `.bashrc`, `.mcp.json` and `.claude/` in the workspace while a command runs. The workspace's `.git/info/exclude` ignores them, so `git add -A` works. |
 | Claude | `--tools Bash,Read,Edit,Write,Glob,Grep` allowed without prompts, `--safe-mode`, no tool servers, no repo settings or hooks |
 | Leftovers | boxes carry a label per worker folder. The guard removes the box if the worker dies; the next start removes any left. |
-
-Known limit: Claude Code's command sandbox makes `package.json` and lock files read-only, so a Node project can't add or change dependencies yet.
 
 ## On disk
 

@@ -1,6 +1,7 @@
 package worker_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -527,6 +528,90 @@ func TestWK36_TokenOnlyForClaude(t *testing.T) {
 	}
 	if strings.Contains(b.log.String(), boxToken) {
 		t.Error("the token is in the worker's log")
+	}
+}
+
+// WK-31, WK-32: Claude's commands run in Claude Code's ordinary sandbox,
+// set through --settings: no way around it, no login in their
+// environment, and a network of the project's hosts only, through the
+// box's proxy. The env scrub is off: it makes package.json read-only.
+// What the sandbox does with these needs the real Claude (C25).
+func TestWK36_ClaudeSandboxSettings(t *testing.T) {
+	b := newBoxEnv(t, run{Sh: commit("a.txt", "a", "a"), Output: doneAnswer("true")})
+	b.box["allow_hosts"] = []string{"registry.npmjs.org"}
+	b.writeSettings()
+	b.start(b.boxConfig())
+	_, ids := b.epic("epic/e1", "First")
+	b.waitState(ids[0], 90*time.Second, store.TaskDone, store.TaskFailed)
+	calls := b.boxCalls()
+	if len(calls) == 0 {
+		t.Fatalf("Claude never ran\n%s", b.log.String())
+	}
+	var set struct {
+		EnabledPlugins map[string]bool `json:"enabledPlugins"`
+		Sandbox        struct {
+			Enabled                  bool  `json:"enabled"`
+			FailIfUnavailable        bool  `json:"failIfUnavailable"`
+			AllowUnsandboxedCommands *bool `json:"allowUnsandboxedCommands"`
+			Filesystem               struct {
+				AllowWrite []string `json:"allowWrite"`
+			} `json:"filesystem"`
+			Network struct {
+				AllowedDomains  []string `json:"allowedDomains"`
+				StrictAllowlist bool     `json:"strictAllowlist"`
+			} `json:"network"`
+			Credentials struct {
+				EnvVars []struct{ Name, Mode string } `json:"envVars"`
+			} `json:"credentials"`
+		} `json:"sandbox"`
+	}
+	if err := json.Unmarshal([]byte(calls[0].arg("--settings")), &set); err != nil {
+		t.Fatalf("--settings %q: %v", calls[0].arg("--settings"), err)
+	}
+	s := set.Sandbox
+	if !s.Enabled || !s.FailIfUnavailable || s.AllowUnsandboxedCommands == nil || *s.AllowUnsandboxedCommands {
+		t.Errorf("the sandbox is not on and required: %+v", s)
+	}
+	if strings.Join(s.Network.AllowedDomains, ",") != "registry.npmjs.org" || !s.Network.StrictAllowlist {
+		t.Errorf("the sandbox's network is not the project's hosts only: %+v", s.Network)
+	}
+	if len(s.Credentials.EnvVars) != 1 || s.Credentials.EnvVars[0].Name != "CLAUDE_CODE_OAUTH_TOKEN" || s.Credentials.EnvVars[0].Mode != "deny" {
+		t.Errorf("the login is not denied to commands: %+v", s.Credentials.EnvVars)
+	}
+	if w := strings.Join(s.Filesystem.AllowWrite, ","); w != "/home/box/.npm,/home/box/.cache,/home/box/.config/mozilla,/tmp" {
+		t.Errorf("commands may write outside the workspace to %s", w)
+	}
+	if len(set.EnabledPlugins) == 0 {
+		t.Error("the plugins are no longer turned off")
+	}
+	env := strings.Join(calls[0].Env, "\n")
+	if strings.Contains(env, "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB") {
+		t.Error("the env scrub is still on")
+	}
+	if !strings.Contains(env, "HTTPS_PROXY=http://127.0.0.1:3128") {
+		t.Errorf("Claude, and so its sandbox's proxy, does not go through the box's proxy:\n%s", env)
+	}
+}
+
+// Claude Code's sandbox puts placeholders over these names in the
+// working folder while a command runs (seen in a real run). `git add -A`
+// fails on a placeholder, so the workspace ignores them.
+var sandboxPlaceholders = []string{".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile", ".claude/agents", ".claude/commands",
+	".claude/hooks", ".claude/launch.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".gitconfig",
+	".gitmodules", ".idea", ".mcp.json", ".ripgreprc", ".vscode"}
+
+func TestWK36_SandboxPlaceholdersIgnored(t *testing.T) {
+	sh := "mkdir -p .claude && touch"
+	for _, n := range sandboxPlaceholders {
+		sh += " " + n
+	}
+	sh += " && " + commit("a.txt", "a", "a") + " ; git add -A && git status --porcelain --untracked-files=all"
+	b := newBoxEnv(t, run{Sh: sh, Output: doneAnswer("true")})
+	b.start(b.boxConfig())
+	_, ids := b.epic("epic/e1", "First")
+	b.waitState(ids[0], 90*time.Second, store.TaskDone, store.TaskFailed)
+	if out := b.shOut(0); strings.TrimSpace(out) != "" {
+		t.Errorf("git add -A or git status still sees placeholders:\n%s", out)
 	}
 }
 
