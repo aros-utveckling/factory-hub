@@ -2,13 +2,26 @@
 {{$t := .Task}}
 <div class="page-head">
   <div><h1>Task #{{$t.ID}} {{$t.Kind}} {{template "state" $t.State}}</h1>
-    <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a>{{if $t.SessionID}} · <a href="/sessions/{{$t.SessionID}}">writing session</a>{{end}} · {{$t.FailedAttempts}} failed attempts</p></div>
+    <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a>{{if $t.SessionID}} · <a href="/sessions/{{$t.SessionID}}">writing session</a>{{end}}{{with .Epic}} · <a href="/epics/{{.ID}}">E{{.Number}} {{.Goal}}</a>{{end}}{{if $t.Round}} · round {{$t.Round}}{{end}} · {{$t.FailedAttempts}} failed attempts</p></div>
   <div class="page-head__actions">
     {{if eq $t.State "failed"}}<form method="post" action="/tasks/{{$t.ID}}/retry"><button class="btn btn--primary">Retry</button></form>{{end}}
-    {{if and (eq $t.Kind "write") (or (eq $t.State "waiting") (eq $t.State "ready") (eq $t.State "running") (eq $t.State "failed"))}}<form method="post" action="/tasks/{{$t.ID}}/cancel"><button class="btn btn--danger">Cancel</button></form>{{end}}
+    {{if and (eq $t.Kind "write" "plan") (or (eq $t.State "waiting") (eq $t.State "ready") (eq $t.State "running") (eq $t.State "failed"))}}<form method="post" action="/tasks/{{$t.ID}}/cancel"><button class="btn btn--danger">Cancel</button></form>{{end}}
   </div>
 </div>
 {{template "problems" .Problems}}
+{{if eq $t.Kind "build"}}
+<div class="card">
+  <div class="card__head"><h2>{{$t.Title}}</h2></div>
+  <div class="card__body">
+    <h3>Brief</h3><div class="pre">{{$t.Brief}}</div>
+    <h3>Acceptance criteria</h3><div class="pre">{{$t.Criteria}}</div>
+    {{if $t.Tests}}<h3>Tests it adds</h3><div class="pre">{{$t.Tests}}</div>{{end}}
+    <p class="muted">Priority {{$t.Priority}}{{if .Detail.DependsOn}} · depends on {{range .Detail.DependsOn}}<a href="/tasks/{{.ID}}">#{{.ID}} {{.Title}}</a> {{template "state" .State}} {{end}}{{end}}{{if .Detail.Capabilities}} · needs {{range .Detail.Capabilities}}<span class="chip">{{.}}</span> {{end}}{{end}}</p>
+    <p class="muted">No worker builds yet: this hub does not hand out build tasks.</p>
+  </div>
+</div>
+{{end}}
+{{if .Plan}}<div class="card"><div class="card__body">Requirements to plan: {{range .Plan}}<a href="/projects/{{$.Project.ID}}/requirements/{{.}}">R{{.}}</a> {{end}}</div></div>{{end}}
 <div class="card">
   <div class="card__head"><h2>Runs</h2></div>
   {{if .Runs}}

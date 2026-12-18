@@ -1,6 +1,12 @@
 {{define "content"}}
 <div class="page-head"><div><h1>Needs you</h1></div></div>
 <div class="card">
+  <div class="card__head"><h2>Epics <span class="count">{{len .Epics}}</span></h2></div>
+  {{if .Epics}}<ul class="list">{{range .Epics}}
+    <li><a class="list-row" href="/epics/{{.EpicID}}"><span class="list-row__main"><div class="list-row__title">E{{.Number}} {{.Goal}}</div><div class="list-row__meta">{{.ProjectName}} · {{if .AtLimit}}reached the round limit{{else}}proposed: approve, reject or edit{{end}}</div></span><span class="list-row__end">{{if .AtLimit}}<span class="badge badge--danger">round limit</span>{{else}}{{template "state" .State}}{{end}}{{icon "chevron-right"}}</span></a></li>
+  {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No epics wait for you.</p></div>{{end}}
+</div>
+<div class="card">
   <div class="card__head"><h2>Requirement drafts <span class="count">{{len .Drafts}}</span></h2></div>
   {{if .Drafts}}<ul class="list">{{range .Drafts}}
     <li><a class="list-row" href="/projects/{{.ProjectID}}/requirements/{{.Number}}"><span class="list-row__main"><div class="list-row__title">R{{.Number}} {{.Title}}</div><div class="list-row__meta">{{.ProjectName}} · edited {{.UpdatedAt}}</div></span><span class="list-row__end">{{template "state" "draft"}}{{icon "chevron-right"}}</span></a></li>

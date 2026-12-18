@@ -56,6 +56,8 @@ type Server struct {
 	sessionTmpl         *template.Template
 	taskTmpl            *template.Template
 	settingsTmpl        *template.Template
+	epicTmpl            *template.Template
+	epicFormTmpl        *template.Template
 
 	http *http.Server
 }
@@ -82,6 +84,8 @@ func New(cfg Config, st *store.Store) *Server {
 		sessionTmpl:         parsePage("session.html"),
 		taskTmpl:            parsePage("task.html"),
 		settingsTmpl:        parsePage("settings.html"),
+		epicTmpl:            parsePage("epic.html"),
+		epicFormTmpl:        parsePage("epic_form.html"),
 	}
 
 	mux := http.NewServeMux()
@@ -173,6 +177,17 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /sessions/{session}/close", s.sessionAction(s.closeSession))
 	ui("POST /sessions/{session}/reopen", s.sessionAction(s.reopenSession))
 	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))
+	ui("POST /projects/{project}/plan", s.handleStartPlanning)
+	ui("GET /epics/{epic}", s.handleEpic)
+	ui("GET /epics/{epic}/edit", s.handleEpicEdit)
+	ui("POST /epics/{epic}/edit", s.handleEpicUpdate)
+	ui("POST /epics/{epic}/approve", s.epicAction(simple((*store.Store).ApproveEpic)))
+	ui("POST /epics/{epic}/reject", s.epicAction(rejectEpic))
+	ui("POST /epics/{epic}/pause", s.epicAction(simple((*store.Store).PauseEpic)))
+	ui("POST /epics/{epic}/resume", s.epicAction(simple((*store.Store).ResumeEpic)))
+	ui("POST /epics/{epic}/cancel", s.epicAction(simple((*store.Store).CancelEpic)))
+	ui("POST /epics/{epic}/go-ahead", s.epicAction(simple((*store.Store).GoAhead)))
+	ui("POST /epics/{epic}/more-rounds", s.epicAction(simple((*store.Store).AllowMoreRounds)))
 	ui("GET /tasks/{task}", s.handleTask)
 	ui("POST /tasks/{task}/retry", s.taskAction((*store.Store).Retry))
 	ui("POST /tasks/{task}/cancel", s.taskAction((*store.Store).Cancel))

@@ -42,3 +42,29 @@ func TestPagesRender(t *testing.T) {
 		t.Errorf("closed session page: %s", w.Body.String())
 	}
 }
+
+// TestPlanningPagesRender opens every page that shows epics, in every
+// state the loop reaches, and checks each renders without a template error.
+func TestPlanningPagesRender(t *testing.T) {
+	s := newPlanSetup(t, 2)
+	es := s.propose(epicFor("Proposed", 1))
+	active := s.approvedEpic("Active")
+	s.accepted(s.claim("split"), splitReport())
+	s.accepted(s.claim("check"), blockReport("Too big"))
+	s.accepted(s.claim("split"), splitReport(fakeworker.Answer{Finding: 1, Answer: "Smaller"}))
+	s.accepted(s.claim("check"), passReport(fakeworker.Verdict{Finding: 1, Solved: yes()}))
+	builds := s.tasksOf(active.ID, "build")
+	s.startPlan(2)
+	plan := s.claim("plan")
+
+	paths := []string{"/", "/projects/" + itoa(s.pid), "/projects/" + itoa(s.pid) + "/edit", "/projects/" + itoa(s.pid) + "/requirements/1",
+		"/epics/" + itoa(es[0].ID), "/epics/" + itoa(es[0].ID) + "/edit", "/epics/" + itoa(active.ID), "/epics/" + itoa(active.ID) + "/edit",
+		"/tasks/" + itoa(builds[1].ID), "/tasks/" + itoa(plan.TaskID), "/workers", "/settings"}
+	for _, path := range paths {
+		w := s.get(path)
+		body := w.Body.String()
+		if w.Code != http.StatusOK || strings.Contains(body, "template:") {
+			t.Errorf("GET %s = %d: %s", path, w.Code, body[max(0, len(body)-300):])
+		}
+	}
+}

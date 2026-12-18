@@ -16,6 +16,9 @@ type taskData struct {
 	Events   []store.TaskEvent
 	Names    map[string]string
 	Problems []string
+	Epic     *store.Epic
+	Detail   store.TaskDetail
+	Plan     []int64 // a plan task's requirement numbers
 }
 
 // handleTask shows a task with its runs and history (TQ-1, TQ-23).
@@ -41,9 +44,20 @@ func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, pr
 	if data.Project, err = s.store.Project(t.ProjectID); err == nil {
 		if data.Runs, err = s.store.Runs(id); err == nil {
 			if data.Events, err = s.store.TaskEvents(id); err == nil {
-				data.Names, err = s.store.ActorNames()
+				if data.Names, err = s.store.ActorNames(); err == nil {
+					data.Detail, err = s.store.TaskDetail(id)
+				}
 			}
 		}
+	}
+	if err == nil && t.EpicID != 0 {
+		var e store.Epic
+		if e, err = s.store.Epic(t.EpicID); err == nil {
+			data.Epic = &e
+		}
+	}
+	if err == nil && t.Kind == store.KindPlan {
+		data.Plan, err = s.store.PlanRequirements(id)
 	}
 	if err != nil {
 		serverError(w, err)

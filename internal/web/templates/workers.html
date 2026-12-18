@@ -4,12 +4,13 @@
 <div class="card">
   {{if .Workers}}
   <div class="table-wrap"><table class="table table--hover">
-    <thead><tr><th>Name</th><th>Last contact</th><th>Current task</th><th>Writing session</th><th>Capabilities</th></tr></thead>
+    <thead><tr><th>Name</th><th>Last contact</th><th>Current task</th><th>Writing session</th><th>Takes</th><th>Capabilities</th></tr></thead>
     <tbody>{{range .Workers}}
       <tr><td><a href="/workers/{{.ID}}">{{.Name}}</a>{{if .Revoked}} <span class="badge badge--danger">revoked</span>{{end}}</td>
         <td class="num">{{if .LastContactAt}}{{.LastContactAt}}{{else}}never{{end}}</td>
         <td>{{if .Status.CurrentTaskID}}<a href="/tasks/{{.Status.CurrentTaskID}}">#{{.Status.CurrentTaskID}} {{.Status.CurrentTaskKind}}</a>{{else}}<span class="muted">none</span>{{end}}</td>
         <td>{{if .Status.SessionID}}<a href="/sessions/{{.Status.SessionID}}">allocated</a>{{else}}<span class="muted">no</span>{{end}}</td>
+        <td>{{if .ClaimKinds}}{{.ClaimKinds}}{{else if .LastContactAt}}write{{end}}{{if .KindsReason}}<div class="muted">{{.KindsReason}}{{if .KindsUntil}} · until {{when .KindsUntil}}{{end}}</div>{{end}}</td>
         <td>{{range .Capabilities}}<span class="chip">{{.}}</span> {{end}}</td></tr>
     {{end}}</tbody>
   </table></div>

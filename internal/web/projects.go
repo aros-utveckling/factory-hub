@@ -43,6 +43,8 @@ func projectFromForm(r *http.Request) store.Project {
 		RepoURL:      r.PostFormValue("repo_url"),
 		BaseBranch:   r.PostFormValue("base_branch"),
 		TestApproach: r.PostFormValue("test_approach"),
+
+		BreakdownChecklist: r.PostFormValue("breakdown_checklist"),
 	}
 }
 
@@ -121,6 +123,13 @@ type projectData struct {
 	Workers      []store.Worker // the project's workers
 	Tasks        []store.Task
 	Names        map[string]string
+	Epics        []store.Epic
+	Stuck        map[int64]bool
+	// Planning (RQ-7): the requirements that may be picked, and a plan
+	// task that is not done or cancelled, if any.
+	Plannable []store.Requirement
+	OpenPlan  *store.Task
+	Problems  []string
 }
 
 func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
@@ -128,15 +137,34 @@ func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.renderProject(w, r, p, nil, http.StatusOK)
+}
+
+// renderProject shows a project. It opens on its requirements (RQ-18).
+func (s *Server) renderProject(w http.ResponseWriter, r *http.Request, p store.Project, problems []string, status int) {
 	reqs, err := s.store.Requirements(p.ID)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	data := projectData{baseData: s.baseData(r), Project: p, Requirements: reqs}
+	data := projectData{baseData: s.baseData(r), Project: p, Requirements: reqs, Problems: problems}
 	if data.Sessions, err = s.store.Sessions(p.ID); err == nil {
 		if data.Tasks, err = s.store.Tasks(p.ID); err == nil {
-			data.Names, err = s.store.ActorNames()
+			if data.Epics, err = s.store.Epics(p.ID); err == nil {
+				if data.Stuck, err = s.store.StuckTasks(p.ID); err == nil {
+					data.Names, err = s.store.ActorNames()
+				}
+			}
+		}
+	}
+	for _, q := range reqs {
+		if q.Progress == store.ProgressUncovered || q.Progress == store.ProgressFailing {
+			data.Plannable = append(data.Plannable, q)
+		}
+	}
+	for i, t := range data.Tasks {
+		if t.Kind == store.KindPlan && t.State != store.TaskDone && t.State != store.TaskCancelled {
+			data.OpenPlan = &data.Tasks[i]
 		}
 	}
 	if err != nil {
@@ -159,5 +187,8 @@ func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data.Active = "projects"
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
 	render(w, s.projectTmpl, "layout", data)
 }

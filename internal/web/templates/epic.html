@@ -1,0 +1,86 @@
+{{define "content"}}
+{{$e := .Epic}}{{$p := .Project}}
+<div class="page-head">
+  <div><h1>E{{$e.Number}} {{$e.Goal}} {{template "state" $e.State}}</h1>
+    <p class="page-head__sub"><a href="/projects/{{$p.ID}}">{{$p.Name}}</a> · branch <code>{{$e.Branch}}</code> · priority {{$e.Priority}}
+      {{if $e.Total}} · {{$e.Finished}} of {{$e.Total}} build tasks finished{{end}}
+      {{if $e.RequirementChanged}} · <span class="badge badge--warning">requirement changed</span>{{end}}
+      {{if $e.Stuck}} · <span class="badge badge--danger">stuck</span>{{end}}</p></div>
+  <div class="page-head__actions">
+    {{if eq $e.State "proposed"}}<form method="post" action="/epics/{{$e.ID}}/approve"><button class="btn btn--primary">{{icon "check"}}Approve</button></form>{{end}}
+    {{if eq $e.State "proposed" "approved" "active" "paused"}}<a class="btn" href="/epics/{{$e.ID}}/edit">{{icon "pencil"}}Edit</a>{{end}}
+    {{if eq $e.State "active"}}<form method="post" action="/epics/{{$e.ID}}/pause"><button class="btn">Pause</button></form>{{end}}
+    {{if eq $e.State "paused"}}<form method="post" action="/epics/{{$e.ID}}/resume"><button class="btn btn--primary">Resume</button></form>{{end}}
+    {{if eq $e.State "proposed" "approved" "active" "paused" "review"}}<form method="post" action="/epics/{{$e.ID}}/cancel"><button class="btn btn--danger">Cancel epic</button></form>{{end}}
+  </div>
+</div>
+{{template "problems" .Problems}}
+{{if $e.AtLimit}}
+<div class="card">
+  <div class="card__head"><h2>Round limit reached</h2></div>
+  <div class="card__body">
+    <p>The check in round {{$e.Round}} of {{$e.RoundsAllowed}} still found something blocking. No new split task was made.</p>
+    <div class="form-inline">
+      <form method="post" action="/epics/{{$e.ID}}/go-ahead"><button class="btn btn--primary">Go ahead with the latest version</button></form>
+      <form method="post" action="/epics/{{$e.ID}}/more-rounds"><button class="btn">Allow {{.RoundLimit}} more rounds</button></form>
+    </div>
+  </div>
+</div>
+{{end}}
+{{if eq $e.State "proposed"}}
+<div class="card">
+  <div class="card__head"><h2>Reject</h2></div>
+  <div class="card__body">
+    <form class="form" method="post" action="/epics/{{$e.ID}}/reject">
+      <div class="field"><label class="label" for="feedback">Feedback</label><textarea class="input" id="feedback" name="feedback"></textarea><span class="hint">Required. The next plan gets it.</span></div>
+      <div class="form-actions"><button class="btn btn--danger">Reject</button></div>
+    </form>
+  </div>
+</div>
+{{end}}
+<div class="card">
+  <div class="card__head"><h2>Proposal</h2></div>
+  <div class="card__body">
+    <h3>Goal</h3><div class="pre">{{$e.Goal}}</div>
+    <h3>Acceptance criteria</h3><div class="pre">{{$e.Criteria}}</div>
+    <h3>Test note</h3><div class="pre">{{$e.TestNote}}</div>
+    <h3>Requirements</h3>
+    <ul>{{range $e.Requirements}}<li><a href="/projects/{{$p.ID}}/requirements/{{.Number}}">R{{.Number}}</a> version {{.Version}} {{.Title}}{{if .Changed}} <span class="badge badge--warning">requirement changed</span>{{end}}</li>{{end}}</ul>
+    <h3>Depends on</h3>
+    {{if $e.DependsOn}}<ul>{{range $e.DependsOn}}<li><a href="/epics/{{.ID}}">E{{.Number}}</a> {{.Goal}} {{template "state" .State}}</li>{{end}}</ul>{{else}}<p class="muted">No other epics.</p>{{end}}
+  </div>
+</div>
+<div class="card">
+  <div class="card__head"><h2>Breakdown{{if $e.Round}} · round {{$e.Round}} of {{$e.RoundsAllowed}}{{end}}</h2></div>
+  {{if not .Breakdowns}}<div class="card__body"><p class="muted">No breakdown yet.</p></div>{{end}}
+  {{range .Breakdowns}}
+  <div class="card__body">
+    <h3>Version {{.Version}}{{if .Checked}} {{if .Blocked}}<span class="badge badge--danger">blocked</span>{{else}}<span class="badge badge--success">passed</span>{{end}}{{else}} <span class="badge badge--accent">not checked yet</span>{{end}}</h3>
+    <p class="muted">Made {{.CreatedAt}} by <a href="/tasks/{{.SplitTaskID}}">split task #{{.SplitTaskID}}</a></p>
+    <h4>Approach</h4><div class="pre">{{.Approach}}</div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Task</th><th>Brief</th><th>Acceptance criteria</th><th>Tests</th><th class="num">Priority</th><th>Depends on</th><th>Needs</th></tr></thead>
+      <tbody>{{range .Drafts}}<tr><td><strong>{{.Key}}</strong> {{if .TaskID}}<a href="/tasks/{{.TaskID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</td><td class="pre">{{.Brief}}</td><td class="pre">{{.Criteria}}</td><td class="pre">{{.Tests}}</td><td class="num">{{.Priority}}</td><td>{{range .DependsOn}}{{.}} {{end}}</td><td>{{range .Capabilities}}<span class="chip">{{.}}</span> {{end}}</td></tr>{{end}}</tbody>
+    </table></div>
+    {{if .Answers}}<h4>Answers to findings</h4><ul>{{range .Answers}}<li><strong>F{{.Finding}}</strong>: {{.Answer}}</li>{{end}}</ul>{{end}}
+    {{if .Verdicts}}<h4>Earlier blocking findings</h4><ul>{{range .Verdicts}}<li><strong>F{{.Finding}}</strong>: {{if .Solved}}solved{{else}}<span class="badge badge--danger">not solved</span>{{end}}{{if .Note}} · {{.Note}}{{end}}</li>{{end}}</ul>{{end}}
+    {{if .Checked}}<h4>Findings</h4>{{if .Findings}}<ul>{{range .Findings}}<li><strong>F{{.Number}}</strong> {{if .Blocking}}<span class="badge badge--danger">blocking</span>{{else}}<span class="badge">minor</span>{{end}} {{if .Draft}}{{.Draft}}{{else}}whole breakdown{{end}}: {{.Text}}</li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}{{end}}
+  </div>
+  {{end}}
+</div>
+<div class="card">
+  <div class="card__head"><h2>Tasks</h2></div>
+  {{if .Groups}}{{range .Groups}}
+  <div class="card__body"><h3>{{template "state" .State}} <span class="count">{{len .Tasks}}</span></h3>
+    <ul class="list">{{range .Tasks}}<li><a class="list-row" href="/tasks/{{.ID}}"><span class="list-row__main"><div class="list-row__title">#{{.ID}} {{.Kind}}{{if .Title}} · {{.Title}}{{end}}{{if .Round}} · round {{.Round}}{{end}}</div></span><span class="list-row__end">{{if index $.Stuck .ID}}<span class="badge badge--danger">stuck</span>{{end}}{{icon "chevron-right"}}</span></a></li>{{end}}</ul>
+  </div>{{end}}
+  {{else}}<div class="card__body"><p class="muted">No tasks yet.</p></div>{{end}}
+</div>
+<div class="card">
+  <div class="card__head"><h2>History</h2></div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>When</th><th>From</th><th>To</th><th>Who</th><th>Note</th></tr></thead>
+    <tbody>{{range .Events}}<tr><td class="num">{{.At}}</td><td>{{if .From}}{{.From}}{{else}}(new){{end}}</td><td>{{.To}}</td><td>{{index $.Names .Who}}</td><td class="pre">{{.Note}}</td></tr>{{end}}</tbody>
+  </table></div>
+</div>
+{{end}}
