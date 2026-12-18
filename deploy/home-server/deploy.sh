@@ -24,10 +24,12 @@ preflight
 ensure_env "$SVC"
 
 # Load service vars (the optional FACTORY_HUB_TAG override) from the local .env.
+# A FACTORY_HUB_TAG given on the command line wins over the one in .env.
+CLI_TAG="${FACTORY_HUB_TAG:-}"
 set -a; source "$REPO_ROOT/$SVC/.env"; set +a
 
 # --- resolve version ---
-TAG="${FACTORY_HUB_TAG:-}"
+TAG="${CLI_TAG:-${FACTORY_HUB_TAG:-}}"
 if [[ -z "$TAG" ]]; then
   log "Resolving latest release of $GH_REPO"
   TAG="$(gh release view --repo "$GH_REPO" --json tagName --jq .tagName)" \
