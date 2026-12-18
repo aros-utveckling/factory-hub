@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +24,12 @@ const (
 	EnvRunLimit = "FACTORY_WORKER_RUN_LIMIT"
 	EnvModel    = "FACTORY_WORKER_MODEL"
 	EnvClaude   = "FACTORY_WORKER_CLAUDE"
+	// EnvAccount is the email of the Claude account the worker must use.
+	EnvAccount = "FACTORY_WORKER_ACCOUNT"
+	// EnvClaudeConfigDir is Claude Code's own folder for its login and
+	// settings. It must be set, so the machine's default login is never
+	// used (WK-28).
+	EnvClaudeConfigDir = "CLAUDE_CONFIG_DIR"
 	// EnvOAuthToken is Claude Code's own long-lived login token. It is
 	// passed to Claude when set, and never logged.
 	EnvOAuthToken = "CLAUDE_CODE_OAUTH_TOKEN"
@@ -42,6 +50,10 @@ type Config struct {
 	Model      string
 	Claude     string // the claude program
 	OAuthToken string
+	// ClaudeConfigDir is the folder with the worker's own Claude login.
+	ClaudeConfigDir string
+	// Account is the expected Claude account email, or empty.
+	Account string
 
 	// ClaudeEnv is the whole environment Claude runs with. It is built
 	// from nothing, so the worker's token never reaches Claude (WK-13).
@@ -69,19 +81,21 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		}
 	}
 	c := Config{
-		HubURL:     strings.TrimRight(getenv(EnvHubURL), "/"),
-		Token:      getenv(EnvToken),
-		Dir:        getenv(EnvDir),
-		Cap5h:      0.9,
-		CapWeek:    0.9,
-		RunLimit:   60 * time.Minute,
-		Model:      getenv(EnvModel),
-		Claude:     getenv(EnvClaude),
-		OAuthToken: getenv(EnvOAuthToken),
-		Tick:       time.Second,
-		MaxBackoff: time.Minute,
-		ClaimWait:  30,
-		StopGrace:  15 * time.Second,
+		HubURL:          strings.TrimRight(getenv(EnvHubURL), "/"),
+		Token:           getenv(EnvToken),
+		Dir:             getenv(EnvDir),
+		Cap5h:           0.9,
+		CapWeek:         0.9,
+		RunLimit:        60 * time.Minute,
+		Model:           getenv(EnvModel),
+		Claude:          getenv(EnvClaude),
+		OAuthToken:      getenv(EnvOAuthToken),
+		ClaudeConfigDir: getenv(EnvClaudeConfigDir),
+		Account:         strings.TrimSpace(getenv(EnvAccount)),
+		Tick:            time.Second,
+		MaxBackoff:      time.Minute,
+		ClaimWait:       30,
+		StopGrace:       15 * time.Second,
 	}
 	if c.HubURL == "" {
 		return c, fmt.Errorf("%s is not set: give the hub's address, for example https://hub.example.com", EnvHubURL)
@@ -94,6 +108,12 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.Dir == "" {
 		return c, fmt.Errorf("%s is not set: give a folder for the worker's clones and state", EnvDir)
+	}
+	if err := checkConfigDir(c.ClaudeConfigDir); err != nil {
+		return c, fmt.Errorf("%s %w; it must name the folder with the worker's own Claude login, so this machine's default login is never used", EnvClaudeConfigDir, err)
+	}
+	if c.Account != "" && !strings.Contains(c.Account, "@") {
+		return c, fmt.Errorf("%s is not an email address; give the email of the Claude account the worker must use, or leave it unset", EnvAccount)
 	}
 	var err error
 	if c.Cap5h, err = percent(getenv, EnvCap5h, 90); err != nil {
@@ -114,6 +134,25 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	c.ClaudeEnv = claudeEnv(getenv, c.OAuthToken)
 	return c, nil
+}
+
+// checkConfigDir accepts an existing folder given as a full path. The
+// error starts with what is wrong, to follow the setting's name.
+func checkConfigDir(v string) error {
+	if v == "" {
+		return fmt.Errorf("is not set")
+	}
+	if !filepath.IsAbs(v) {
+		return fmt.Errorf("is %q, which is not a full path", v)
+	}
+	fi, err := os.Stat(v)
+	if err != nil {
+		return fmt.Errorf("is %q, which does not exist", v)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("is %q, which is not a folder", v)
+	}
+	return nil
 }
 
 // checkHubURL accepts https, and plain http only on this machine.

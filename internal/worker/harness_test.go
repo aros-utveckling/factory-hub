@@ -159,9 +159,12 @@ func (e *env) newWorker(name string) (int64, string) {
 // script sets what the fake Claude does on each call; the last run repeats.
 func (e *env) script(runs ...run) { e.scriptIn(e.home, "", runs...) }
 
-func (e *env) scriptIn(home, auth string, runs ...run) {
+func (e *env) scriptIn(home, auth string, runs ...run) { e.scriptAccount(home, auth, "", runs...) }
+
+// scriptAccount also sets the email `claude auth status` reports.
+func (e *env) scriptAccount(home, auth, email string, runs ...run) {
 	e.t.Helper()
-	b, _ := json.Marshal(map[string]any{"auth_method": auth, "runs": runs})
+	b, _ := json.Marshal(map[string]any{"auth_method": auth, "email": email, "runs": runs})
 	if err := os.WriteFile(filepath.Join(home, "fake-claude.json"), b, 0o644); err != nil {
 		e.t.Fatal(err)
 	}
@@ -194,6 +197,7 @@ func (e *env) vars(extra ...string) map[string]string {
 	m := map[string]string{
 		worker.EnvHubURL: e.url(), worker.EnvToken: e.token, worker.EnvDir: e.dir,
 		worker.EnvClaude: bins.fakeClaude, "HOME": e.home, "PATH": os.Getenv("PATH"),
+		worker.EnvClaudeConfigDir: e.home,
 	}
 	for i := 0; i+1 < len(extra); i += 2 {
 		m[extra[i]] = extra[i+1]

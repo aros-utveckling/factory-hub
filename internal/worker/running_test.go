@@ -62,7 +62,7 @@ func TestC1_MissingOrInvalidSettingIsNamed(t *testing.T) {
 
 func TestC1_PlainHTTPOnlyForLocalhost(t *testing.T) {
 	for _, u := range []string{"http://localhost:8400", "http://127.0.0.1:8400", "https://hub.example.com"} {
-		vars := map[string]string{worker.EnvHubURL: u, worker.EnvToken: "t", worker.EnvDir: "/tmp"}
+		vars := map[string]string{worker.EnvHubURL: u, worker.EnvToken: "t", worker.EnvDir: "/tmp", worker.EnvClaudeConfigDir: "/tmp"}
 		if _, err := worker.ConfigFromEnv(func(k string) string { return vars[k] }); err != nil {
 			t.Errorf("%s refused: %v", u, err)
 		}
@@ -274,4 +274,69 @@ func parentPID(t *testing.T, pid int) int {
 	var ppid int
 	fmt.Sscan(fs[1], &ppid)
 	return ppid
+}
+
+func TestC22_OnlyTheWorkersOwnClaudeLogin(t *testing.T) {
+	e := newEnv(t)
+	file := filepath.Join(e.home, "fake-claude.json")
+	for name, dir := range map[string]string{
+		"unset":      "",
+		"relative":   "claude-config",
+		"missing":    filepath.Join(e.home, "no-such-folder"),
+		"not folder": file,
+	} {
+		t.Run("config dir "+name, func(t *testing.T) {
+			out, err := e.runOnce(e.vars(worker.EnvClaudeConfigDir, dir))
+			if err == nil || !strings.Contains(out, worker.EnvClaudeConfigDir) {
+				t.Fatalf("want a refusal that names %s, got %v: %s", worker.EnvClaudeConfigDir, err, out)
+			}
+		})
+	}
+	t.Run("invalid account setting", func(t *testing.T) {
+		out, err := e.runOnce(e.vars(worker.EnvAccount, "not-an-email"))
+		if err == nil || !strings.Contains(out, worker.EnvAccount) {
+			t.Fatalf("want a refusal that names %s, got %v: %s", worker.EnvAccount, err, out)
+		}
+	})
+
+	const want, other = "worker.bot@example.org", "customer.person@client.example"
+	noEmail := func(t *testing.T, out string) {
+		t.Helper()
+		for _, s := range []string{want, other, "worker.bot", "customer.person", "example.org", "client.example"} {
+			if strings.Contains(out, s) {
+				t.Fatalf("the log shows %q: %s", s, out)
+			}
+		}
+	}
+	t.Run("another account", func(t *testing.T) {
+		e.scriptAccount(e.home, "", other)
+		out, err := e.runOnce(e.vars(worker.EnvAccount, want))
+		if err == nil || !strings.Contains(out, worker.EnvAccount) || !strings.Contains(out, "another account") {
+			t.Fatalf("want a refusal of the other account, got %v: %s", err, out)
+		}
+		noEmail(t, out)
+	})
+	t.Run("the expected account", func(t *testing.T) {
+		e.scriptAccount(e.home, "", strings.ToUpper(want))
+		p := e.startBinary(worker.EnvAccount, want)
+		e.waitFor("the account to be accepted", 10*time.Second, func() bool {
+			return strings.Contains(p.out.String(), "account matches "+worker.EnvAccount)
+		})
+		p.cmd.Process.Signal(syscall.SIGTERM)
+		p.cmd.Wait()
+		noEmail(t, p.out.String())
+	})
+	t.Run("no email reported", func(t *testing.T) {
+		e.scriptAccount(e.home, "oauth_token", "none")
+		p := e.startBinary(worker.EnvAccount, want)
+		e.waitFor("the unchecked account to be logged", 10*time.Second, func() bool {
+			return strings.Contains(p.out.String(), "the account could not be checked")
+		})
+		p.cmd.Process.Signal(syscall.SIGTERM)
+		p.cmd.Wait()
+		noEmail(t, p.out.String())
+	})
+	if n := len(e.calls()); n != 0 {
+		t.Fatalf("Claude ran %d times", n)
+	}
 }

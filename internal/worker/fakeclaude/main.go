@@ -17,6 +17,7 @@ import (
 
 type script struct {
 	AuthMethod string `json:"auth_method"`
+	Email      string `json:"email"` // "none" leaves the email out
 	Runs       []run  `json:"runs"`
 }
 
@@ -60,7 +61,16 @@ func main() {
 		if m == "" {
 			m = "claude.ai"
 		}
-		fmt.Printf(`{"loggedIn": true, "authMethod": %q, "email": "someone@example.com"}`+"\n", m)
+		st := map[string]any{"loggedIn": true, "authMethod": m, "email": "someone@example.com"}
+		switch sc.Email {
+		case "":
+		case "none":
+			delete(st, "email")
+		default:
+			st["email"] = sc.Email
+		}
+		b, _ := json.Marshal(st)
+		fmt.Println(string(b))
 		return
 	}
 

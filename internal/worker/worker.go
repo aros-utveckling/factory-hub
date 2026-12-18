@@ -64,11 +64,17 @@ func (w *Worker) Run(ctx context.Context) error {
 			return fmt.Errorf("%s: %w", EnvDir, err)
 		}
 	}
-	method, err := CheckAuth(ctx, w.cfg)
+	login, err := CheckAuth(ctx, w.cfg)
 	if err != nil {
 		return err
 	}
-	w.logf("claude is logged in with %s", method)
+	w.logf("claude is logged in with %s, using the login in %s", login.Method, EnvClaudeConfigDir)
+	switch login.Account {
+	case "matches":
+		w.logf("claude account matches %s (%s)", EnvAccount, login.Masked)
+	case "unchecked":
+		w.logf("claude reports no account email, so the account could not be checked against %s", EnvAccount)
+	}
 
 	var backoff time.Duration
 	for ctx.Err() == nil {

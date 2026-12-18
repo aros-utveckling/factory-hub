@@ -7,11 +7,17 @@
 | Step | Command |
 |---|---|
 | Build | `make build`, then copy `bin/factory-worker` to `~/.local/bin/` |
-| Log Claude in (subscription) | `claude auth login`, or `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` |
+| Log Claude in (subscription), in its own folder | `CLAUDE_CONFIG_DIR=$HOME/.claude-worker claude auth login`, or `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` |
 | Create the worker on the hub | Workers page: name, projects. Copy the token shown once. |
 | Check | `factory-worker --help` |
 
-The worker refuses to start if `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, or if `claude auth status` shows no subscription login.
+The worker refuses to start if:
+
+- `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set;
+- `CLAUDE_CONFIG_DIR` is not an existing folder given as a full path, so the machine's default Claude login is never used;
+- `claude auth status` shows no subscription login, or an account other than `FACTORY_WORKER_ACCOUNT`.
+
+If the login reports no email, as with a token, the worker logs that the account could not be checked. Emails are logged with most letters hidden.
 
 ## Settings
 
@@ -27,6 +33,8 @@ All from the environment.
 | `FACTORY_WORKER_RUN_LIMIT` | `60m` | longest Claude run; then it fails |
 | `FACTORY_WORKER_MODEL` | Claude's default | e.g. `sonnet` |
 | `FACTORY_WORKER_CLAUDE` | `claude` | full path to `claude` |
+| `CLAUDE_CONFIG_DIR` | required | full path to the folder with the worker's own Claude login |
+| `FACTORY_WORKER_ACCOUNT` | none | email of the Claude account the worker must use |
 | `CLAUDE_CODE_OAUTH_TOKEN` | none | Claude login token; passed to Claude, never logged |
 
 Repo addresses must not hold a password or token: Claude can read `.git/config`. Use SSH keys or a credential helper.
@@ -40,6 +48,8 @@ FACTORY_WORKER_HUB_URL=https://hub.example.com
 FACTORY_WORKER_TOKEN=fh_...
 FACTORY_WORKER_DIR=/home/me/.local/share/factory-worker
 FACTORY_WORKER_CLAUDE=/home/me/.local/bin/claude
+CLAUDE_CONFIG_DIR=/home/me/.claude-worker
+FACTORY_WORKER_ACCOUNT=worker@example.com
 PATH=/home/me/.local/bin:/usr/bin
 ```
 
@@ -76,6 +86,8 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 
 | Line starts with | Means |
 |---|---|
+| `claude is logged in with …` | login method; the login comes from `CLAUDE_CONFIG_DIR` |
+| `claude account matches …` / `could not be checked` | result of the `FACTORY_WORKER_ACCOUNT` check |
 | `claimed run N` | got a task |
 | `run N: starting Claude` / `Claude ended` | a Claude run and how it ended |
 | `Claude started: model …, plugins […]` | only `cc-plugin-sec-default` may load; any other plugin fails the run |
