@@ -37,3 +37,21 @@
 .test-new > div:last-child, .test-changed > div:last-child { background: var(--accent-weak); }
 .test-removed > div:first-child { text-decoration: line-through; color: var(--text-muted); }
 .form-actions form { display: inline; }
+
+/* Long code, branch names and commits wrap inside their card on a narrow
+   screen instead of pushing it wider. */
+code, pre, .pre, .wrap { overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; }
+.card, .card__body { min-width: 0; }
+
+/* On a phone each table row is a card of its own, and each cell shows its
+   column's name, so no column is hidden off the side. */
+@media (max-width: 640px) {
+  .table-wrap { overflow-x: visible; }
+  .table thead { display: none; }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table tr { border: 1px solid var(--border); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
+  .table td, .table td.num { border: 0; padding: var(--sp-1) 0; text-align: left; }
+  .table td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+  .table td:empty { display: none; }
+}

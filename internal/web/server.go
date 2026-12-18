@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
@@ -43,6 +44,9 @@ type Server struct {
 	stopping chan struct{}
 	stopOnce sync.Once
 
+	// loc is the time zone pages show times in (TQ-65).
+	loc atomic.Pointer[time.Location]
+
 	loginTmpl       *template.Template
 	homeTmpl        *template.Template
 	projectsTmpl    *template.Template
@@ -70,23 +74,26 @@ func New(cfg Config, st *store.Store) *Server {
 		sessions: newSessionStore(),
 		waiters:  newWaiters(),
 		stopping: make(chan struct{}),
-
-		loginTmpl:       parseStandalone("login"),
-		homeTmpl:        parsePage("home.html"),
-		projectsTmpl:    parsePage("projects.html"),
-		projectFormTmpl: parsePage("project_form.html"),
-		projectTmpl:     parsePage("project.html"),
-
-		requirementTmpl:     parsePage("requirement.html"),
-		requirementFormTmpl: parsePage("requirement_form.html"),
-		workersTmpl:         parsePage("workers.html"),
-		workerTmpl:          parsePage("worker.html"),
-		sessionTmpl:         parsePage("session.html"),
-		taskTmpl:            parsePage("task.html"),
-		settingsTmpl:        parsePage("settings.html"),
-		epicTmpl:            parsePage("epic.html"),
-		epicFormTmpl:        parsePage("epic_form.html"),
 	}
+	loc, err := st.TimeZone()
+	if err != nil {
+		loc, _ = time.LoadLocation(store.DefaultTimeZone)
+	}
+	s.loc.Store(loc)
+	s.loginTmpl = s.parseStandalone("login")
+	s.homeTmpl = s.parsePage("home.html")
+	s.projectsTmpl = s.parsePage("projects.html")
+	s.projectFormTmpl = s.parsePage("project_form.html")
+	s.projectTmpl = s.parsePage("project.html")
+	s.requirementTmpl = s.parsePage("requirement.html")
+	s.requirementFormTmpl = s.parsePage("requirement_form.html")
+	s.workersTmpl = s.parsePage("workers.html")
+	s.workerTmpl = s.parsePage("worker.html")
+	s.sessionTmpl = s.parsePage("session.html")
+	s.taskTmpl = s.parsePage("task.html")
+	s.settingsTmpl = s.parsePage("settings.html")
+	s.epicTmpl = s.parsePage("epic.html")
+	s.epicFormTmpl = s.parsePage("epic_form.html")
 
 	mux := http.NewServeMux()
 	s.routes(mux)

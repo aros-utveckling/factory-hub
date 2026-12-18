@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -275,6 +276,55 @@ func TestA23_HistoryAfterSendBackAndAccept(t *testing.T) {
 			if strings.Contains(page, not) {
 				t.Errorf("a page offers %s", not)
 			}
+		}
+	}
+}
+
+// TQ-37 (GitHub part): for a repo on GitHub, the review page links to the
+// epic's changes by commit, and after the merge to the merge commit, so
+// the link outlives the branch.
+func TestTQ37_GitHubLinkUsesCommits(t *testing.T) {
+	s := newPlanSetup(t, 0)
+	if _, err := s.st.DB().Exec(`UPDATE projects SET repo_url = 'git@github.com:me/snake.git' WHERE id = ?`, s.pid); err != nil {
+		t.Fatal(err)
+	}
+	e, last := s.builtEpic("Snake")
+	if page := s.get("/epics/" + itoa(e.ID)).Body.String(); !strings.Contains(page, `href="https://github.com/me/snake/compare/main...`+last+`"`) {
+		t.Fatal("review page lacks the compare link by commit")
+	}
+	s.accept(e, last)
+	s.accepted(s.claimNew("merge"), merged("ffff0006"))
+	page := s.get("/epics/" + itoa(e.ID)).Body.String()
+	if !strings.Contains(page, `href="https://github.com/me/snake/commit/ffff0006"`) || strings.Contains(page, "/tree/"+e.Branch) {
+		t.Fatal("done epic does not link to the merge commit")
+	}
+	for in, want := range map[string]string{"https://github.com/me/snake": "https://github.com/me/snake", "ssh://git@github.com/me/snake.git": "https://github.com/me/snake",
+		"git@example.com:me/snake.git": "", "https://github.com/me": "", "https://github.com/me/snake/extra": ""} {
+		if got := githubRepo(in); got != want {
+			t.Errorf("githubRepo(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Phone layout (user decision): every cell of every table names its
+// column, so a narrow screen can show rows as cards with no column hidden.
+func TestPhoneTablesLabelEveryCell(t *testing.T) {
+	s := newPlanSetup(t, 0)
+	e, last := s.builtEpic("Snake")
+	s.accept(e, last)
+	tasks := s.tasksOf(e.ID, store.KindBuild)
+	cell := regexp.MustCompile(`<td\b[^>]*>`)
+	for _, path := range []string{"/epics/" + itoa(e.ID), "/projects/" + itoa(s.pid), "/tasks/" + itoa(tasks[0].ID), "/workers", "/projects/" + itoa(s.pid) + "/requirements/1"} {
+		page := s.get(path).Body.String()
+		n := 0
+		for _, td := range cell.FindAllString(page, -1) {
+			n++
+			if !strings.Contains(td, `data-label="`) && !strings.Contains(td, "colspan") {
+				t.Errorf("%s: a cell has no column name: %s", path, td)
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s has no table cells to check", path)
 		}
 	}
 }

@@ -9,7 +9,7 @@
 <div class="card">
   <div class="card__head"><h2>Requirement drafts <span class="count">{{len .Drafts}}</span></h2></div>
   {{if .Drafts}}<ul class="list">{{range .Drafts}}
-    <li><a class="list-row" href="/projects/{{.ProjectID}}/requirements/{{.Number}}"><span class="list-row__main"><div class="list-row__title">R{{.Number}} {{.Title}}</div><div class="list-row__meta">{{.ProjectName}} · edited {{.UpdatedAt}}</div></span><span class="list-row__end">{{template "state" "draft"}}{{icon "chevron-right"}}</span></a></li>
+    <li><a class="list-row" href="/projects/{{.ProjectID}}/requirements/{{.Number}}"><span class="list-row__main"><div class="list-row__title">R{{.Number}} {{.Title}}</div><div class="list-row__meta">{{.ProjectName}} · edited {{when .UpdatedAt}}</div></span><span class="list-row__end">{{template "state" "draft"}}{{icon "chevron-right"}}</span></a></li>
   {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No drafts.</p></div>{{end}}
 </div>
 <div class="card">

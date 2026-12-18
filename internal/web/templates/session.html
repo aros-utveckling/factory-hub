@@ -29,7 +29,7 @@
 {{define "session-live-inner"}}
 {{$s := .Session}}
 <div class="session-status muted">
-  {{if not $s.Open}}Closed {{$s.ClosedAt}}.
+  {{if not $s.Open}}Closed {{when $s.ClosedAt}}.
   {{else if .Busy}}<span class="badge badge--warning">busy</span> {{.Worker.Name}} is finishing another task first.
   {{else if .Task}}{{if eq .Task.State "running"}}<span class="badge badge--accent">working</span> {{.Worker.Name}} is writing a reply.{{else if eq .Task.State "failed"}}<span class="badge badge--danger">failed</span> The <a href="/tasks/{{.Task.ID}}">write task</a> failed. Retry or cancel it.{{else}}<span class="badge">waiting</span> Waiting for {{.Worker.Name}} to pick up the message.{{with .GivenBack}} {{index $.Names (workerActor .WorkerID)}} gave it back: <span class="pre">{{.GiveBackReason}}</span>.{{if .AvailableAt}} It can work again at {{when .AvailableAt}}.{{end}}{{end}}{{end}}
   {{else}}Idle.{{end}}
@@ -38,7 +38,7 @@
   <div class="card">
     <div class="card__head"><h2>Conversation</h2></div>
     <div class="card__body conversation">
-      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{.At}}{{if not .Received}} · not yet received{{end}}</div><div class="pre">{{.Text}}</div></div>{{else}}<p class="muted">No messages yet.</p>{{end}}
+      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{when .At}}{{if not .Received}} · not yet received{{end}}</div><div class="pre">{{.Text}}</div></div>{{else}}<p class="muted">No messages yet.</p>{{end}}
     </div>
   </div>
   <div class="card">

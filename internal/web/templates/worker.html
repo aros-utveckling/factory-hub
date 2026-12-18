@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$w := .Worker}}
 <div class="page-head">
-  <div><h1>{{$w.Name}}</h1><p class="page-head__sub">Last contact {{if $w.LastContactAt}}{{$w.LastContactAt}}{{else}}never{{end}}{{if $w.Revoked}} · <span class="badge badge--danger">token revoked</span>{{end}}</p></div>
+  <div><h1>{{$w.Name}}</h1><p class="page-head__sub">Last contact {{if $w.LastContactAt}}{{when $w.LastContactAt}}{{else}}never{{end}}{{if $w.Revoked}} · <span class="badge badge--danger">token revoked</span>{{end}}</p></div>
   <div class="page-head__actions">
     <form method="post" action="/workers/{{$w.ID}}/token"><button class="btn">{{icon "key"}}{{if $w.Revoked}}Issue token{{else}}Replace token{{end}}</button></form>
     {{if not $w.Revoked}}<form method="post" action="/workers/{{$w.ID}}/revoke"><button class="btn btn--danger">Revoke token</button></form>{{end}}

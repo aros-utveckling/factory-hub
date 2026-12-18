@@ -379,7 +379,7 @@ func TestA43_WorkersPageShowsContactTaskAndAllocation(t *testing.T) {
 	c := s.mustClaim(s.wk)
 	s.clk.Advance(time.Minute)
 	page := s.get("/workers").Body.String()
-	for _, want := range []string{"2026-12-01T09:00:00.000Z", "/tasks/" + itoa(c.TaskID), "allocated"} {
+	for _, want := range []string{"2026-12-01 10:00 CET", "/tasks/" + itoa(c.TaskID), "allocated"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("workers page lacks %q", want)
 		}

@@ -17,10 +17,10 @@ var templateFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var tmpl = house.Templates{FS: templateFS, LayoutPath: "templates/layout.html", Funcs: funcs()}
-
-// funcs is house-style's template functions plus this app's own.
-func funcs() template.FuncMap {
+// funcs is house-style's template functions plus this app's own. when
+// shows a stored time in the server's time zone, without fractions of a
+// second (TQ-65).
+func (s *Server) funcs() template.FuncMap {
 	f := housestyle.Funcs()
 	f["priorities"] = func() []int { return []int{5, 4, 3, 2, 1} }
 	f["has"] = func(list []string, v string) bool { return slices.Contains(list, v) }
@@ -28,24 +28,30 @@ func funcs() template.FuncMap {
 	f["workerActor"] = store.WorkerActor
 	f["when"] = func(v string) string {
 		if t := store.ParseTime(v); !t.IsZero() {
-			return t.Format("2006-01-02 15:04 MST")
+			return t.In(s.loc.Load()).Format("2006-01-02 15:04 MST")
 		}
 		return v
 	}
 	return f
 }
 
-func parsePage(contentFiles ...string) *template.Template {
+func (s *Server) templates() house.Templates {
+	return house.Templates{FS: templateFS, LayoutPath: "templates/layout.html", Funcs: s.funcs()}
+}
+
+func (s *Server) parsePage(contentFiles ...string) *template.Template {
 	files := make([]string, 0, len(contentFiles))
 	for _, f := range contentFiles {
 		files = append(files, "templates/"+f)
 	}
 	files = append(files, "templates/partials.html")
-	return tmpl.Page(files...)
+	t := s.templates()
+	return t.Page(files...)
 }
 
-func parseStandalone(name string) *template.Template {
-	return tmpl.Standalone("templates/" + name + ".html")
+func (s *Server) parseStandalone(name string) *template.Template {
+	t := s.templates()
+	return t.Standalone("templates/" + name + ".html")
 }
 
 func render(w http.ResponseWriter, t *template.Template, name string, data any) {

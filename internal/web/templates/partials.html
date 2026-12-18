@@ -7,7 +7,7 @@
 {{if .Tests}}
 <div class="table-wrap"><table class="table">
   <thead><tr><th>Test</th><th>How</th><th>Expected</th><th>Kind</th></tr></thead>
-  <tbody>{{range .Tests}}<tr><td><strong>T{{.Number}}</strong> {{.Title}}</td><td class="pre">{{.How}}</td><td class="pre">{{.Expected}}</td><td>{{.Kind}}</td></tr>{{end}}</tbody>
+  <tbody>{{range .Tests}}<tr><td data-label="Test"><strong>T{{.Number}}</strong> {{.Title}}</td><td data-label="How" class="pre">{{.How}}</td><td data-label="Expected" class="pre">{{.Expected}}</td><td data-label="Kind">{{.Kind}}</td></tr>{{end}}</tbody>
 </table></div>
 {{else}}<p class="muted">No tests.</p>{{end}}
 {{end}}

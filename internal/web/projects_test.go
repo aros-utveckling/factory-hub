@@ -45,7 +45,7 @@ func TestB27_HumanSetsTestCommand(t *testing.T) {
 	h.clk.Advance(time.Minute)
 	h.mustPost("/projects/"+itoa(p)+"/test-command", url.Values{"command": {"npm test && npm run test:e2e"}})
 	body := h.get("/projects/" + itoa(p)).Body.String()
-	for _, want := range []string{"<code>npm test &amp;&amp; npm run test:e2e</code>", "<code>npm test</code>", "2026-12-01T09:01:00.000Z"} {
+	for _, want := range []string{"<code>npm test &amp;&amp; npm run test:e2e</code>", "<code>npm test</code>", "2026-12-01 10:01 CET"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("project page lacks %q", want)
 		}

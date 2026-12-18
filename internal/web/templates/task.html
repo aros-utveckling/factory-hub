@@ -16,7 +16,7 @@
     <h3>Brief</h3><div class="pre">{{$t.Brief}}</div>
     <h3>Acceptance criteria</h3><div class="pre">{{$t.Criteria}}</div>
     {{with .Changes}}<h3>Earlier versions</h3><ul class="list">{{range .}}<li class="list-row"><span class="list-row__main">
-      <div class="list-row__meta">changed by run {{.RunID}} at {{.At}}: {{.Reason}}</div>
+      <div class="list-row__meta">changed by run {{.RunID}} at {{when .At}}: {{.Reason}}</div>
       <div class="pre"><strong>Brief before:</strong> {{.OldBrief}}</div><div class="pre"><strong>Criteria before:</strong> {{.OldCriteria}}</div>
     </span></li>{{end}}</ul>{{end}}
     {{if $t.Tests}}<h3>Tests it adds</h3><div class="pre">{{$t.Tests}}</div>{{end}}
@@ -28,7 +28,7 @@
   <div class="card__body">
     {{if .Comments}}<ul class="list">{{range .Comments}}<li class="list-row"><span class="list-row__main">
       <div class="pre">{{.Body}}</div>
-      <div class="list-row__meta">{{.At}} · {{index $.Names .Who}}{{if .DeliveredRun}} · delivered to run {{.DeliveredRun}}{{else}} · not delivered yet{{end}}</div>
+      <div class="list-row__meta">{{when .At}} · {{index $.Names .Who}}{{if .DeliveredRun}} · delivered to run {{.DeliveredRun}}{{else}} · not delivered yet{{end}}</div>
       {{with .Answer}}<div class="pre"><strong>Answer (run {{.RunID}}):</strong> {{.Text}}</div>{{else}}<div class="muted">No answer yet.</div>{{end}}
     </span></li>{{end}}</ul>{{else}}<p class="muted">No comments.</p>{{end}}
     {{if .CanComment}}<form class="form" method="post" action="/tasks/{{$t.ID}}/comments">
@@ -45,9 +45,9 @@
   <div class="table-wrap"><table class="table">
     <thead><tr><th>Run</th><th>Worker</th><th>Started</th><th>Lease end</th><th>Ended</th><th>Outcome</th><th>Summary</th><th>Commit</th></tr></thead>
     <tbody>{{range .Runs}}
-      <tr><td class="num">{{.ID}}</td><td>{{index $.Names (workerActor .WorkerID)}}</td><td class="num">{{.StartedAt}}</td><td class="num">{{.LeaseEnd}}</td><td class="num">{{.EndedAt}}</td><td>{{if .Outcome}}{{.Outcome}}{{else}}<span class="badge badge--accent">active</span>{{end}}</td><td class="pre">{{.Summary}}{{if .SkipReason}}
-Skipped: {{.SkipReason}}{{end}}{{if .GiveBackReason}}Gave back: {{.GiveBackReason}}{{if .AvailableAt}} (available {{when .AvailableAt}}){{end}}{{end}}</td><td>{{.Commit}}</td></tr>
-      {{if .LateAt}}<tr><td></td><td colspan="7" class="muted">Late result at {{.LateAt}}: <span class="pre">{{.LateReport}}</span></td></tr>{{end}}
+      <tr><td data-label="Run" class="num">{{.ID}}</td><td data-label="Worker">{{index $.Names (workerActor .WorkerID)}}</td><td data-label="Started" class="num">{{when .StartedAt}}</td><td data-label="Lease end" class="num">{{when .LeaseEnd}}</td><td data-label="Ended" class="num">{{when .EndedAt}}</td><td data-label="Outcome">{{if .Outcome}}{{.Outcome}}{{else}}<span class="badge badge--accent">active</span>{{end}}</td><td data-label="Summary" class="pre">{{.Summary}}{{if .SkipReason}}
+Skipped: {{.SkipReason}}{{end}}{{if .GiveBackReason}}Gave back: {{.GiveBackReason}}{{if .AvailableAt}} (available {{when .AvailableAt}}){{end}}{{end}}</td><td data-label="Commit">{{.Commit}}</td></tr>
+      {{if .LateAt}}<tr><td data-label="Run"></td><td colspan="7" class="muted">Late result at {{when .LateAt}}: <span class="pre">{{.LateReport}}</span></td></tr>{{end}}
     {{end}}</tbody>
   </table></div>
   {{else}}<div class="card__body"><p class="muted">No runs yet.</p></div>{{end}}
@@ -56,7 +56,7 @@ Skipped: {{.SkipReason}}{{end}}{{if .GiveBackReason}}Gave back: {{.GiveBackReaso
   <div class="card__head"><h2>History</h2></div>
   <div class="table-wrap"><table class="table">
     <thead><tr><th>When</th><th>From</th><th>To</th><th>Who</th><th>Note</th></tr></thead>
-    <tbody>{{range .Events}}<tr><td class="num">{{.At}}</td><td>{{if .From}}{{.From}}{{else}}(new){{end}}</td><td>{{.To}}</td><td>{{index $.Names .Who}}</td><td>{{.Note}}</td></tr>{{end}}</tbody>
+    <tbody>{{range .Events}}<tr><td data-label="When" class="num">{{when .At}}</td><td data-label="From">{{if .From}}{{.From}}{{else}}(new){{end}}</td><td data-label="To">{{.To}}</td><td data-label="Who">{{index $.Names .Who}}</td><td data-label="Note">{{.Note}}</td></tr>{{end}}</tbody>
   </table></div>
 </div>
 {{end}}

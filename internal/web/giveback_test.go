@@ -35,7 +35,7 @@ func TestA57_GiveBack(t *testing.T) {
 		t.Fatal("worker still holds a lease")
 	}
 	page := s.get("/sessions/" + itoa(s.sid)).Body.String()
-	if !strings.Contains(page, "Claude usage limit reached") || !strings.Contains(page, "2026-12-01 14:00") {
+	if !strings.Contains(page, "Claude usage limit reached") || !strings.Contains(page, "2026-12-01 15:00 CET") {
 		t.Fatal("session does not show the reason and time")
 	}
 	if r, _ := s.wk.GiveBack(c.RunID, fakeworker.GiveBack{Reason: "other"}); r.Status != http.StatusConflict || r.Err().Error != "already_reported" {

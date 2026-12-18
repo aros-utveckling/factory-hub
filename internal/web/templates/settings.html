@@ -8,6 +8,7 @@
   <div class="field"><label class="label" for="attempt_limit">Attempt limit</label><input class="input input--num" id="attempt_limit" name="attempt_limit" type="number" min="1" value="{{.AttemptLimit}}"><span class="hint">Failed attempts before a task becomes failed.</span></div>
   <div class="field"><label class="label" for="idle_minutes">Close idle writing sessions after (minutes)</label><input class="input input--num" id="idle_minutes" name="idle_minutes" type="number" min="1" value="{{.IdleMinutes}}"></div>
   <div class="field"><label class="label" for="round_limit">Breakdown round limit</label><input class="input input--num" id="round_limit" name="round_limit" type="number" min="1" value="{{.RoundLimit}}"><span class="hint">Rounds of split and check an epic gets before you decide. Applies to epics approved from now on.</span></div>
+  <div class="field"><label class="label" for="time_zone">Time zone</label><input class="input" id="time_zone" name="time_zone" value="{{.TimeZone}}" autocomplete="off" spellcheck="false"><span class="hint">All times are shown in this zone. A name such as Europe/Stockholm or UTC.</span></div>
   <div class="form-actions"><button class="btn btn--primary">Save</button></div>
 </form>
 </div></div>

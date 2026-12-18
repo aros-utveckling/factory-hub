@@ -18,7 +18,7 @@
   <div class="card__head"><h2>Epics</h2></div>
   <div class="card__body">
     {{if $r.Epics}}<ul>{{range $r.Epics}}<li><a href="/epics/{{.EpicID}}">E{{.Number}}</a> {{.Title}} {{template "state" .State}} · for version {{.Version}}{{if .Changed}} <span class="badge badge--warning">requirement changed</span>{{end}}</li>{{end}}</ul>{{end}}
-    {{range $r.NotCovered}}<p><strong>Not covered</strong> by <a href="/tasks/{{.TaskID}}">plan #{{.TaskID}}</a> (version {{.Version}}, {{.At}}): {{.Reason}}</p>{{end}}
+    {{range $r.NotCovered}}<p><strong>Not covered</strong> by <a href="/tasks/{{.TaskID}}">plan #{{.TaskID}}</a> (version {{.Version}}, {{when .At}}): {{.Reason}}</p>{{end}}
   </div>
 </div>
 {{end}}
@@ -26,14 +26,14 @@
 <div class="card">
   <div class="card__head"><h2>Version {{.Version}} {{template "state" .State}}</h2></div>
   <div class="card__body">{{template "version" .}}</div>
-  <div class="card__foot muted">Created {{.CreatedAt}} by {{index $.Names .CreatedBy}}{{if ne .UpdatedAt .CreatedAt}} · last edited {{.UpdatedAt}} by {{index $.Names .UpdatedBy}}{{end}}</div>
+  <div class="card__foot muted">Created {{when .CreatedAt}} by {{index $.Names .CreatedBy}}{{if ne .UpdatedAt .CreatedAt}} · last edited {{when .UpdatedAt}} by {{index $.Names .UpdatedBy}}{{end}}</div>
 </div>
 {{end}}
 <div class="card">
   <div class="card__head"><h2>History</h2></div>
   <div class="table-wrap"><table class="table">
     <thead><tr><th>When</th><th>Version</th><th>What</th><th>Who</th></tr></thead>
-    <tbody>{{range .Events}}<tr><td class="num">{{.At}}</td><td class="num">{{.Version}}</td><td>{{.Action}}</td><td>{{index $.Names .Who}}</td></tr>{{end}}</tbody>
+    <tbody>{{range .Events}}<tr><td data-label="When" class="num">{{when .At}}</td><td data-label="Version" class="num">{{.Version}}</td><td data-label="What">{{.Action}}</td><td data-label="Who">{{index $.Names .Who}}</td></tr>{{end}}</tbody>
   </table></div>
 </div>
 {{end}}
