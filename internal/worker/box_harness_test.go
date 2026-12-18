@@ -176,6 +176,21 @@ func (b *boxEnv) fileAt(branch, path string) string {
 	return string(out)
 }
 
+// treeNames lists the files in a commit, exactly as named.
+func (b *boxEnv) treeNames(ref string) map[string]bool {
+	out, err := exec.Command("git", "-C", b.repo, "ls-tree", "-r", "-z", "--name-only", ref).Output()
+	if err != nil {
+		b.t.Fatalf("ls-tree %s: %v", ref, err)
+	}
+	names := map[string]bool{}
+	for _, n := range strings.Split(string(out), "\x00") {
+		if n != "" {
+			names[n] = true
+		}
+	}
+	return names
+}
+
 // waitState waits until the task is in one of the states.
 func (b *boxEnv) waitState(id int64, d time.Duration, states ...string) store.Task {
 	b.t.Helper()

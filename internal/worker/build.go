@@ -345,15 +345,9 @@ func (r *buildRun) pushRescue(ctx context.Context, take bool) error {
 // files can run by themselves, like a CI workflow on push (WK-43).
 func (r *buildRun) withoutProtected(ctx context.Context, sha string) (string, error) {
 	w := r.w
-	changed, err := w.gitOut(ctx, r.repo, "diff", "--no-ext-diff", "--name-only", "--no-renames", r.start, sha)
+	bad, err := r.protectedChanges(ctx, r.start, sha)
 	if err != nil {
 		return "", err
-	}
-	var bad []string
-	for _, f := range strings.Split(changed, "\n") {
-		if f != "" && protectedPath(f) && !r.allowedPath(f) {
-			bad = append(bad, f)
-		}
 	}
 	if len(bad) == 0 {
 		return sha, nil
@@ -364,11 +358,10 @@ func (r *buildRun) withoutProtected(ctx context.Context, sha string) (string, er
 		return "", err
 	}
 	for _, f := range bad {
-		entry, _ := w.gitOut(ctx, r.repo, "ls-tree", r.start, "--", f)
-		if mode, rest, ok := strings.Cut(entry, " "); ok {
-			if _, obj, ok := strings.Cut(rest, " "); ok {
-				obj, _, _ = strings.Cut(obj, "\t")
-				if _, err := w.gitEnv(ctx, r.repo, idx, "update-index", "--cacheinfo", mode+","+obj+","+f); err != nil {
+		entry, _ := w.gitRaw(ctx, r.repo, []string{"GIT_LITERAL_PATHSPECS=1"}, "ls-tree", "-z", r.start, "--", f)
+		if meta, _, ok := strings.Cut(entry, "\t"); ok {
+			if m := strings.Fields(meta); len(m) == 3 {
+				if _, err := w.gitEnv(ctx, r.repo, idx, "update-index", "--cacheinfo", m[0]+","+m[2]+","+f); err != nil {
 					return "", err
 				}
 				continue
@@ -388,11 +381,11 @@ func (r *buildRun) withoutProtected(ctx context.Context, sha string) (string, er
 	}
 	clean, err := w.gitEnv(ctx, r.repo, []string{"GIT_AUTHOR_NAME=factory-worker", "GIT_AUTHOR_EMAIL=factory-worker@localhost",
 		"GIT_COMMITTER_NAME=factory-worker", "GIT_COMMITTER_EMAIL=factory-worker@localhost"},
-		"commit-tree", tree, "-p", parent, "-m", "factory-worker: all work so far, without protected files: "+strings.Join(bad, ", "))
+		"commit-tree", tree, "-p", parent, "-m", "factory-worker: all work so far, without protected files: "+quoteAll(bad))
 	if err != nil {
 		return "", err
 	}
-	r.logf("the rescue commit leaves out protected files: %s", strings.Join(bad, ", "))
+	r.logf("the rescue commit leaves out protected files: %s", quoteAll(bad))
 	return clean, nil
 }
 
@@ -623,19 +616,13 @@ func (r *buildRun) checkWork(ctx context.Context, a *buildAnswer, round int) (st
 	if head == r.start {
 		return "", "", []string{"You reported done but made no commit. Commit your work, or report skipped with a reason."}, nil
 	}
-	changed, err := w.gitOut(ctx, r.repo, "diff", "--no-ext-diff", "--name-only", "--no-renames", r.start, head)
+	bad, err := r.protectedChanges(ctx, r.start, head)
 	if err != nil {
 		return "", "", nil, err
 	}
-	var bad []string
-	for _, f := range strings.Split(changed, "\n") {
-		if f != "" && protectedPath(f) && !r.allowedPath(f) {
-			bad = append(bad, f)
-		}
-	}
 	if len(bad) > 0 {
-		r.logf("work changes protected files, not pushed: %s", strings.Join(bad, ", "))
-		return "", "", []string{"Your work changes files that run outside the box by themselves, which this project does not allow: " + strings.Join(bad, ", ") +
+		r.logf("work changes protected files, not pushed: %s", quoteAll(bad))
+		return "", "", []string{"Your work changes files that run outside the box by themselves, which this project does not allow: " + quoteAll(bad) +
 			". Nothing was pushed. Undo these changes with a new commit, and report again."}, nil
 	}
 	tested := "No test command: " + a.NoTestReason
@@ -732,6 +719,34 @@ func (r *buildRun) runTest(ctx context.Context, commit, command string) (bool, s
 	}
 	r.logf("test %s: exit %d", map[bool]string{true: "passed", false: "failed"}[e.OK], e.Exit)
 	return e.OK, out, nil
+}
+
+// protectedChanges lists the files changed from one commit to another
+// that are protected and not allowed (WK-43). Names are read with -z:
+// without it git quotes names with special or non-ASCII characters, and
+// a quoted name would not match.
+func (r *buildRun) protectedChanges(ctx context.Context, from, to string) ([]string, error) {
+	out, err := r.w.gitRaw(ctx, r.repo, nil, "diff", "-z", "--no-ext-diff", "--name-only", "--no-renames", from, to)
+	if err != nil {
+		return nil, err
+	}
+	var bad []string
+	for _, f := range strings.Split(out, "\x00") {
+		if f != "" && protectedPath(f) && !r.allowedPath(f) {
+			bad = append(bad, f)
+		}
+	}
+	return bad, nil
+}
+
+// quoteAll shows file names safely in a message: a newline in a name
+// can't start a new line.
+func quoteAll(names []string) string {
+	q := make([]string, len(names))
+	for i, n := range names {
+		q[i] = strconv.Quote(n)
+	}
+	return strings.Join(q, ", ")
 }
 
 func (r *buildRun) allowedPath(f string) bool {

@@ -412,6 +412,13 @@ func (w *Worker) gitOut(ctx context.Context, dir string, args ...string) (string
 }
 
 func (w *Worker) gitEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	out, err := w.gitRaw(ctx, dir, env, args...)
+	return strings.TrimSpace(out), err
+}
+
+// gitRaw is gitEnv without trimming, for -z output, where a space at
+// either end belongs to a file name.
+func (w *Worker) gitRaw(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	full := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true",
@@ -428,7 +435,7 @@ func (w *Worker) gitEnv(ctx context.Context, dir string, env []string, args ...s
 		}
 		return "", fmt.Errorf("git %s failed: %s", args[0], lastLines(msg, 3))
 	}
-	return strings.TrimSpace(string(out)), nil
+	return string(out), nil
 }
 
 // canBuild says whether the worker may ask for build tasks: it has a box

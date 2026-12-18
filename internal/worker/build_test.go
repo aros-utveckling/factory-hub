@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -388,6 +389,52 @@ func TestC35_ProtectedFiles(t *testing.T) {
 	}
 	if got := b.shOut(2); !strings.Contains(got, " D .github/workflows/ci.yml") {
 		t.Errorf("the next run did not see the workflow left out: %q", got)
+	}
+}
+
+// oddNames are file names git quotes in its lists: a non-ASCII letter,
+// a space, a quote, a tab and a newline.
+var oddNames = []string{"bygg-ö.yml", "a b.yml", "q\"uote.yml", "t\tab.yml", "n\nl.yml"}
+
+// C35 with odd names: git quotes them, and a quoted name must not slip
+// past the protected list, on the epic branch or the rescue branch.
+func TestC35_ProtectedOddNames(t *testing.T) {
+	sh := "mkdir -p .github/workflows src && "
+	for _, n := range oddNames {
+		sh += "printf 'on: push' > \"$(printf '.github/workflows/" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(n, "\"", "\\042"), "\t", "\\t"), "\n", "\\n") + "')\" && "
+	}
+	sh += "printf 'x' > 'src/spel ö.js' && git add -A && git commit -qm odd"
+	b := newBoxEnv(t,
+		run{Sh: sh, Output: doneAnswer("true")},
+		run{Output: map[string]any{"outcome": "failed", "summary": "it needs the workflows"}},
+	)
+	b.start(b.boxConfig())
+	_, ids := b.epic("epic/e1", "CI")
+	b.waitState(ids[0], 90*time.Second, store.TaskFailed, store.TaskDone)
+	if tip := b.branchTip("epic/e1"); tip != "" {
+		t.Errorf("work with protected odd names was pushed to the epic branch: %v", b.treeNames(tip))
+	}
+	calls := b.boxCalls()
+	if len(calls) < 2 {
+		t.Fatalf("Claude was not told\n%s", b.log.String())
+	}
+	for _, n := range oddNames {
+		if q := strconv.Quote(".github/workflows/" + n); !strings.Contains(calls[1].Stdin, q) {
+			t.Errorf("Claude was not told about %s", q)
+		}
+	}
+	rescue := "factory/t" + itoa(ids[0])
+	if b.branchTip(rescue) == "" {
+		t.Fatalf("no rescue branch\n%s", b.log.String())
+	}
+	names := b.treeNames(rescue)
+	for _, n := range oddNames {
+		if names[".github/workflows/"+n] {
+			t.Errorf("the rescue branch holds %q", ".github/workflows/"+n)
+		}
+	}
+	if !names["src/spel ö.js"] {
+		t.Errorf("the rescue branch lacks the ordinary file: %v", names)
 	}
 }
 
