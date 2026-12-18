@@ -1,0 +1,12 @@
+# The box image for build tasks: Playwright's browsers (Chromium and
+# Firefox), git, Claude Code at a fixed version, and bubblewrap and socat
+# for Claude Code's command sandbox. uid 1000 is the box user.
+# Build and pin it as the worker doc says; its digest goes in the local
+# box settings, never here.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
+RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap socat git libcap2-bin procps ca-certificates && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /ms-playwright/webkit* \
+ && npm install -g @anthropic-ai/claude-code@2.1.352 && npm cache clean --force
+RUN id 1000 || useradd -u 1000 -m box
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm_config_ignore_scripts=true \
+    MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_DISABLE_UTILITY_SANDBOX=1

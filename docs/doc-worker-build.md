@@ -7,7 +7,7 @@ A `build` run gives Claude a shell and write access, so it runs in a rootless Po
 | Step | How |
 |---|---|
 | Podman and passt | `sudo pacman -S podman passt` (rootless; the worker runs as your own user) |
-| Image | built from Playwright `v1.66.1-noble` plus `git`, `bubblewrap`, `socat`, Claude Code pinned to one version, uid 1000. Claude Code's command sandbox needs `bubblewrap` and `socat`. |
+| Image | `deploy/worker-box/Containerfile`: Playwright `v1.66.1-noble` plus `git`, `bubblewrap`, `socat`, Claude Code pinned to one version, uid 1000. Build with `podman build -t localhost/factory-box:<tag> deploy/worker-box`, then `podman images --digests localhost/factory-box`, and put `localhost/factory-box@sha256:<digest>` in the box settings. Digests live only there. |
 | Box token | `CLAUDE_CONFIG_DIR=… claude setup-token`, put it in `FACTORY_WORKER_BOX_TOKEN`. Use a token of its own, not `CLAUDE_CODE_OAUTH_TOKEN`. |
 | Box settings | a JSON file named by `FACTORY_WORKER_BOXES`, below |
 | Worker | `make build` makes a static `factory-worker`; it is also mounted read-only in each box as box-init |
