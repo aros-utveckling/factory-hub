@@ -23,8 +23,7 @@ const (
 )
 
 // Task kinds (req-task-queue.md, "Task kinds"). This hub hands out write,
-// plan, split and check tasks. It creates build tasks but gives them to no
-// worker yet.
+// plan, split, check and build tasks.
 const (
 	KindWrite = "write"
 	KindPlan  = "plan"
@@ -35,7 +34,7 @@ const (
 
 // claimableKinds are the kinds this hub hands out. A claim naming another
 // kind gets nothing of it (TQ-62).
-var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck}
+var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild}
 
 // Run outcomes.
 const (
@@ -84,6 +83,10 @@ type Run struct {
 	// back (TQ-61). AvailableAt may be empty.
 	GiveBackReason string
 	AvailableAt    string
+	// SkipReason is set when the run skipped its task (TQ-50); the outcome
+	// is then success. TrySteps is how to try the epic, if it said (TQ-63).
+	SkipReason string
+	TrySteps   string
 }
 
 // TaskEvent is one task state change.
@@ -246,6 +249,7 @@ type Claim struct {
 	Write       *WriteContext     // kind write (RQ-23)
 	Plan        *PlanContext      // kind plan (RQ-8)
 	Breakdown   *BreakdownContext // kinds split and check (TQ-34)
+	Build       *BuildContext     // kind build (TQ-34)
 }
 
 // ClaimRequest is what a worker says with a claim (TQ-62): the kinds it
@@ -312,8 +316,12 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 			strings.Join(req.Kinds, ","), strings.TrimSpace(req.Reason), req.Until, workerID); err != nil {
 			return err
 		}
-		err := tx.QueryRow(`SELECT id FROM runs WHERE worker_id = ? AND slot = 'work' AND ended_at IS NULL`, workerID).Scan(&runID)
+		var heldTask int64
+		err := tx.QueryRow(`SELECT id, task_id FROM runs WHERE worker_id = ? AND slot = 'work' AND ended_at IS NULL`, workerID).Scan(&runID, &heldTask)
 		if err == nil {
+			if _, err := deliverComments(tx, heldTask, runID); err != nil {
+				return err
+			}
 			return markReceived(tx, runID)
 		}
 		if err != sql.ErrNoRows {
@@ -338,6 +346,9 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 			return err
 		}
 		if err := markReceived(tx, runID); err != nil {
+			return err
+		}
+		if _, err := deliverComments(tx, taskID, runID); err != nil { // TQ-48: a claim gets them all
 			return err
 		}
 		if kind == KindPlan {
@@ -475,6 +486,10 @@ func (s *Store) claimContent(runID int64) (*Claim, error) {
 		if c.Breakdown, err = s.breakdownContext(task); err != nil {
 			return nil, err
 		}
+	case KindBuild:
+		if c.Build, err = s.buildContext(task); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }
@@ -503,13 +518,21 @@ func endedReason(outcome string) string {
 	return "already_reported"
 }
 
-// Renew extends a lease by one full lease length from now (TQ-13).
-func (s *Store) Renew(workerID, runID int64) (time.Time, error) {
+// Renewal is a renewed lease's end and the comments added since the
+// worker last got them (TQ-13, TQ-48).
+type Renewal struct {
+	End      time.Time
+	Comments []Comment
+}
+
+// Renew extends a lease by one full lease length from now (TQ-13), and
+// hands over comments no run has got yet (TQ-48).
+func (s *Store) Renew(workerID, runID int64) (Renewal, error) {
 	limits, err := s.Limits()
 	if err != nil {
-		return time.Time{}, err
+		return Renewal{}, err
 	}
-	var end time.Time
+	var rn Renewal
 	err = s.write(func(tx *sql.Tx) error {
 		now := s.Now()
 		if err := expireLeases(tx, now, limits); err != nil {
@@ -522,13 +545,16 @@ func (s *Store) Renew(workerID, runID int64) (time.Time, error) {
 		if run.EndedAt != "" {
 			return &RunEndedError{Reason: endedReason(run.Outcome)}
 		}
-		end = now.Add(limits.LeaseLength)
-		if _, err := tx.Exec(`UPDATE runs SET lease_end = ? WHERE id = ?`, ts(end), runID); err != nil {
+		rn.End = now.Add(limits.LeaseLength)
+		if _, err := tx.Exec(`UPDATE runs SET lease_end = ? WHERE id = ?`, ts(rn.End), runID); err != nil {
+			return err
+		}
+		if rn.Comments, err = deliverComments(tx, task.ID, runID); err != nil {
 			return err
 		}
 		return touchSessionOfTask(tx, task.ID, ts(now))
 	})
-	return end, err
+	return rn, err
 }
 
 // Report is a worker's report on a run (TQ-15).
@@ -548,6 +574,13 @@ type Report struct {
 	// check (TQ-55)
 	Findings []FindingInput `json:"findings,omitempty"`
 	Verdicts []VerdictInput `json:"verdicts,omitempty"`
+	// build. A success with a skip reason skips the task (TQ-50).
+	SkipReason     string               `json:"skip_reason,omitempty"`
+	CommentAnswers []CommentAnswerInput `json:"comment_answers,omitempty"` // TQ-49
+	TaskChange     *TaskChangeInput     `json:"task_change,omitempty"`     // TQ-3
+	NewTasks       []NewTaskInput       `json:"new_tasks,omitempty"`       // TQ-31
+	TestCommand    *string              `json:"test_command,omitempty"`    // RQ-30
+	TrySteps       string               `json:"try_steps,omitempty"`       // TQ-63
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -557,6 +590,8 @@ type ReportAnswer struct {
 	RunID     int64  `json:"run_id"`
 	TaskState string `json:"task_state"`
 	Drafts    []int  `json:"draft_numbers,omitempty"`
+	// NewTasks maps the keys of a build report's new tasks to their IDs.
+	NewTasks map[string]int64 `json:"new_task_ids,omitempty"`
 }
 
 // Hash is the identity of a report, so a resent one can be recognised.
@@ -612,6 +647,8 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				problems, err = acceptSplit(tx, task, &rep, who, ts(now))
 			case KindCheck:
 				problems, err = acceptCheck(tx, task, &rep, who, ts(now))
+			case KindBuild:
+				a.NewTasks, problems, err = acceptBuild(tx, task, runID, &rep, who, ts(now))
 			default:
 				err = fmt.Errorf("no report rule for kind %s", task.Kind)
 			}
@@ -652,12 +689,30 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = ?, summary = ?, commit_sha = ?, report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
-			ts(now), rep.Outcome, rep.Summary, rep.Commit, hash, string(answer), runID); err != nil {
+		if _, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = ?, summary = ?, commit_sha = ?, skip_reason = ?, try_steps = ?,
+			report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
+			ts(now), rep.Outcome, rep.Summary, rep.Commit, rep.SkipReason, rep.TrySteps, hash, string(answer), runID); err != nil {
 			return err
 		}
 		return touchSessionOfTask(tx, task.ID, ts(now))
 	})
+	var pending *CommentsError
+	if errors.As(err, &pending) {
+		// TQ-49: the refused report changes nothing, but the comments it
+		// returns now count as delivered to this run.
+		if derr := s.write(func(tx *sql.Tx) error {
+			_, err := tx.Exec(`UPDATE task_comments SET delivered_run = ? WHERE delivered_run IS NULL AND task_id = (SELECT task_id FROM runs WHERE id = ?)`, runID, runID)
+			return err
+		}); derr != nil {
+			return nil, derr
+		}
+		for i := range pending.Comments {
+			if pending.Comments[i].DeliveredRun == 0 {
+				pending.Comments[i].DeliveredRun = runID
+			}
+		}
+		return nil, pending
+	}
 	var late errLate
 	if errors.As(err, &late) {
 		// TQ-21: keep the first late report from the run's own worker.
@@ -782,12 +837,18 @@ func checkReport(kind string, rep *Report) []string {
 	if rep.Outcome == OutcomeFailure && len(rep.Drafts) > 0 {
 		p = append(p, "a failure report cannot carry drafts")
 	}
+	if kind == KindBuild && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
+		p = append(p, checkBuildFields(rep)...)
+	}
 	// Each kind's own fields belong in its own reports only.
 	has := map[string]bool{
 		KindWrite: rep.Reply != "" || len(rep.Drafts) > 0,
 		KindPlan:  len(rep.Epics) > 0 || len(rep.NotCovered) > 0,
 		KindSplit: rep.Approach != "" || len(rep.Tasks) > 0 || len(rep.Answers) > 0,
 		KindCheck: len(rep.Findings) > 0 || len(rep.Verdicts) > 0,
+	}
+	if kind != KindBuild && (rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "") {
+		p = append(p, fmt.Sprintf("this %s report carries fields of a build report", kind))
 	}
 	for k, set := range has {
 		if set && (k != kind || rep.Outcome == OutcomeFailure) {
@@ -903,11 +964,11 @@ func queryTasks(q querier, query string, args ...any) ([]Task, error) {
 	return out, rows.Err()
 }
 
-const runCols = `id, task_id, worker_id, slot, started_at, lease_end, COALESCE(ended_at, ''), outcome, summary, commit_sha, late_at, late_report, give_back_reason, available_at`
+const runCols = `id, task_id, worker_id, slot, started_at, lease_end, COALESCE(ended_at, ''), outcome, summary, commit_sha, late_at, late_report, give_back_reason, available_at, skip_reason, try_steps`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
-	err := row.Scan(&r.ID, &r.TaskID, &r.WorkerID, &r.Slot, &r.StartedAt, &r.LeaseEnd, &r.EndedAt, &r.Outcome, &r.Summary, &r.Commit, &r.LateAt, &r.LateReport, &r.GiveBackReason, &r.AvailableAt)
+	err := row.Scan(&r.ID, &r.TaskID, &r.WorkerID, &r.Slot, &r.StartedAt, &r.LeaseEnd, &r.EndedAt, &r.Outcome, &r.Summary, &r.Commit, &r.LateAt, &r.LateReport, &r.GiveBackReason, &r.AvailableAt, &r.SkipReason, &r.TrySteps)
 	return r, err
 }
 

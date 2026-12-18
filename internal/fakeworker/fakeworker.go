@@ -126,6 +126,7 @@ type Claim struct {
 	Plan  json.RawMessage `json:"plan"`
 	Split json.RawMessage `json:"split"`
 	Check json.RawMessage `json:"check"`
+	Build json.RawMessage `json:"build"`
 }
 
 // Test is a test in a claim or a draft. Number 0 means new.
@@ -163,6 +164,32 @@ type Report struct {
 	// check
 	Findings []Finding `json:"findings,omitempty"`
 	Verdicts []Verdict `json:"verdicts,omitempty"`
+	// build
+	SkipReason     string          `json:"skip_reason,omitempty"`
+	CommentAnswers []CommentAnswer `json:"comment_answers,omitempty"`
+	TaskChange     *TaskChange     `json:"task_change,omitempty"`
+	NewTasks       []NewTask       `json:"new_tasks,omitempty"`
+	TestCommand    *string         `json:"test_command,omitempty"`
+	TrySteps       string          `json:"try_steps,omitempty"`
+}
+
+// CommentAnswer answers a comment in a build report.
+type CommentAnswer struct {
+	Comment int64  `json:"comment"`
+	Answer  string `json:"answer"`
+}
+
+// TaskChange changes the reporting task's brief and criteria.
+type TaskChange struct {
+	Brief    string `json:"brief"`
+	Criteria string `json:"criteria"`
+	Reason   string `json:"reason"`
+}
+
+// NewTask is a build task a build report adds.
+type NewTask struct {
+	DraftTask
+	DependsOnTasks []int64 `json:"depends_on_tasks,omitempty"`
 }
 
 // Epic is a proposed epic in a plan report.

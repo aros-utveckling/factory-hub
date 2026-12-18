@@ -20,6 +20,52 @@ type claimReply struct {
 	Plan        *planTaskJSON  `json:"plan,omitempty"`
 	Split       *breakdownJSON `json:"split,omitempty"`
 	Check       *breakdownJSON `json:"check,omitempty"`
+	Build       *buildJSON     `json:"build,omitempty"`
+}
+
+// buildJSON is a build claim's content (TQ-34, TQ-48, TQ-60).
+type buildJSON struct {
+	Epic         epicJSON          `json:"epic"`
+	Approach     string            `json:"approach"`
+	Requirements []requirementJSON `json:"requirements"`
+	Title        string            `json:"title"`
+	Brief        string            `json:"brief"`
+	Criteria     string            `json:"criteria"`
+	Tests        string            `json:"tests"`
+	Capabilities []string          `json:"capabilities"`
+	Comments     []commentJSON     `json:"comments"`
+	Dependencies []dependencyJSON  `json:"dependencies"`
+	TestCommand  string            `json:"test_command"`
+	Instruction  string            `json:"instruction"`
+}
+
+// commentJSON is a comment on a build task. Answer is set once a report
+// answered it; such a comment needs no new answer.
+type commentJSON struct {
+	ID     int64  `json:"id"`
+	Text   string `json:"text"`
+	At     string `json:"at"`
+	Answer string `json:"answer,omitempty"`
+}
+
+type dependencyJSON struct {
+	TaskID      int64    `json:"task_id"`
+	Title       string   `json:"title"`
+	State       string   `json:"state"`
+	Summaries   []string `json:"summaries"`
+	SkipReasons []string `json:"skip_reasons"`
+}
+
+func commentsToJSON(cs []store.Comment) []commentJSON {
+	out := []commentJSON{}
+	for _, c := range cs {
+		cj := commentJSON{ID: c.ID, Text: c.Body, At: apiTime(c.At)}
+		if c.Answer != nil {
+			cj.Answer = c.Answer.Text
+		}
+		out = append(out, cj)
+	}
+	return out
 }
 
 // planTaskJSON is a plan claim's content (RQ-8). Each requirement holds
@@ -231,6 +277,20 @@ func claimJSON(c *store.Claim) claimReply {
 			pj.Rejected = append(pj.Rejected, rejectedJSON{Number: r.Number, Goal: r.Goal, Feedback: r.Feedback})
 		}
 		out.Plan = pj
+	}
+	if b := c.Build; b != nil {
+		bj := &buildJSON{Epic: epicToJSON(b.Epic), Approach: b.Approach, Requirements: []requirementJSON{},
+			Title: c.Task.Title, Brief: c.Task.Brief, Criteria: c.Task.Criteria, Tests: c.Task.Tests,
+			Capabilities: nonNil(b.Capabilities), Comments: commentsToJSON(b.Comments), Dependencies: []dependencyJSON{},
+			TestCommand: b.TestCommand, Instruction: b.Instruction}
+		for _, r := range b.Requirements {
+			bj.Requirements = append(bj.Requirements, requirementToJSON(r))
+		}
+		for _, d := range b.Dependencies {
+			bj.Dependencies = append(bj.Dependencies, dependencyJSON{TaskID: d.TaskID, Title: d.Title, State: d.State,
+				Summaries: nonNil(d.Summaries), SkipReasons: nonNil(d.SkipReasons)})
+		}
+		out.Build = bj
 	}
 	if b := c.Breakdown; b != nil {
 		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,

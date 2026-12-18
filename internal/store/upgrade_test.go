@@ -212,4 +212,9 @@ func TestA24UpgradeFrom020(t *testing.T) {
 	if c, err := s.Claim(1, token020, ClaimRequest{Kinds: []string{KindWrite, KindPlan, KindSplit, KindCheck}}); err != nil || c != nil {
 		t.Fatalf("a 0.2.0 claim got %+v %v, want no task", c, err)
 	}
+	// A 0.3.0 worker gets the ready build task, made by 0.2.0.
+	c, err = s.Claim(1, token020, ClaimRequest{Kinds: []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild}})
+	if err != nil || c == nil || c.Task.ID != 4 || c.Build == nil || c.Build.Approach != "One page, plain scripts." {
+		t.Fatalf("build claim after upgrade: %+v %v", c, err)
+	}
 }

@@ -31,6 +31,8 @@ type apiError struct {
 	Error    string   `json:"error"`
 	Reason   string   `json:"reason"`
 	Problems []string `json:"problems,omitempty"`
+	// Comments come with a build report refused for comments (TQ-49).
+	Comments []commentJSON `json:"comments,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -161,17 +163,20 @@ func (s *Server) handleAPIRenew(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	end, err := s.store.Renew(wk.ID, runID)
+	rn, err := s.store.Renew(wk.ID, runID)
 	if err != nil {
 		apiRunError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, renewJSON{RunID: runID, LeaseEnd: end.UTC().Format(time.RFC3339)})
+	writeJSON(w, http.StatusOK, renewJSON{RunID: runID, LeaseEnd: rn.End.UTC().Format(time.RFC3339), Comments: commentsToJSON(rn.Comments)})
 }
 
+// renewJSON is a renewal's answer. Comments are those added since the
+// worker last got them (TQ-48); empty for most renewals.
 type renewJSON struct {
-	RunID    int64  `json:"run_id"`
-	LeaseEnd string `json:"lease_end"`
+	RunID    int64         `json:"run_id"`
+	LeaseEnd string        `json:"lease_end"`
+	Comments []commentJSON `json:"comments"`
 }
 
 // handleAPIReport takes a success or failure report (TQ-15).
@@ -252,7 +257,11 @@ func apiRunID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func apiRunError(w http.ResponseWriter, err error) {
 	var ended *store.RunEndedError
 	var verr *store.ValidationError
+	var pending *store.CommentsError
 	switch {
+	case errors.As(err, &pending):
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "refused: answer these comments first; nothing changed and the task is still running",
+			Problems: pending.Problems, Comments: commentsToJSON(pending.Comments)})
 	case errors.As(err, &ended):
 		reasons := map[string]string{
 			"expired":          "the lease expired before this request",

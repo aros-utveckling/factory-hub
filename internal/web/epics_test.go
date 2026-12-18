@@ -283,10 +283,10 @@ func TestA52_OnlyMinorFindingsCreateBuildTasks(t *testing.T) {
 	if states["Skeleton"] != store.TaskReady || states["Saving"] != store.TaskWaiting || states["Menu"] != store.TaskWaiting {
 		t.Fatalf("states: %v", states)
 	}
-	// No worker gets them in this slice.
+	// Only a worker that asks for build gets one, and only the ready one.
 	s.noTask(s.wk)
-	if c, _, _ := s.wk.ClaimKinds(0, []string{"build"}, "", ""); c != nil {
-		t.Fatal("a build task was handed out")
+	if c, _, _ := s.wk.ClaimKinds(0, []string{"build"}, "", ""); c == nil || c.TaskID != states2id(builds, "Skeleton") {
+		t.Fatalf("a build claim got %+v, want the Skeleton task", c)
 	}
 	detail, _ := s.st.TaskDetail(builds[0].ID)
 	page := s.get("/tasks/" + itoa(builds[0].ID)).Body.String()

@@ -15,6 +15,10 @@
   <div class="card__body">
     <h3>Brief</h3><div class="pre">{{$t.Brief}}</div>
     <h3>Acceptance criteria</h3><div class="pre">{{$t.Criteria}}</div>
+    {{with .Changes}}<h3>Earlier versions</h3><ul class="list">{{range .}}<li class="list-row"><span class="list-row__main">
+      <div class="list-row__meta">changed by run {{.RunID}} at {{.At}}: {{.Reason}}</div>
+      <div class="pre"><strong>Brief before:</strong> {{.OldBrief}}</div><div class="pre"><strong>Criteria before:</strong> {{.OldCriteria}}</div>
+    </span></li>{{end}}</ul>{{end}}
     {{if $t.Tests}}<h3>Tests it adds</h3><div class="pre">{{$t.Tests}}</div>{{end}}
     <p class="muted">Priority {{$t.Priority}}{{if .Detail.DependsOn}} · depends on {{range .Detail.DependsOn}}<a href="/tasks/{{.ID}}">#{{.ID}} {{.Title}}</a> {{template "state" .State}} {{end}}{{end}}{{if .Detail.Capabilities}} · needs {{range .Detail.Capabilities}}<span class="chip">{{.}}</span> {{end}}{{end}}</p>
   </div>
@@ -41,7 +45,8 @@
   <div class="table-wrap"><table class="table">
     <thead><tr><th>Run</th><th>Worker</th><th>Started</th><th>Lease end</th><th>Ended</th><th>Outcome</th><th>Summary</th><th>Commit</th></tr></thead>
     <tbody>{{range .Runs}}
-      <tr><td class="num">{{.ID}}</td><td>{{index $.Names (workerActor .WorkerID)}}</td><td class="num">{{.StartedAt}}</td><td class="num">{{.LeaseEnd}}</td><td class="num">{{.EndedAt}}</td><td>{{if .Outcome}}{{.Outcome}}{{else}}<span class="badge badge--accent">active</span>{{end}}</td><td class="pre">{{.Summary}}{{if .GiveBackReason}}Gave back: {{.GiveBackReason}}{{if .AvailableAt}} (available {{when .AvailableAt}}){{end}}{{end}}</td><td>{{.Commit}}</td></tr>
+      <tr><td class="num">{{.ID}}</td><td>{{index $.Names (workerActor .WorkerID)}}</td><td class="num">{{.StartedAt}}</td><td class="num">{{.LeaseEnd}}</td><td class="num">{{.EndedAt}}</td><td>{{if .Outcome}}{{.Outcome}}{{else}}<span class="badge badge--accent">active</span>{{end}}</td><td class="pre">{{.Summary}}{{if .SkipReason}}
+Skipped: {{.SkipReason}}{{end}}{{if .GiveBackReason}}Gave back: {{.GiveBackReason}}{{if .AvailableAt}} (available {{when .AvailableAt}}){{end}}{{end}}</td><td>{{.Commit}}</td></tr>
       {{if .LateAt}}<tr><td></td><td colspan="7" class="muted">Late result at {{.LateAt}}: <span class="pre">{{.LateReport}}</span></td></tr>{{end}}
     {{end}}</tbody>
   </table></div>

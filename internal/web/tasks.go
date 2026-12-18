@@ -20,6 +20,7 @@ type taskData struct {
 	Detail   store.TaskDetail
 	Plan     []int64 // a plan task's requirement numbers
 	Comments []store.Comment
+	Changes  []store.TaskChange
 	// CanComment is set for a build or fix task that takes comments (TQ-47).
 	CanComment bool
 }
@@ -60,7 +61,9 @@ func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, pr
 		}
 	}
 	if err == nil && t.Kind == store.KindBuild {
-		data.Comments, err = s.store.Comments(id)
+		if data.Comments, err = s.store.Comments(id); err == nil {
+			data.Changes, err = s.store.TaskChanges(id)
+		}
 		switch t.State {
 		case store.TaskWaiting, store.TaskReady, store.TaskRunning, store.TaskFailed:
 			data.CanComment = true

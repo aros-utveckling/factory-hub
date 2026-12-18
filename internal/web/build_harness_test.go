@@ -42,3 +42,13 @@ func (s planSetup) addBuildTask(e store.Epic, title string) store.Task {
 	id, _ := res.LastInsertId()
 	return s.task(id)
 }
+
+// states2id finds a task's ID by its title.
+func states2id(tasks []store.Task, title string) int64 {
+	for _, t := range tasks {
+		if t.Title == title {
+			return t.ID
+		}
+	}
+	return 0
+}

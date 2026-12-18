@@ -58,7 +58,9 @@ func (s *Store) AddComment(taskID int64, body, who string) (int64, error) {
 }
 
 // Comments returns a task's comments with their answers, oldest first.
-func (s *Store) Comments(taskID int64) ([]Comment, error) { return loadComments(s.db, `c.task_id = ?`, taskID) }
+func (s *Store) Comments(taskID int64) ([]Comment, error) {
+	return loadComments(s.db, `c.task_id = ?`, taskID)
+}
 
 func loadComments(q querier, where string, args ...any) ([]Comment, error) {
 	rows, err := q.Query(`SELECT c.id, c.task_id, c.body, c.at, c.who, COALESCE(c.delivered_run, 0),
