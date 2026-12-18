@@ -326,6 +326,10 @@ func (r *buildRun) pushRescue(ctx context.Context, take bool) error {
 	if key == r.pushedKey {
 		return nil
 	}
+	// Nothing new since the start: there is nothing to keep.
+	if startKey, err := r.w.gitOut(ctx, r.repo, "rev-parse", r.start+"^{tree}", r.start); err == nil && key == startKey && r.pushed == "" && !r.resumed {
+		return nil
+	}
 	if err := r.w.safeGit(ctx, r.repo, "push", "--no-verify", "--force", "origin", push+":refs/heads/"+r.rescue); err != nil {
 		r.logf("could not push the rescue branch: %v", err)
 		return err

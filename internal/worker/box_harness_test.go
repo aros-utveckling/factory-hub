@@ -19,7 +19,7 @@ import (
 
 // Box checks use a real box and a fake Claude (reqs/req-worker-build.md).
 // The image is the one built for the snake project, fixed by digest.
-const boxImage = "localhost/factory-box-snake@sha256:ab9969646c4dab77b397d8aec33c56f44afab8debeb9513e2e7aed497eb89136"
+const boxImage = "localhost/factory-box-snake@sha256:9c568536a77c1a9559c155b4b357e2b33567af17253e3317fab6549442ac6aa7"
 
 // boxToken stands in for FACTORY_WORKER_BOX_TOKEN.
 const boxToken = "sk-ant-oat01-box-token-for-tests"

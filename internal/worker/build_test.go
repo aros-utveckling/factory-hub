@@ -514,3 +514,17 @@ func TestWK44_OutOfMemoryKeepsWork(t *testing.T) {
 		t.Errorf("Claude was not killed:\n%s", b.log.String())
 	}
 }
+
+// WK-44: a run that changed nothing leaves no rescue branch.
+func TestWK44_NoWorkNoRescueBranch(t *testing.T) {
+	b := newBoxEnv(t, run{Output: map[string]any{"outcome": "failed", "summary": "could not do it"}})
+	b.start(b.boxConfig())
+	_, ids := b.epic("epic/e1", "First")
+	b.waitRuns(ids[0], 1, 90*time.Second)
+	if b.branchTip("factory/t"+itoa(ids[0])) != "" {
+		t.Error("a rescue branch was pushed for no work")
+	}
+	if strings.Contains(b.runs(ids[0])[0].Summary, "factory/t") {
+		t.Error("the summary names a rescue branch that does not exist")
+	}
+}
