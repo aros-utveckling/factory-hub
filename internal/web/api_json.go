@@ -86,6 +86,7 @@ type planRequirementJSON struct {
 type epicJSON struct {
 	Number             int64                 `json:"number"`
 	State              string                `json:"state"`
+	Title              string                `json:"title"`
 	Goal               string                `json:"goal"`
 	Criteria           string                `json:"criteria"`
 	TestNote           string                `json:"test_note"`
@@ -104,6 +105,7 @@ type epicRequirementJSON struct {
 
 type rejectedJSON struct {
 	Number   int64  `json:"number"`
+	Title    string `json:"title"`
 	Goal     string `json:"goal"`
 	Feedback string `json:"feedback"`
 }
@@ -274,7 +276,7 @@ func claimJSON(c *store.Claim) claimReply {
 			pj.Epics = append(pj.Epics, epicToJSON(e))
 		}
 		for _, r := range c.Plan.Rejected {
-			pj.Rejected = append(pj.Rejected, rejectedJSON{Number: r.Number, Goal: r.Goal, Feedback: r.Feedback})
+			pj.Rejected = append(pj.Rejected, rejectedJSON{Number: r.Number, Title: r.Title, Goal: r.Goal, Feedback: r.Feedback})
 		}
 		out.Plan = pj
 	}
@@ -352,7 +354,7 @@ func planRequirementToJSON(r store.Requirement) planRequirementJSON {
 }
 
 func epicToJSON(e store.Epic) epicJSON {
-	ej := epicJSON{Number: e.Number, State: e.State, Goal: e.Goal, Criteria: e.Criteria, TestNote: e.TestNote, Priority: e.Priority,
+	ej := epicJSON{Number: e.Number, State: e.State, Title: e.Title, Goal: e.Goal, Criteria: e.Criteria, TestNote: e.TestNote, Priority: e.Priority,
 		Branch: e.Branch, Requirements: []epicRequirementJSON{}, DependsOn: []int64{}, RequirementChanged: e.RequirementChanged()}
 	for _, r := range e.Requirements {
 		ej.Requirements = append(ej.Requirements, epicRequirementJSON{Number: r.Number, Version: r.Version, Changed: r.Changed})

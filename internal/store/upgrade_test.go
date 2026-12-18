@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aros-utveckling/factory-hub/internal/clock"
 )
@@ -314,5 +316,41 @@ func TestA24UpgradeFrom030(t *testing.T) {
 	}
 	if _, err := s.SubmitReport(1, 8, Report{Outcome: OutcomeSuccess, Summary: "ok", Reply: "Done."}); err != nil {
 		t.Fatalf("report after upgrade: %v", err)
+	}
+}
+
+// TitleFrom gives the same title as migration 0004 does for old epics.
+func TestA24TitleFromMatchesMigration(t *testing.T) {
+	goals := []string{"Short goal.", "A snake that moves on the board.\nArrow keys steer it.",
+		"Eating food grows the snake and adds a point to the score shown above the board",
+		strings.Repeat("x", 70), "  Spaces around  ", "Ends with a comma right at the cut, then goes on for a while longer",
+		"Åäö " + strings.Repeat("ü", 58) + " end", strings.Repeat("ab ", 30)}
+	sqlText, err := schemaFS.ReadFile("schema/0004_merge.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt := string(sqlText)
+	i := strings.Index(stmt, "UPDATE epics SET title")
+	stmt = stmt[i : i+strings.Index(stmt[i:], "FROM line);")+len("FROM line)")]
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE epics (id INTEGER PRIMARY KEY, goal TEXT, title TEXT NOT NULL DEFAULT '')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range goals {
+		db.Exec(`INSERT INTO epics(goal) VALUES (?)`, g)
+	}
+	if _, err := db.Exec(stmt); err != nil {
+		t.Fatal(err)
+	}
+	for i, g := range goals {
+		var got string
+		db.QueryRow(`SELECT title FROM epics WHERE id = ?`, i+1).Scan(&got)
+		if want := TitleFrom(g); got != want || utf8.RuneCountInString(got) > MaxTitle {
+			t.Errorf("goal %q: migration %q, TitleFrom %q", g, got, want)
+		}
 	}
 }

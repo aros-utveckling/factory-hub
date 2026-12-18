@@ -15,8 +15,8 @@ import (
 func TestA27_EpicNeedsEveryField(t *testing.T) {
 	s := newPlanSetup(t, 1)
 	e := s.propose(epicFor("Goal", 1))[0]
-	full := url.Values{"goal": {"g"}, "criteria": {"c"}, "test_note": {"t"}, "priority": {"3"}, "requirement": {"1"}}
-	for _, drop := range []string{"goal", "criteria", "test_note", "priority", "requirement"} {
+	full := url.Values{"title": {"A title"}, "goal": {"g"}, "criteria": {"c"}, "test_note": {"t"}, "priority": {"3"}, "requirement": {"1"}}
+	for _, drop := range []string{"title", "goal", "criteria", "test_note", "priority", "requirement"} {
 		f := url.Values{}
 		for k, v := range full {
 			if k != drop {
@@ -27,8 +27,20 @@ func TestA27_EpicNeedsEveryField(t *testing.T) {
 			t.Fatalf("saving without %s = %d", drop, w.Code)
 		}
 	}
+	long := url.Values{}
+	for k, v := range full {
+		long[k] = v
+	}
+	long.Set("title", strings.Repeat("é", 61))
+	if w := s.post("/epics/"+itoa(e.ID)+"/edit", long); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("saving a title of 61 characters = %d", w.Code)
+	}
+	full.Set("title", strings.Repeat("é", 60))
 	if w := s.post("/epics/"+itoa(e.ID)+"/edit", full); w.Code != http.StatusSeeOther {
 		t.Fatalf("complete save = %d %s", w.Code, w.Body.String())
+	}
+	if got := s.epic(e.ID); got.Title != strings.Repeat("é", 60) || got.Branch != e.Branch {
+		t.Fatalf("after the save: title %q, branch %q (was %q)", got.Title, got.Branch, e.Branch)
 	}
 }
 
@@ -53,13 +65,13 @@ func TestA26_OnlyTheHumanDecidesOnEpics(t *testing.T) {
 	}
 
 	// Proposed: edit everything, prioritise, approve.
-	s.mustPost("/epics/"+itoa(e1.ID)+"/edit", url.Values{"goal": {"First, edited"}, "criteria": {"c"}, "test_note": {"t"}, "priority": {"5"}, "requirement": {"1"}})
+	s.mustPost("/epics/"+itoa(e1.ID)+"/edit", url.Values{"title": {"First"}, "goal": {"First, edited"}, "criteria": {"c"}, "test_note": {"t"}, "priority": {"5"}, "requirement": {"1"}})
 	s.mustPost("/epics/"+itoa(e1.ID)+"/approve", nil)
 	if e := s.epic(e1.ID); e.State != store.EpicApproved || e.Goal != "First, edited" || e.Priority != 5 {
 		t.Fatalf("after edit and approve: %+v", e)
 	}
 	// Approved: only priority and dependencies change.
-	s.mustPost("/epics/"+itoa(e1.ID)+"/edit", url.Values{"goal": {"ignored"}, "priority": {"2"}, "depends_on": {itoa(e2.Number)}})
+	s.mustPost("/epics/"+itoa(e1.ID)+"/edit", url.Values{"title": {"First"}, "goal": {"ignored"}, "priority": {"2"}, "depends_on": {itoa(e2.Number)}})
 	if e := s.epic(e1.ID); e.Goal != "First, edited" || e.Priority != 2 || len(e.DependsOn) != 1 {
 		t.Fatalf("approved edit: %+v", e)
 	}
@@ -79,7 +91,7 @@ func TestA26_OnlyTheHumanDecidesOnEpics(t *testing.T) {
 		t.Fatal("not paused")
 	}
 	s.mustPost("/epics/"+itoa(e3.ID)+"/resume", nil)
-	s.mustPost("/epics/"+itoa(e3.ID)+"/edit", url.Values{"priority": {"4"}, "depends_on": {itoa(e1.Number)}})
+	s.mustPost("/epics/"+itoa(e3.ID)+"/edit", url.Values{"title": {"Third"}, "priority": {"4"}, "depends_on": {itoa(e1.Number)}})
 	if e := s.epic(e3.ID); e.State != store.EpicActive || e.Priority != 4 || len(e.DependsOn) != 0 {
 		t.Fatalf("active epic: %+v", e)
 	}
@@ -196,11 +208,11 @@ func TestA44_EpicDependencyHoldsTheSplit(t *testing.T) {
 	if st := s.tasksOf(es[0].ID, "split")[0].State; st != store.TaskReady {
 		t.Fatalf("E's split is %s", st)
 	}
-	if w := s.post("/epics/"+itoa(es[0].ID)+"/edit", url.Values{"priority": {"3"}, "depends_on": {itoa(es[1].Number)}}); w.Code != http.StatusUnprocessableEntity {
+	if w := s.post("/epics/"+itoa(es[0].ID)+"/edit", url.Values{"title": {"E"}, "priority": {"3"}, "depends_on": {itoa(es[1].Number)}}); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("circular edit = %d", w.Code)
 	}
 	// Removing the dependency by an edit frees the split (TQ-5).
-	s.mustPost("/epics/"+itoa(es[1].ID)+"/edit", url.Values{"priority": {"3"}})
+	s.mustPost("/epics/"+itoa(es[1].ID)+"/edit", url.Values{"title": {"F"}, "priority": {"3"}})
 	if st := s.tasksOf(es[1].ID, "split")[0].State; st != store.TaskReady {
 		t.Fatalf("F's split is %s after removing the dependency", st)
 	}
@@ -476,5 +488,28 @@ func TestA43_WorkersPageShowsPlanningRun(t *testing.T) {
 	page := s.get("/workers").Body.String()
 	if !strings.Contains(page, "#"+itoa(c.TaskID)+" plan") {
 		t.Fatal("workers page does not show the plan task")
+	}
+}
+
+// TestA27_PlanReportTitle: a plan report without a title, as from a 0.3.0
+// worker, gets one from the goal, cut at a word; one with a title of 61
+// characters is refused.
+func TestA27_PlanReportTitle(t *testing.T) {
+	s := newPlanSetup(t, 2)
+	s.mustPost("/projects/"+itoa(s.pid)+"/plan", url.Values{"requirement": {"1", "2"}})
+	c := s.claim("plan")
+	long := epicFor("Long", 1)
+	long.Title = strings.Repeat("x", 61)
+	s.refused(c, fakeworker.Report{Outcome: "success", Summary: "planned", Epics: []fakeworker.Epic{long, epicFor("Other", 2)}})
+	goal := "Eating food grows the snake and adds a point to the score shown above the board\nMore text."
+	given := epicFor("Given", 2)
+	given.Title = "Given title"
+	s.accepted(c, fakeworker.Report{Outcome: "success", Summary: "planned", Epics: []fakeworker.Epic{epicFor(goal, 1), given}})
+	es := s.epics()
+	if es[0].Title != "Eating food grows the snake and adds a point to the score" || es[1].Title != "Given title" {
+		t.Fatalf("titles %q and %q", es[0].Title, es[1].Title)
+	}
+	if es[1].Branch != "epic/2-given-title" {
+		t.Fatalf("a new epic's branch comes from its title: %q", es[1].Branch)
 	}
 }

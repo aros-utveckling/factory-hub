@@ -154,7 +154,7 @@ func (s *Server) handleEpicEdit(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	in := store.EpicInput{Goal: e.Goal, Criteria: e.Criteria, TestNote: e.TestNote, Priority: e.Priority}
+	in := store.EpicInput{Title: e.Title, Goal: e.Goal, Criteria: e.Criteria, TestNote: e.TestNote, Priority: e.Priority}
 	for _, q := range e.Requirements {
 		in.Requirements = append(in.Requirements, q.Number)
 	}
@@ -214,6 +214,7 @@ func (s *Server) handleEpicUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := store.EpicInput{
+		Title:    r.PostFormValue("title"),
 		Goal:     r.PostFormValue("goal"),
 		Criteria: r.PostFormValue("criteria"),
 		TestNote: r.PostFormValue("test_note"),

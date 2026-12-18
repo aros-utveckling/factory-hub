@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The plan, split and check kinds (WK-29). Their runs use the same
@@ -31,6 +32,7 @@ type ClaimRequirement struct {
 type ClaimEpic struct {
 	Number       int64  `json:"number"`
 	State        string `json:"state"`
+	Title        string `json:"title"`
 	Goal         string `json:"goal"`
 	Criteria     string `json:"criteria"`
 	TestNote     string `json:"test_note"`
@@ -51,6 +53,7 @@ type PlanClaim struct {
 	Epics    []ClaimEpic        `json:"epics"`
 	Rejected []struct {
 		Number   int64  `json:"number"`
+		Title    string `json:"title"`
 		Goal     string `json:"goal"`
 		Feedback string `json:"feedback"`
 	} `json:"rejected_epics"`
@@ -91,6 +94,7 @@ type ClaimFinding struct {
 // PlanEpic is a proposed epic in a plan answer.
 type PlanEpic struct {
 	Key            string   `json:"key"`
+	Title          string   `json:"title"`
 	Goal           string   `json:"goal"`
 	Criteria       string   `json:"criteria"`
 	TestNote       string   `json:"test_note"`
@@ -161,8 +165,9 @@ type checkResult struct {
 
 const planSchema = `{"type":"object","additionalProperties":false,"required":["summary","epics","not_covered"],"properties":{` +
 	`"summary":{"type":"string","description":"One line for the log: what you planned."},` +
-	`"epics":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","goal","criteria","test_note","priority","requirements","depends_on"],"properties":{` +
+	`"epics":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","title","goal","criteria","test_note","priority","requirements","depends_on"],"properties":{` +
 	`"key":{"type":"string","description":"E1, E2, ... so other epics here can depend on it."},` +
+	`"title":{"type":"string","maxLength":60,"description":"A short name for the epic, at most 60 characters."},` +
 	`"goal":{"type":"string","description":"The result the human can see or try."},` +
 	`"criteria":{"type":"string","description":"Acceptance criteria."},` +
 	`"test_note":{"type":"string","description":"Which tests or test environments it builds, or why none."},` +
@@ -205,7 +210,7 @@ How to plan:
 - Propose few epics. A small project needs 1 to 3. Each epic must give the human a result they can see or try.
 - The first epic gives the smallest version of the project that runs, plus the project's test setup, as its test approach says.
 - Use dependencies between epics for order.
-- Give each epic a goal, acceptance criteria, a priority from 1 (lowest) to 5 (highest), the numbers of the requirements it fulfils, and a test note: which tests or test environments it builds, or why none.
+- Give each epic a short title of at most 60 characters, a goal, acceptance criteria, a priority from 1 (lowest) to 5 (highest), the numbers of the requirements it fulfils, and a test note: which tests or test environments it builds, or why none.
 - Cover every requirement to plan with at least one epic. If a requirement is unclear, do not guess: leave it out and say why it is not covered.
 - Use the human's feedback on rejected epics.
 - Do not plan again what a live epic covers. Epics that are not rejected or cancelled are live.
@@ -300,8 +305,8 @@ func writeEpic(b *strings.Builder, e ClaimEpic) {
 	for _, d := range e.DependsOn {
 		deps = append(deps, fmt.Sprintf("E%d", d))
 	}
-	fmt.Fprintf(b, "## E%d (%s): %s\n\nRequirements: %s\nDepends on: %s\nPriority: %d\nBranch: %s\nAcceptance criteria:\n%s\nTest note: %s\n\n",
-		e.Number, e.State, e.Goal, strings.Join(reqs, ", "), orNone(deps), e.Priority, e.Branch, e.Criteria, e.TestNote)
+	fmt.Fprintf(b, "## E%d (%s): %s\n\nGoal:\n%s\nRequirements: %s\nDepends on: %s\nPriority: %d\nBranch: %s\nAcceptance criteria:\n%s\nTest note: %s\n\n",
+		e.Number, e.State, e.Title, e.Goal, strings.Join(reqs, ", "), orNone(deps), e.Priority, e.Branch, e.Criteria, e.TestNote)
 }
 
 func orNone(s []string) string {
@@ -338,7 +343,7 @@ func planPrompt(c *Claim) string {
 		if len(c.Plan.Rejected) > 0 {
 			b.WriteString("# The human's feedback on rejected epics\n\n")
 			for _, r := range c.Plan.Rejected {
-				fmt.Fprintf(&b, "- E%d %s: %s\n", r.Number, r.Goal, r.Feedback)
+				fmt.Fprintf(&b, "- E%d %s (goal: %s): %s\n", r.Number, r.Title, r.Goal, r.Feedback)
 			}
 			b.WriteString("\n")
 		}
@@ -468,8 +473,11 @@ func buildPlan(output json.RawMessage) (report, []string) {
 	var p []string
 	for i, e := range a.Epics {
 		l := fmt.Sprintf("epic %d", i+1)
-		if strings.TrimSpace(e.Goal) == "" || strings.TrimSpace(e.Criteria) == "" || strings.TrimSpace(e.TestNote) == "" {
-			p = append(p, l+": goal, criteria and test_note are all required")
+		if strings.TrimSpace(e.Title) == "" || strings.TrimSpace(e.Goal) == "" || strings.TrimSpace(e.Criteria) == "" || strings.TrimSpace(e.TestNote) == "" {
+			p = append(p, l+": title, goal, criteria and test_note are all required")
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(e.Title)); n > 60 {
+			p = append(p, fmt.Sprintf("%s: the title has %d characters; at most 60 are allowed", l, n))
 		}
 		if e.Priority < 1 || e.Priority > 5 {
 			p = append(p, l+": priority must be 1 to 5")

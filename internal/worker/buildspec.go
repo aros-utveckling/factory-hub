@@ -161,7 +161,7 @@ func buildPrompt(c *Claim, resumed bool) string {
 	} else {
 		b.WriteString("The project has no test command yet.\n")
 	}
-	fmt.Fprintf(&b, "\n# Epic E%d\n\nGoal: %s\nAcceptance criteria:\n%s\nTest note: %s\nBranch: %s\n\n## Approach\n\n%s\n\n", bc.Epic.Number, bc.Epic.Goal, bc.Epic.Criteria, bc.Epic.TestNote, bc.Epic.Branch, bc.Approach)
+	fmt.Fprintf(&b, "\n# Epic E%d: %s\n\nGoal: %s\nAcceptance criteria:\n%s\nTest note: %s\nBranch: %s\n\n## Approach\n\n%s\n\n", bc.Epic.Number, bc.Epic.Title, bc.Epic.Goal, bc.Epic.Criteria, bc.Epic.TestNote, bc.Epic.Branch, bc.Approach)
 	b.WriteString("# Requirements\n\n")
 	for _, r := range bc.Requirements {
 		writeRequirement(&b, r)

@@ -105,7 +105,7 @@ func (r Requirement) LastNotCovered() string {
 type RequirementEpic struct {
 	EpicID    int64
 	Number    int64
-	Goal      string
+	Title     string
 	State     string
 	VersionID int64
 	Version   int
@@ -605,7 +605,7 @@ func loadRequirementEpics(q querier, projectID int64, reqs []Requirement) error 
 	for i, r := range reqs {
 		index[r.ID] = i
 	}
-	rows, err := q.Query(`SELECT er.requirement_id, e.id, e.number, e.goal, e.state, v.id, v.version, v.state <> 'approved'
+	rows, err := q.Query(`SELECT er.requirement_id, e.id, e.number, e.title, e.state, v.id, v.version, v.state <> 'approved'
 		FROM epic_requirements er JOIN epics e ON e.id = er.epic_id JOIN requirement_versions v ON v.id = er.version_id
 		WHERE e.project_id = ? ORDER BY e.number`, projectID)
 	if err != nil {
@@ -614,7 +614,7 @@ func loadRequirementEpics(q querier, projectID int64, reqs []Requirement) error 
 	for rows.Next() {
 		var rid int64
 		var e RequirementEpic
-		if err := rows.Scan(&rid, &e.EpicID, &e.Number, &e.Goal, &e.State, &e.VersionID, &e.Version, &e.Changed); err != nil {
+		if err := rows.Scan(&rid, &e.EpicID, &e.Number, &e.Title, &e.State, &e.VersionID, &e.Version, &e.Changed); err != nil {
 			rows.Close()
 			return err
 		}

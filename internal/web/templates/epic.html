@@ -1,14 +1,14 @@
 {{define "content"}}
 {{$e := .Epic}}{{$p := .Project}}
 <div class="page-head">
-  <div><h1>E{{$e.Number}} {{$e.Goal}} {{template "state" $e.State}}</h1>
+  <div><h1>E{{$e.Number}} {{$e.Title}} {{template "state" $e.State}}</h1>
     <p class="page-head__sub"><a href="/projects/{{$p.ID}}">{{$p.Name}}</a> · branch <code>{{$e.Branch}}</code> · priority {{$e.Priority}}
       {{if $e.Total}} · {{$e.Finished}} of {{$e.Total}} build tasks finished{{end}}
       {{if $e.RequirementChanged}} · <span class="badge badge--warning">requirement changed</span>{{end}}
       {{if $e.Stuck}} · <span class="badge badge--danger">stuck</span>{{end}}</p></div>
   <div class="page-head__actions">
     {{if eq $e.State "proposed"}}<form method="post" action="/epics/{{$e.ID}}/approve"><button class="btn btn--primary">{{icon "check"}}Approve</button></form>{{end}}
-    {{if eq $e.State "proposed" "approved" "active" "paused"}}<a class="btn" href="/epics/{{$e.ID}}/edit">{{icon "pencil"}}Edit</a>{{end}}
+    {{if not $e.Final}}<a class="btn" href="/epics/{{$e.ID}}/edit">{{icon "pencil"}}Edit</a>{{end}}
     {{if eq $e.State "active"}}<form method="post" action="/epics/{{$e.ID}}/pause"><button class="btn">Pause</button></form>{{end}}
     {{if eq $e.State "paused"}}<form method="post" action="/epics/{{$e.ID}}/resume"><button class="btn btn--primary">Resume</button></form>{{end}}
     {{if eq $e.State "proposed" "approved" "active" "paused" "review"}}<form method="post" action="/epics/{{$e.ID}}/cancel"><button class="btn btn--danger">Cancel epic</button></form>{{end}}
@@ -80,7 +80,7 @@ Skipped: {{.SkipReason}}{{end}}</td>
     <h3>Requirements</h3>
     <ul>{{range $e.Requirements}}<li><a href="/projects/{{$p.ID}}/requirements/{{.Number}}">R{{.Number}}</a> version {{.Version}} {{.Title}}{{if .Changed}} <span class="badge badge--warning">requirement changed</span>{{end}}</li>{{end}}</ul>
     <h3>Depends on</h3>
-    {{if $e.DependsOn}}<ul>{{range $e.DependsOn}}<li><a href="/epics/{{.ID}}">E{{.Number}}</a> {{.Goal}} {{template "state" .State}}</li>{{end}}</ul>{{else}}<p class="muted">No other epics.</p>{{end}}
+    {{if $e.DependsOn}}<ul>{{range $e.DependsOn}}<li><a href="/epics/{{.ID}}">E{{.Number}}</a> {{.Title}} {{template "state" .State}}</li>{{end}}</ul>{{else}}<p class="muted">No other epics.</p>{{end}}
   </div>
 </div>
 <div class="card">

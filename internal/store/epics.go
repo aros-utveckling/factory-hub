@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Epic states (req-task-queue.md, "Epic states").
@@ -26,6 +27,7 @@ type Epic struct {
 	ProjectID     int64
 	Number        int64
 	State         string
+	Title         string
 	Goal          string
 	Criteria      string
 	TestNote      string
@@ -34,6 +36,10 @@ type Epic struct {
 	PlanTaskID    int64
 	RoundsAllowed int
 	CreatedAt     string
+	// Cycle counts send backs: 1 until the first (TQ-64).
+	Cycle int
+	// AcceptedCommit is the commit the human accepted; the merge uses it.
+	AcceptedCommit string
 
 	Requirements []EpicRequirement
 	DependsOn    []EpicRef
@@ -41,7 +47,7 @@ type Epic struct {
 	// Worked out on load.
 	Finished, Total int  // build tasks: finished of those not cancelled (TQ-36)
 	Stuck           bool // it has a stuck task (TQ-36)
-	Round           int  // the latest split round, 0 before the first
+	Round           int  // the latest split round in this cycle, 0 before the first
 	AtLimit         bool // the last check blocked in the last allowed round (TQ-57)
 }
 
@@ -60,7 +66,7 @@ type EpicRequirement struct {
 type EpicRef struct {
 	ID     int64
 	Number int64
-	Goal   string
+	Title  string
 	State  string
 }
 
@@ -84,11 +90,42 @@ func (e Epic) Final() bool {
 	return e.State == EpicDone || e.State == EpicRejected || e.State == EpicCancelled
 }
 
+// MaxTitle is the longest an epic's title may be, in characters (TQ-27).
+const MaxTitle = 60
+
+// TitleFrom makes a title from a goal: its first line, cut at a word to at
+// most MaxTitle characters. Migration 0004 does the same in SQL.
+func TitleFrom(goal string) string {
+	line, _, _ := strings.Cut(goal, "\n")
+	r := []rune(strings.Trim(line, " "))
+	if len(r) <= MaxTitle {
+		return string(r)
+	}
+	for i := MaxTitle; i >= 1; i-- {
+		if r[i] == ' ' {
+			return strings.TrimRight(string(r[:i]), " ,;:-")
+		}
+	}
+	return string(r[:MaxTitle])
+}
+
+// checkTitle lists what TQ-27 finds wrong with a title.
+func checkTitle(label, title string) []string {
+	if title == "" {
+		return []string{label + ": title is required"}
+	}
+	if n := utf8.RuneCountInString(title); n > MaxTitle {
+		return []string{fmt.Sprintf("%s: the title has %d characters; at most %d are allowed", label, n, MaxTitle)}
+	}
+	return nil
+}
+
 // EpicInput is an epic as the human's form or a plan report gives it.
 type EpicInput struct {
 	// Key names the epic within one plan report (E1, E2, ...), so other
 	// epics in it can depend on it.
 	Key      string `json:"key,omitempty"`
+	Title    string `json:"title,omitempty"`
 	Goal     string `json:"goal"`
 	Criteria string `json:"criteria"`
 	TestNote string `json:"test_note"`
@@ -101,13 +138,20 @@ type EpicInput struct {
 	DependsOnEpics []int64 `json:"depends_on_epics,omitempty"`
 }
 
-// clean trims the input and lists what TQ-27 finds wrong with it.
-func (in *EpicInput) clean(label string) []string {
+// clean trims the input and lists what TQ-27 finds wrong with it. With
+// fromGoal, a missing title is made from the goal, as for a plan report
+// from a worker that sends none; a title that is too long is still
+// refused.
+func (in *EpicInput) clean(label string, fromGoal bool) []string {
 	in.Key = strings.TrimSpace(in.Key)
+	in.Title = strings.TrimSpace(in.Title)
 	in.Goal = strings.TrimSpace(in.Goal)
 	in.Criteria = strings.TrimSpace(in.Criteria)
 	in.TestNote = strings.TrimSpace(in.TestNote)
-	var p []string
+	if in.Title == "" && fromGoal {
+		in.Title = TitleFrom(in.Goal)
+	}
+	p := checkTitle(label, in.Title)
 	if in.Goal == "" {
 		p = append(p, label+": goal is required")
 	}
@@ -157,11 +201,12 @@ func setEpicState(tx *sql.Tx, e Epic, to, who, note, now string, from ...string)
 }
 
 // branchName makes an epic branch name, unique in the project because it
-// holds the epic's number (TQ-53).
-func branchName(number int64, goal string) string {
+// holds the epic's number (TQ-53). It is made once, when the epic is
+// created; a later title change never changes it.
+func branchName(number int64, title string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(goal) {
+	for _, r := range strings.ToLower(title) {
 		switch {
 		case r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r)):
 			b.WriteRune(r)
@@ -192,9 +237,9 @@ func insertEpic(tx *sql.Tx, projectID, planTaskID int64, in EpicInput, links map
 	if planTaskID != 0 {
 		plan = planTaskID
 	}
-	res, err := tx.Exec(`INSERT INTO epics(project_id, number, state, goal, criteria, test_note, priority, branch, plan_task_id, created_at)
-		VALUES (?, ?, 'proposed', ?, ?, ?, ?, ?, ?, ?)`,
-		projectID, number, in.Goal, in.Criteria, in.TestNote, in.Priority, branchName(number, in.Goal), plan, now)
+	res, err := tx.Exec(`INSERT INTO epics(project_id, number, state, title, goal, criteria, test_note, priority, branch, plan_task_id, created_at)
+		VALUES (?, ?, 'proposed', ?, ?, ?, ?, ?, ?, ?, ?)`,
+		projectID, number, in.Title, in.Goal, in.Criteria, in.TestNote, in.Priority, branchName(number, in.Title), plan, now)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -289,9 +334,10 @@ func epicCircle(q querier, epicID int64) error {
 	return nil
 }
 
-// UpdateEpic saves the human's edit (TQ-26). What can change depends on
-// the state: everything while proposed; priority and dependencies while
-// approved; only priority while active or paused.
+// UpdateEpic saves the human's edit (TQ-26). The title can change in
+// every state that is not final, and never changes the branch name. The
+// rest depends on the state: everything while proposed; priority and
+// dependencies while approved; priority while active or paused.
 func (s *Store) UpdateEpic(epicID int64, in EpicInput, who string) error {
 	return s.write(func(tx *sql.Tx) error {
 		e, err := epicByID(tx, epicID)
@@ -299,10 +345,11 @@ func (s *Store) UpdateEpic(epicID int64, in EpicInput, who string) error {
 			return err
 		}
 		now := ts(s.Now())
+		in.Title = strings.TrimSpace(in.Title)
 		var changed []string
 		switch e.State {
 		case EpicProposed:
-			if p := in.clean("epic"); len(p) > 0 {
+			if p := in.clean("epic", false); len(p) > 0 {
 				return &ValidationError{Problems: p}
 			}
 			approved, err := approvedVersions(tx, e.ProjectID)
@@ -329,14 +376,26 @@ func (s *Store) UpdateEpic(epicID int64, in EpicInput, who string) error {
 			}
 			changed = append(changed, "goal, criteria, test note, requirements")
 		case EpicApproved, EpicActive, EpicPaused:
+			p := checkTitle("epic", in.Title)
 			if in.Priority < 1 || in.Priority > 5 {
-				return &ValidationError{Problems: []string{"priority must be 1 to 5"}}
+				p = append(p, "priority must be 1 to 5")
 			}
+			if len(p) > 0 {
+				return &ValidationError{Problems: p}
+			}
+		case EpicReview, EpicAccepted:
+			if p := checkTitle("epic", in.Title); len(p) > 0 {
+				return &ValidationError{Problems: p}
+			}
+			in.Priority = e.Priority
 		default:
 			return conflict(fmt.Sprintf("epic E%d is %s and cannot be edited", e.Number, e.State))
 		}
-		if in.Priority < 1 || in.Priority > 5 {
-			return &ValidationError{Problems: []string{"priority must be 1 to 5"}}
+		if in.Title != e.Title {
+			if _, err := tx.Exec(`UPDATE epics SET title = ? WHERE id = ?`, in.Title, e.ID); err != nil {
+				return err
+			}
+			changed = append(changed, fmt.Sprintf("title %q to %q", e.Title, in.Title))
 		}
 		if in.Priority != e.Priority {
 			if _, err := tx.Exec(`UPDATE epics SET priority = ? WHERE id = ?`, in.Priority, e.ID); err != nil {
@@ -361,6 +420,9 @@ func (s *Store) UpdateEpic(epicID int64, in EpicInput, who string) error {
 				return err
 			}
 			changed = append(changed, "dependencies")
+		}
+		if len(changed) == 0 {
+			changed = append(changed, "nothing changed")
 		}
 		if err := addEpicEvent(tx, e.ID, e.State, e.State, who, "edited: "+strings.Join(changed, "; "), now); err != nil {
 			return err
@@ -476,7 +538,8 @@ func (s *Store) Epics(projectID int64) ([]Epic, error) { return loadEpics(s.db, 
 
 // loadEpics loads one epic (epicID > 0) or all of a project's.
 func loadEpics(q querier, projectID, epicID int64) ([]Epic, error) {
-	rows, err := q.Query(`SELECT id, project_id, number, state, goal, criteria, test_note, priority, branch, COALESCE(plan_task_id, 0), rounds_allowed, created_at,
+	rows, err := q.Query(`SELECT id, project_id, number, state, title, goal, criteria, test_note, priority, branch, COALESCE(plan_task_id, 0), rounds_allowed, created_at,
+		cycle, accepted_commit,
 		(SELECT COUNT(*) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'build' AND t.state IN ('done', 'skipped')),
 		(SELECT COUNT(*) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'build' AND t.state <> 'cancelled'),
 		(SELECT COALESCE(MAX(round), 0) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'split')
@@ -487,8 +550,8 @@ func loadEpics(q querier, projectID, epicID int64) ([]Epic, error) {
 	var out []Epic
 	for rows.Next() {
 		var e Epic
-		if err := rows.Scan(&e.ID, &e.ProjectID, &e.Number, &e.State, &e.Goal, &e.Criteria, &e.TestNote, &e.Priority, &e.Branch, &e.PlanTaskID,
-			&e.RoundsAllowed, &e.CreatedAt, &e.Finished, &e.Total, &e.Round); err != nil {
+		if err := rows.Scan(&e.ID, &e.ProjectID, &e.Number, &e.State, &e.Title, &e.Goal, &e.Criteria, &e.TestNote, &e.Priority, &e.Branch, &e.PlanTaskID,
+			&e.RoundsAllowed, &e.CreatedAt, &e.Cycle, &e.AcceptedCommit, &e.Finished, &e.Total, &e.Round); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -537,7 +600,7 @@ func epicRequirements(q querier, epicID int64) ([]EpicRequirement, error) {
 }
 
 func epicDependencies(q querier, epicID int64) ([]EpicRef, error) {
-	rows, err := q.Query(`SELECT e.id, e.number, e.goal, e.state FROM epic_dependencies d JOIN epics e ON e.id = d.depends_on
+	rows, err := q.Query(`SELECT e.id, e.number, e.title, e.state FROM epic_dependencies d JOIN epics e ON e.id = d.depends_on
 		WHERE d.epic_id = ? ORDER BY e.number`, epicID)
 	if err != nil {
 		return nil, err
@@ -546,7 +609,7 @@ func epicDependencies(q querier, epicID int64) ([]EpicRef, error) {
 	var out []EpicRef
 	for rows.Next() {
 		var r EpicRef
-		if err := rows.Scan(&r.ID, &r.Number, &r.Goal, &r.State); err != nil {
+		if err := rows.Scan(&r.ID, &r.Number, &r.Title, &r.State); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -658,7 +721,7 @@ type EpicNeed struct {
 	ProjectID   int64
 	ProjectName string
 	Number      int64
-	Goal        string
+	Title       string
 	State       string
 	AtLimit     bool
 }
@@ -695,7 +758,7 @@ func (s *Store) EpicsNeedingYou() ([]EpicNeed, error) {
 			return nil, err
 		}
 		if e.State == EpicProposed || e.State == EpicReview || e.AtLimit {
-			out = append(out, EpicNeed{EpicID: e.ID, ProjectID: r.pid, ProjectName: r.name, Number: e.Number, Goal: e.Goal, State: e.State, AtLimit: e.AtLimit})
+			out = append(out, EpicNeed{EpicID: e.ID, ProjectID: r.pid, ProjectName: r.name, Number: e.Number, Title: e.Title, State: e.State, AtLimit: e.AtLimit})
 		}
 	}
 	return out, nil

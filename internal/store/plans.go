@@ -32,6 +32,7 @@ type PlanContext struct {
 // RejectedEpic is a rejected epic with the human's feedback.
 type RejectedEpic struct {
 	Number   int64
+	Title    string
 	Goal     string
 	Feedback string
 }
@@ -166,7 +167,7 @@ func (s *Store) planContext(task Task, runID int64) (*PlanContext, error) {
 	if pc.Epics, err = s.Epics(task.ProjectID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT e.number, e.goal, ev.note FROM epic_events ev JOIN epics e ON e.id = ev.epic_id
+	rows, err := s.db.Query(`SELECT e.number, e.title, e.goal, ev.note FROM epic_events ev JOIN epics e ON e.id = ev.epic_id
 		WHERE e.project_id = ? AND ev.to_state = 'rejected' ORDER BY e.number`, task.ProjectID)
 	if err != nil {
 		return nil, err
@@ -174,7 +175,7 @@ func (s *Store) planContext(task Task, runID int64) (*PlanContext, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var r RejectedEpic
-		if err := rows.Scan(&r.Number, &r.Goal, &r.Feedback); err != nil {
+		if err := rows.Scan(&r.Number, &r.Title, &r.Goal, &r.Feedback); err != nil {
 			return nil, err
 		}
 		pc.Rejected = append(pc.Rejected, r)
@@ -215,7 +216,7 @@ func acceptPlan(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string
 	for i := range rep.Epics {
 		in := &rep.Epics[i]
 		label := fmt.Sprintf("epic %d", i+1)
-		p = append(p, in.clean(label)...)
+		p = append(p, in.clean(label, true)...)
 		if in.Key == "" {
 			in.Key = fmt.Sprintf("E%d", i+1)
 		}

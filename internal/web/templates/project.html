@@ -30,8 +30,8 @@
 <div class="card">
   <div class="card__head"><h2>Epics</h2></div>
   {{if .Epics}}<div class="table-wrap"><table class="table table--hover">
-    <thead><tr><th>#</th><th>Goal</th><th>State</th><th class="num">Priority</th><th>Progress</th><th>Requirements</th></tr></thead>
-    <tbody>{{range .Epics}}<tr><td class="num"><a href="/epics/{{.ID}}">E{{.Number}}</a></td><td><a href="/epics/{{.ID}}">{{.Goal}}</a></td>
+    <thead><tr><th>#</th><th>Title</th><th>State</th><th class="num">Priority</th><th>Progress</th><th>Requirements</th></tr></thead>
+    <tbody>{{range .Epics}}<tr><td class="num"><a href="/epics/{{.ID}}">E{{.Number}}</a></td><td><a href="/epics/{{.ID}}">{{.Title}}</a></td>
       <td>{{template "state" .State}}{{if .Stuck}} <span class="badge badge--danger">stuck</span>{{end}}{{if .AtLimit}} <span class="badge badge--danger">round limit</span>{{end}}</td>
       <td class="num">{{.Priority}}</td><td class="num">{{.Finished}} of {{.Total}}</td>
       <td>{{range .Requirements}}R{{.Number}} {{end}}{{if .RequirementChanged}}<span class="badge badge--warning">requirement changed</span>{{end}}</td></tr>{{end}}</tbody>

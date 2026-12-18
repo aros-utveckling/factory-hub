@@ -195,6 +195,7 @@ type NewTask struct {
 // Epic is a proposed epic in a plan report.
 type Epic struct {
 	Key            string   `json:"key,omitempty"`
+	Title          string   `json:"title,omitempty"`
 	Goal           string   `json:"goal"`
 	Criteria       string   `json:"criteria"`
 	TestNote       string   `json:"test_note"`

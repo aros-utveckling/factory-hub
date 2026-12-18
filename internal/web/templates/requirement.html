@@ -17,7 +17,7 @@
 <div class="card">
   <div class="card__head"><h2>Epics</h2></div>
   <div class="card__body">
-    {{if $r.Epics}}<ul>{{range $r.Epics}}<li><a href="/epics/{{.EpicID}}">E{{.Number}}</a> {{.Goal}} {{template "state" .State}} · for version {{.Version}}{{if .Changed}} <span class="badge badge--warning">requirement changed</span>{{end}}</li>{{end}}</ul>{{end}}
+    {{if $r.Epics}}<ul>{{range $r.Epics}}<li><a href="/epics/{{.EpicID}}">E{{.Number}}</a> {{.Title}} {{template "state" .State}} · for version {{.Version}}{{if .Changed}} <span class="badge badge--warning">requirement changed</span>{{end}}</li>{{end}}</ul>{{end}}
     {{range $r.NotCovered}}<p><strong>Not covered</strong> by <a href="/tasks/{{.TaskID}}">plan #{{.TaskID}}</a> (version {{.Version}}, {{.At}}): {{.Reason}}</p>{{end}}
   </div>
 </div>

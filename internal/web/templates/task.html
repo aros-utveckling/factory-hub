@@ -2,7 +2,7 @@
 {{$t := .Task}}
 <div class="page-head">
   <div><h1>Task #{{$t.ID}} {{$t.Kind}} {{template "state" $t.State}}</h1>
-    <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a>{{if $t.SessionID}} · <a href="/sessions/{{$t.SessionID}}">writing session</a>{{end}}{{with .Epic}} · <a href="/epics/{{.ID}}">E{{.Number}} {{.Goal}}</a>{{end}}{{if $t.Round}} · round {{$t.Round}}{{end}} · {{$t.FailedAttempts}} failed attempts</p></div>
+    <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a>{{if $t.SessionID}} · <a href="/sessions/{{$t.SessionID}}">writing session</a>{{end}}{{with .Epic}} · <a href="/epics/{{.ID}}">E{{.Number}} {{.Title}}</a>{{end}}{{if $t.Round}} · round {{$t.Round}}{{end}} · {{$t.FailedAttempts}} failed attempts</p></div>
   <div class="page-head__actions">
     {{if eq $t.State "failed"}}<form method="post" action="/tasks/{{$t.ID}}/retry"><button class="btn btn--primary">Retry</button></form>{{end}}
     {{if and (eq $t.Kind "write" "plan") (or (eq $t.State "waiting") (eq $t.State "ready") (eq $t.State "running") (eq $t.State "failed"))}}<form method="post" action="/tasks/{{$t.ID}}/cancel"><button class="btn btn--danger">Cancel</button></form>{{end}}

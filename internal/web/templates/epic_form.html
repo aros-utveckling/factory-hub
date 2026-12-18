@@ -1,11 +1,12 @@
 {{define "content"}}
-{{$e := .Epic}}{{$in := .Input}}{{$all := eq $e.State "proposed"}}{{$deps := eq $e.State "proposed" "approved"}}
+{{$e := .Epic}}{{$in := .Input}}{{$all := eq $e.State "proposed"}}{{$deps := eq $e.State "proposed" "approved"}}{{$prio := eq $e.State "proposed" "approved" "active" "paused"}}
 <div class="page-head"><div><h1>Edit E{{$e.Number}}</h1>
   <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a> · {{template "state" $e.State}}
-  {{if not $all}} · {{if $deps}}only priority and dependencies can change now{{else}}only priority can change now{{end}}{{end}}</p></div></div>
+  {{if not $all}} · {{if $deps}}only the title, priority and dependencies can change now{{else if $prio}}only the title and priority can change now{{else}}only the title can change now{{end}}{{end}}</p></div></div>
 <div class="card"><div class="card__body">
   {{template "problems" .Problems}}
   <form class="form" method="post" action="/epics/{{$e.ID}}/edit">
+    <div class="field"><label class="label" for="title">Title</label><input class="input" id="title" name="title" maxlength="60" value="{{$in.Title}}"><span class="hint">At most 60 characters. The branch name stays as it is.</span></div>
     {{if $all}}
     <div class="field"><label class="label" for="goal">Goal</label><textarea class="input" id="goal" name="goal">{{$in.Goal}}</textarea></div>
     <div class="field"><label class="label" for="criteria">Acceptance criteria</label><textarea class="input" id="criteria" name="criteria">{{$in.Criteria}}</textarea></div>
@@ -14,10 +15,10 @@
       {{range .Requirements}}<label class="check"><input type="checkbox" name="requirement" value="{{.Number}}"{{if hasID $in.Requirements .Number}} checked{{end}}> R{{.Number}} {{.Approved.Title}}</label>{{else}}<p class="muted">No approved requirements.</p>{{end}}
     </fieldset>
     {{end}}
-    <div class="field"><label class="label" for="priority">Priority</label><div class="select"><select id="priority" name="priority">{{range priorities}}<option value="{{.}}"{{if eq . $in.Priority}} selected{{end}}>{{.}}</option>{{end}}</select></div></div>
+    {{if $prio}}<div class="field"><label class="label" for="priority">Priority</label><div class="select"><select id="priority" name="priority">{{range priorities}}<option value="{{.}}"{{if eq . $in.Priority}} selected{{end}}>{{.}}</option>{{end}}</select></div></div>{{end}}
     {{if $deps}}
     <fieldset class="field"><legend class="label">Depends on</legend>
-      {{range .Others}}<label class="check"><input type="checkbox" name="depends_on" value="{{.Number}}"{{if hasID $in.DependsOnEpics .Number}} checked{{end}}> E{{.Number}} {{.Goal}} ({{.State}})</label>{{else}}<p class="muted">No other epics.</p>{{end}}
+      {{range .Others}}<label class="check"><input type="checkbox" name="depends_on" value="{{.Number}}"{{if hasID $in.DependsOnEpics .Number}} checked{{end}}> E{{.Number}} {{.Title}} ({{.State}})</label>{{else}}<p class="muted">No other epics.</p>{{end}}
     </fieldset>
     {{end}}
     <div class="form-actions"><button class="btn btn--primary" type="submit">Save</button><a class="btn" href="/epics/{{$e.ID}}">Cancel</a></div>

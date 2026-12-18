@@ -55,7 +55,7 @@ func (e *env) tasksOfKind(kind string) []store.Task {
 }
 
 var planOut = map[string]any{"summary": "One epic.", "not_covered": []any{}, "epics": []any{map[string]any{
-	"key": "E1", "goal": "A game that saves", "criteria": "Saving works", "test_note": "Builds T1 as a unit test",
+	"key": "E1", "title": "Saving", "goal": "A game that saves", "criteria": "Saving works", "test_note": "Builds T1 as a unit test",
 	"priority": 4, "requirements": []int{1}, "depends_on": []string{}}}}
 
 func splitOut(answers ...map[string]any) map[string]any {
@@ -93,7 +93,7 @@ func TestWK29_PlanSplitCheckRunEndToEnd(t *testing.T) {
 	e.start(e.config())
 	e.waitFor("the proposed epic", 5*time.Second, func() bool { return len(e.epics()) == 1 })
 	ep := e.epics()[0]
-	if ep.State != store.EpicProposed || ep.Goal != "A game that saves" {
+	if ep.State != store.EpicProposed || ep.Goal != "A game that saves" || ep.Title != "Saving" {
 		t.Fatalf("epic %+v", ep)
 	}
 	if err := e.st.ApproveEpic(ep.ID, "user:1"); err != nil {
@@ -116,6 +116,9 @@ func TestWK29_PlanSplitCheckRunEndToEnd(t *testing.T) {
 		if !strings.Contains(c.arg("--append-system-prompt"), roles[i]) {
 			t.Errorf("run %d has the wrong role: %.80s", i+1, c.arg("--append-system-prompt"))
 		}
+	}
+	if !strings.Contains(calls[1].Stdin, "E1 (approved): Saving") {
+		t.Errorf("split prompt lacks the epic's title:\n%s", calls[1].Stdin)
 	}
 	if !strings.Contains(calls[0].Stdin, "R1, version 1: Saves") || !strings.Contains(calls[0].Stdin, "T1 Save and load") {
 		t.Errorf("plan prompt lacks the requirement and its test:\n%s", calls[0].Stdin)
