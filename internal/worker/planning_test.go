@@ -181,7 +181,7 @@ func TestC23_PastThePaceOnlyWriteIsClaimed(t *testing.T) {
 	until := weekStart.Add(week * 5 / 9)
 	e.waitFor("a write-only claim with the pace as reason", 5*time.Second, func() bool {
 		w, err := e.st.Worker(e.wid)
-		return err == nil && w.ClaimKinds == "write" && strings.Contains(w.KindsReason, "more than 25 points ahead of the weekly pace") &&
+		return err == nil && w.ClaimKinds == "write,merge" && strings.Contains(w.KindsReason, "more than 25 points ahead of the weekly pace") &&
 			store.ParseTime(w.KindsUntil).Sub(until).Abs() < time.Second
 	})
 	time.Sleep(500 * time.Millisecond)
@@ -191,7 +191,7 @@ func TestC23_PastThePaceOnlyWriteIsClaimed(t *testing.T) {
 	if p := e.tasksOfKind("plan")[0]; p.State != store.TaskReady {
 		t.Fatalf("plan task is %s", p.State)
 	}
-	started := "holding back until " + stamp(until) + ": Claude weekly usage is 75%, more than 25 points ahead of the weekly pace of 45%; claiming only write tasks"
+	started := "holding back until " + stamp(until) + ": Claude weekly usage is 75%, more than 25 points ahead of the weekly pace of 45%; claiming only write tasks, and merges that need no Claude"
 	if got := strings.Count(e.log.String(), "holding back until"); got != 1 || !strings.Contains(e.log.String(), started) {
 		t.Fatalf("want one line %q, got %d:\n%s", started, got, e.log.String())
 	}
@@ -240,7 +240,7 @@ func TestC14_WithinThePacePlanningIsClaimed(t *testing.T) {
 	e.start(e.config())
 	e.waitFor("the epic", 5*time.Second, func() bool { return len(e.epics()) == 1 })
 	w, _ := e.st.Worker(e.wid)
-	if w.ClaimKinds != "write,plan,split,check" || w.KindsReason != "" {
+	if w.ClaimKinds != "write,plan,split,check,merge" || w.KindsReason != "" {
 		t.Fatalf("claim kinds %q, reason %q", w.ClaimKinds, w.KindsReason)
 	}
 }

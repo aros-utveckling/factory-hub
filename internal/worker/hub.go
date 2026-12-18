@@ -96,6 +96,7 @@ type Claim struct {
 	Split *BreakdownClaim `json:"split"`
 	Check *BreakdownClaim `json:"check"`
 	Build *BuildClaim     `json:"build"`
+	Merge *MergeClaim     `json:"merge"`
 }
 
 // readBranch is the branch a run reads: for split and check the one the

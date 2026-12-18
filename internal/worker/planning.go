@@ -593,6 +593,8 @@ func (c *Claim) complete() bool {
 		return c.Check != nil
 	case "build":
 		return c.Build != nil
+	case "merge":
+		return c.Merge != nil && c.Merge.Commit != "" && c.Merge.Epic.Branch != ""
 	}
 	return false
 }
@@ -611,17 +613,26 @@ func (w *Worker) claimAsk() claimAsk {
 			w.logf("stopped holding back: %s; claiming every kind", standing(us.Usage, w.cfg.CapWeek, w.cfg.PaceAhead, now))
 			w.holdUntil = time.Time{}
 		}
+		kinds := append([]string{}, AIKinds...)
+		if w.mayMerge() {
+			kinds = append(kinds, "merge")
+		}
 		if !w.canBuild() {
-			return claimAsk{Kinds: AIKinds}
+			return claimAsk{Kinds: kinds}
 		}
 		caps := append([]string{}, w.boxCaps...)
-		return claimAsk{Kinds: append(append([]string{}, AIKinds...), "build"), Capabilities: caps}
+		return claimAsk{Kinds: append(kinds, "build"), Capabilities: caps}
 	}
 	if !until.Equal(w.holdUntil) {
-		w.logf("holding back until %s: %s; claiming only write tasks", stamp(until), why)
+		w.logf("holding back until %s: %s; claiming only write tasks, and merges that need no Claude", stamp(until), why)
 		w.holdUntil = until
 	}
-	// Past a cap nothing may start; a write task is still claimed, so the
-	// writing session shows the pause when it is given back.
-	return claimAsk{Kinds: []string{"write"}, Reason: why, Until: until}
+	// Past a cap no Claude may start; a write task is still claimed, so the
+	// writing session shows the pause when it is given back. A merge that
+	// needs no Claude is done anyway (WK-50).
+	kinds := []string{"write"}
+	if w.mayMerge() {
+		kinds = append(kinds, "merge")
+	}
+	return claimAsk{Kinds: kinds, Reason: why, Until: until}
 }

@@ -750,13 +750,19 @@ func (r *buildRun) runTest(ctx context.Context, commit, command string) (bool, s
 // without it git quotes names with special or non-ASCII characters, and
 // a quoted name would not match.
 func (r *buildRun) protectedChanges(ctx context.Context, from, to string) ([]string, error) {
-	out, err := r.w.gitRaw(ctx, r.repo, nil, "diff", "-z", "--no-ext-diff", "--name-only", "--no-renames", from, to)
+	return r.w.protectedChanges(ctx, r.repo, r.pb.AllowPaths, from, to)
+}
+
+// protectedChanges lists the files changed from one commit to another in
+// repo that are protected and not under one of allow (WK-43, WK-51).
+func (w *Worker) protectedChanges(ctx context.Context, repo string, allow []string, from, to string) ([]string, error) {
+	out, err := w.gitRaw(ctx, repo, nil, "diff", "-z", "--no-ext-diff", "--name-only", "--no-renames", from, to)
 	if err != nil {
 		return nil, err
 	}
 	var bad []string
 	for _, f := range strings.Split(out, "\x00") {
-		if f != "" && protectedPath(f) && !r.allowedPath(f) {
+		if f != "" && protectedPath(f) && !allowedPath(allow, f) {
 			bad = append(bad, f)
 		}
 	}
@@ -773,8 +779,8 @@ func quoteAll(names []string) string {
 	return strings.Join(q, ", ")
 }
 
-func (r *buildRun) allowedPath(f string) bool {
-	for _, a := range r.pb.AllowPaths {
+func allowedPath(allow []string, f string) bool {
+	for _, a := range allow {
 		a = strings.TrimSuffix(a, "/")
 		if f == a || strings.HasPrefix(f, a+"/") {
 			return true

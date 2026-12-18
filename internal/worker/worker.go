@@ -43,6 +43,9 @@ type Worker struct {
 	// holdUntil is until when the worker claims only write tasks, as
 	// last logged; zero while it claims every kind.
 	holdUntil time.Time
+	// mergeHold is until when the worker claims no merge tasks: it gave one
+	// back because it needed Claude, which could not run (WK-50).
+	mergeHold time.Time
 
 	// ctx ends when the worker is told to stop.
 	ctx     context.Context
@@ -98,7 +101,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		pz, paused := w.paused()
 		if paused && pz.Shown {
-			w.sleepUntil(ctx, pz.Until)
+			w.mergeInPause(ctx, pz)
 			continue
 		}
 		if w.clk.Now().Before(w.retryWait) {
@@ -133,7 +136,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			continue
 		}
-		if paused {
+		if paused && c.Kind != "merge" {
 			// A pause that began after a finished task: give back the next
 			// task once, so the session shows why and until when.
 			if pz, still := w.paused(); still {
@@ -152,11 +155,43 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
+// mergePoll is how often a paused worker asks for a merge task.
+const mergePoll = time.Minute
+
+// mergeInPause asks once for a merge task, since one that needs no Claude
+// is done also in a pause (WK-50), then waits a while or until the pause
+// ends.
+func (w *Worker) mergeInPause(ctx context.Context, pz pause) {
+	if w.mayMerge() {
+		c, err := w.hub.claim(ctx, 0, claimAsk{Kinds: []string{"merge"}, Reason: pz.Reason, Until: pz.Until})
+		if err == nil && c != nil {
+			w.setLeaseEnd(c.RunID, c.LeaseEnd)
+			w.handle(ctx, c)
+			w.dropLease(c.RunID)
+			return
+		}
+	}
+	until := w.clk.Now().Add(mergePoll)
+	if pz.Until.Before(until) {
+		until = pz.Until
+	}
+	w.sleepUntil(ctx, until)
+}
+
 // handle works on one claimed task, from the usage check to the report.
 func (w *Worker) handle(ctx context.Context, c *Claim) {
 	w.logf("claimed run %d: %s task %d in project %q (%d earlier runs)", c.RunID, c.Kind, c.TaskID, c.Project.Name, len(c.EarlierRuns))
 	if !c.complete() {
 		w.giveBack(c.RunID, "this worker cannot do "+c.Kind+" tasks", w.clk.Now().Add(time.Hour))
+		return
+	}
+	if c.Kind == "merge" {
+		// A merge decides itself whether it needs Claude (WK-50).
+		runCtx, lose := context.WithCancelCause(ctx)
+		defer lose(nil)
+		stopLease := w.keepLease(runCtx, lose, c.RunID, c.LeaseEnd)
+		defer stopLease()
+		w.handleMerge(runCtx, c)
 		return
 	}
 	var us usageState
