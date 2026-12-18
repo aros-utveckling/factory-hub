@@ -267,6 +267,15 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		w.remove(pendingFile)
 		w.ended(ctx, p.RunID)
 		return true
+	case res.Stopped == "unsafe":
+		// The worker machine's Claude setup is at fault, not the task.
+		until := now.Add(unsafePause)
+		reason := "The worker stopped Claude before it did anything: " + res.Unsafe +
+			". This is not the task's fault. Fix Claude's setup on the worker machine; the worker tries again in an hour."
+		w.remove(pendingFile)
+		w.setPause(until, reason, true)
+		w.giveBack(p.RunID, reason, until)
+		return true
 	case res.Stopped == "extra usage" || res.Limited():
 		until := limitReset(res.Usage, now)
 		if until.IsZero() {
@@ -614,8 +623,6 @@ func failureReport(summary string) json.RawMessage {
 // ran out of time. Problems mean Claude should correct its answer.
 func buildReport(kind string, res claudeResult, limit time.Duration) (json.RawMessage, []string) {
 	switch {
-	case res.Stopped == "unsafe":
-		return failureReport("Claude was stopped: " + res.Unsafe + "."), nil
 	case res.Stopped == "time limit":
 		return failureReport(fmt.Sprintf("Claude ran past the run time limit of %s and was stopped.", limit)), nil
 	case res.IsError || res.Subtype != "success":

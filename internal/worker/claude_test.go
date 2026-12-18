@@ -273,3 +273,34 @@ func TestWK26_RunIsCheckedFromTheInitEvent(t *testing.T) {
 		t.Fatal("Claude is still running")
 	}
 }
+
+// A run stopped by the run check is not the task's fault: the task goes
+// back to the queue with the reason, and the worker pauses for an hour.
+func TestWK26_StoppedRunIsGivenBackAndPauses(t *testing.T) {
+	e := newEnv(t)
+	e.st.SetLimits(15, 1, 30)
+	e.script(run{Hang: true, Usage: e.okUsage(), Plugins: []string{"superpowers@market"}})
+	e.send("Hello.")
+	start := e.clk.Now()
+	e.start(e.config())
+	e.waitFor("the run to end", 5*time.Second, func() bool { return e.lastRun().EndedAt != "" })
+	r := e.lastRun()
+	if r.Outcome != store.OutcomeGivenBack || !strings.Contains(r.GiveBackReason, `plugin "superpowers@market"`) {
+		t.Fatalf("run ended %s: %q %q", r.Outcome, r.Summary, r.GiveBackReason)
+	}
+	if !strings.Contains(r.GiveBackReason, "not the task's fault") {
+		t.Errorf("the reason does not say the task is not at fault: %q", r.GiveBackReason)
+	}
+	at, err := time.Parse(time.RFC3339, r.AvailableAt)
+	if err != nil || at.Sub(start) < time.Hour || at.Sub(start) > time.Hour+time.Minute {
+		t.Errorf("available at %q, want an hour after %s", r.AvailableAt, start)
+	}
+	if tk := e.lastTask(); tk.State != store.TaskReady {
+		t.Errorf("task is %s, want ready", tk.State)
+	}
+	e.waitFor("the pause", 5*time.Second, func() bool { return strings.Contains(e.log.String(), "paused until") })
+	time.Sleep(300 * time.Millisecond)
+	if n := len(e.calls()); n != 1 {
+		t.Errorf("Claude ran %d times during the pause", n)
+	}
+}

@@ -92,7 +92,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `claude account matches …` / `could not be checked` | result of the `FACTORY_WORKER_ACCOUNT` check |
 | `claimed run N: <kind> task …` | got a task |
 | `run N: starting Claude` / `Claude ended` | a Claude run and how it ended |
-| `Claude started: model …, tools […], plugins […]` | plugins by source; the run is stopped unless tools are exactly `Glob Grep Read`, with no tool servers, no skills and only `@builtin` plugins |
+| `Claude started: model …, tools […], plugins […]` | plugins by source; unless tools are exactly `Glob Grep Read`, with no tool servers, no skills and only `@builtin` plugins, the run is stopped, the task given back and the worker paused 1 hour |
 | `usage: 5-hour …` | usage read from that run |
 | `run N: report accepted` | done |
 | `run N: gave back: …` | task returned to the queue, with when it can work again: usage limit, pause, repo or temporary Claude error, expired login |

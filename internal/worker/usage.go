@@ -11,6 +11,10 @@ const week = 7 * 24 * time.Hour
 // read (WK-20), when extra usage is on, and when a limit gave no reset.
 const unknownUsagePause = time.Hour
 
+// unsafePause is how long the worker waits after the run check stopped
+// Claude, so a human can fix the setup before the next task.
+const unsafePause = time.Hour
+
 // gate says whether an AI task of this kind may start now, given the last
 // usage read. When it may not, it says until when and why (WK-18, WK-19).
 func gate(kind string, u *Usage, cap5h, capWeek float64, now time.Time) (time.Time, string) {
