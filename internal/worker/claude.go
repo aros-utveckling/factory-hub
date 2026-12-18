@@ -61,6 +61,11 @@ func Guard(argv []string) {
 	case err := <-done:
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
+			// A child killed by a signal exits as 128 plus the signal, as a
+			// shell shows it, so the worker can tell (see signalOf).
+			if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+				os.Exit(128 + int(ws.Signal()))
+			}
 			os.Exit(exit.ExitCode())
 		}
 		if err != nil {
@@ -102,7 +107,11 @@ type claudeResult struct {
 	// have (WK-26).
 	Unsafe   string
 	ExitCode int
-	Stderr   string
+	// Signal names the signal that killed Claude or its guard, when one
+	// did. A signal the worker did not send means someone else stopped
+	// Claude, which is not the task's fault.
+	Signal string
+	Stderr string
 	// WantTools are the tools the run must have; nil means runTools.
 	WantTools []string
 }
@@ -347,6 +356,7 @@ func (w *Worker) runClaude(ctx context.Context, dir string, args []string, promp
 			var exit *exec.ExitError
 			if errors.As(err, &exit) {
 				res.ExitCode = exit.ExitCode()
+				res.Signal = signalOf(exit, len(w.cfg.Guard) > 0)
 			}
 			res.Stderr = lastLines(stderr.String(), 5)
 			return res, nil
@@ -442,6 +452,18 @@ func (w *Worker) readEvent(e map[string]json.RawMessage, res *claudeResult) {
 			res.APIError = *r.APIError
 		}
 	}
+}
+
+// signalOf names the signal that ended a process, or "". Through the
+// guard, Claude's own death by a signal shows as exit 128 plus it.
+func signalOf(exit *exec.ExitError, guarded bool) string {
+	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return ws.Signal().String()
+	}
+	if code := exit.ExitCode(); guarded && code > 128 && code <= 128+64 {
+		return syscall.Signal(code - 128).String()
+	}
+	return ""
 }
 
 func mustJSON(v any) []byte {

@@ -275,6 +275,27 @@ func TestC3_StopSignalToEveryProcess(t *testing.T) {
 	}
 }
 
+// TestC3_ClaudeKilledBeforeTheWorker is C3 when the stop signal reaches
+// Claude well before the worker, as on a busy machine. It used to count
+// as a failed attempt, which made the test above fail now and then.
+func TestC3_ClaudeKilledBeforeTheWorker(t *testing.T) {
+	e := newEnv(t)
+	e.script(run{Hang: true, Usage: e.okUsage()})
+	e.send("Draft a boot requirement.")
+	p := e.startBinary()
+	e.waitFor("Claude to start", 10*time.Second, func() bool { return e.claudePID() != 0 })
+	claude := e.claudePID()
+	syscall.Kill(claude, syscall.SIGTERM)
+	syscall.Kill(parentPID(t, claude), syscall.SIGTERM)
+	time.Sleep(300 * time.Millisecond)
+	syscall.Kill(p.cmd.Process.Pid, syscall.SIGTERM)
+	p.cmd.Wait()
+	task, r := e.lastTask(), e.lastRun()
+	if task.State != "ready" || task.FailedAttempts != 0 || r.Outcome != "given_back" || len(e.runs(task.ID)) != 1 {
+		t.Fatalf("want one run, given back, with no failed attempt; got %s/%d/%s, %d runs\n%s", task.State, task.FailedAttempts, r.Outcome, len(e.runs(task.ID)), p.out.String())
+	}
+}
+
 func parentPID(t *testing.T, pid int) int {
 	t.Helper()
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))

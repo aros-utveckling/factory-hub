@@ -23,6 +23,10 @@ var errLeaseLost = errors.New("lease lost")
 // maxCorrections is how often Claude may correct a refused answer (WK-10).
 const maxCorrections = 3
 
+// signalWait is how long the worker waits for its own stop signal after
+// Claude was killed by one it did not send.
+const signalWait = 3 * time.Second
+
 // Worker is one factory-worker.
 type Worker struct {
 	cfg Config
@@ -256,9 +260,14 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		w.send(ctx, p)
 		return true
 	}
+	if res.Stopped == "" && res.Signal != "" && ctx.Err() == nil {
+		// Someone else killed Claude. When systemd stops the service it
+		// signals every process at once, and Claude may die before the
+		// worker has seen its own signal: wait a moment for it.
+		w.sleepReal(ctx, signalWait)
+	}
 	if res.Stopped == "" && ctx.Err() != nil {
-		// Claude ended while the worker stops, for example when systemd
-		// signals every process at once: give back, don't report.
+		// Claude ended while the worker stops: give back, don't report.
 		res.Stopped = "stopped"
 		if errors.Is(context.Cause(ctx), errLeaseLost) {
 			res.Stopped = "lease lost"
@@ -302,6 +311,15 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		w.remove(pendingFile)
 		w.setPause(until, reason, true)
 		w.giveBack(p.RunID, reason, until)
+		return true
+	case res.Stopped == "" && res.Signal != "":
+		// Not the task's fault, so no failed attempt; wait longer each
+		// time in a row, in case it keeps happening.
+		w.claudeFails++
+		until := now.Add(retryAfter(w.claudeFails))
+		w.retryWait = until
+		w.remove(pendingFile)
+		w.giveBack(p.RunID, "Claude was killed by "+res.Signal+" from outside the worker; the worker will try again", until)
 		return true
 	case trouble != "":
 		w.claudeFails++
@@ -672,6 +690,9 @@ func describe(r claudeResult) string {
 	s := fmt.Sprintf("result %q, error %v, exit %d", r.Subtype, r.IsError, r.ExitCode)
 	if r.Stopped != "" {
 		s += ", stopped: " + r.Stopped
+	}
+	if r.Signal != "" {
+		s += ", killed by " + r.Signal
 	}
 	if r.Usage == nil {
 		s += ", no usage reported"
