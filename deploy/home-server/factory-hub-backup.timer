@@ -1,0 +1,12 @@
+[Unit]
+Description=Run factory-hub backup nightly
+
+[Timer]
+# Every day at 02:30 — after Vaultwarden's (02:00) and cmpy's (02:15)
+# backups, so the jobs don't overlap. Persistent=true means if the server
+# was off at that time, it catches up on next boot.
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

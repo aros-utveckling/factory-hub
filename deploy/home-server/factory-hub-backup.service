@@ -1,0 +1,14 @@
+[Unit]
+Description=factory-hub nightly backup to NAS
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# Runs as root: the container writes the database as root, and the backup
+# stops and starts the container. Reads NAS_MOUNT / NAS_BACKUP_DIR from
+# the factory-hub .env file. %h is replaced with the deploy user's home
+# when the unit is installed (see docs/doc-deploy.md).
+EnvironmentFile=%h/home-server/factory-hub/.env
+ExecStart=/bin/bash %h/home-server/factory-hub/backup.sh
+StandardOutput=journal
+StandardError=journal

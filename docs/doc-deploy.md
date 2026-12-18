@@ -29,6 +29,7 @@ Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgra
 | `.env.example` | `factory-hub/.env.example` |
 | `deploy.sh` | `deploy/factory-hub.sh` (`chmod +x`, needs `deploy/lib.sh`) |
 | `backup-now.sh` | `deploy/factory-hub-backup.sh` (`chmod +x`, needs `deploy/lib.sh`) |
+| `backup.sh`, `factory-hub-backup.service`, `factory-hub-backup.timer` | `factory-hub/` (the deploy syncs them to the server) |
 | `dynamic.toml.snippet` | paste into `traefik/dynamic.toml` |
 
 - Host port `8430`, in compose, toml and `deploy.sh`. Taken: `2283, 5080, 8088, 8095, 8222, 8280/8281, 8290, 8380/8381, 8390/8391, 8400, 8410, 8420, 8480, 9080`.
@@ -54,4 +55,10 @@ Use an mTLS gate only if unauthenticated clients must not reach the app at all.
 | Restore | `./deploy/factory-hub-backup.sh --restore ~/backups/factory-hub/<time>` | checks the copy, stops the hub, keeps the old files in `data/before-restore-<time>/`, starts the hub |
 | Back to a release | `FACTORY_HUB_TAG=<tag> ./deploy/factory-hub.sh -y` | after a restore, if the newer image must go too |
 
-TODO: no nightly backup yet.
+Nightly, at 02:30 on the server: `factory-hub-backup.timer` runs `backup.sh` as root. It writes `data/factory-hub.db` to `$NAS_BACKUP_DIR/<date>/` with cmpy's retention (31 daily, 12 monthly, 1 per year). It refuses to run when `$NAS_MOUNT` is not mounted.
+
+| Step | Command |
+|---|---|
+| Install once (system unit, `%h` filled in like cmpy's) | `ssh 10.13.50.10 'sed "s\|%h\|$HOME\|g" home-server/factory-hub/factory-hub-backup.service \| sudo tee /etc/systemd/system/factory-hub-backup.service >/dev/null && sudo cp home-server/factory-hub/factory-hub-backup.timer /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now factory-hub-backup.timer'` |
+| Run now | `ssh 10.13.50.10 'sudo systemctl start factory-hub-backup.service'` |
+| Log | `ssh 10.13.50.10 'journalctl -u factory-hub-backup.service -n 30'` |
