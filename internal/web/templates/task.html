@@ -17,7 +17,20 @@
     <h3>Acceptance criteria</h3><div class="pre">{{$t.Criteria}}</div>
     {{if $t.Tests}}<h3>Tests it adds</h3><div class="pre">{{$t.Tests}}</div>{{end}}
     <p class="muted">Priority {{$t.Priority}}{{if .Detail.DependsOn}} · depends on {{range .Detail.DependsOn}}<a href="/tasks/{{.ID}}">#{{.ID}} {{.Title}}</a> {{template "state" .State}} {{end}}{{end}}{{if .Detail.Capabilities}} · needs {{range .Detail.Capabilities}}<span class="chip">{{.}}</span> {{end}}{{end}}</p>
-    <p class="muted">No worker builds yet: this hub does not hand out build tasks.</p>
+  </div>
+</div>
+<div class="card" id="comments">
+  <div class="card__head"><h2>Comments</h2></div>
+  <div class="card__body">
+    {{if .Comments}}<ul class="list">{{range .Comments}}<li class="list-row"><span class="list-row__main">
+      <div class="pre">{{.Body}}</div>
+      <div class="list-row__meta">{{.At}} · {{index $.Names .Who}}{{if .DeliveredRun}} · delivered to run {{.DeliveredRun}}{{else}} · not delivered yet{{end}}</div>
+      {{with .Answer}}<div class="pre"><strong>Answer (run {{.RunID}}):</strong> {{.Text}}</div>{{else}}<div class="muted">No answer yet.</div>{{end}}
+    </span></li>{{end}}</ul>{{else}}<p class="muted">No comments.</p>{{end}}
+    {{if .CanComment}}<form class="form" method="post" action="/tasks/{{$t.ID}}/comments">
+      <div class="field"><label class="label" for="comment">Add a comment</label><textarea class="textarea" id="comment" name="body" rows="3"></textarea></div>
+      <div class="form-actions"><button class="btn">Comment</button></div>
+    </form>{{end}}
   </div>
 </div>
 {{end}}

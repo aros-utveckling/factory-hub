@@ -192,6 +192,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("GET /tasks/{task}", s.handleTask)
 	ui("POST /tasks/{task}/retry", s.taskAction((*store.Store).Retry))
 	ui("POST /tasks/{task}/cancel", s.taskAction((*store.Store).Cancel))
+	ui("POST /tasks/{task}/comments", s.handleComment)
 	ui("GET /settings", s.handleSettings)
 	ui("POST /settings", s.handleSettingsSave)
 	ui("GET /workers", s.handleWorkers)

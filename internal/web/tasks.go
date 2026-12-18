@@ -19,6 +19,9 @@ type taskData struct {
 	Epic     *store.Epic
 	Detail   store.TaskDetail
 	Plan     []int64 // a plan task's requirement numbers
+	Comments []store.Comment
+	// CanComment is set for a build or fix task that takes comments (TQ-47).
+	CanComment bool
 }
 
 // handleTask shows a task with its runs and history (TQ-1, TQ-23).
@@ -54,6 +57,13 @@ func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, pr
 		var e store.Epic
 		if e, err = s.store.Epic(t.EpicID); err == nil {
 			data.Epic = &e
+		}
+	}
+	if err == nil && t.Kind == store.KindBuild {
+		data.Comments, err = s.store.Comments(id)
+		switch t.State {
+		case store.TaskWaiting, store.TaskReady, store.TaskRunning, store.TaskFailed:
+			data.CanComment = true
 		}
 	}
 	if err == nil && t.Kind == store.KindPlan {
@@ -94,4 +104,28 @@ func (s *Server) taskAction(do func(st *store.Store, id int64, who string) error
 		}
 		redirect(w, r, returnTo(r, fmt.Sprintf("/tasks/%d", id)))
 	}
+}
+
+// handleComment adds the human's comment to a build or fix task (TQ-47).
+func (s *Server) handleComment(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "task")
+	if !ok {
+		return
+	}
+	who := store.UserActor(sessionFromContext(r.Context()).UserID)
+	_, err := s.store.AddComment(id, r.FormValue("body"), who)
+	var cerr *store.ConflictError
+	var verr *store.ValidationError
+	switch {
+	case errors.As(err, &cerr):
+		s.renderTask(w, r, id, []string{cerr.Reason})
+		return
+	case errors.As(err, &verr):
+		s.renderTask(w, r, id, verr.Problems)
+		return
+	case err != nil:
+		actionError(w, r, err)
+		return
+	}
+	redirect(w, r, fmt.Sprintf("/tasks/%d#comments", id))
 }
