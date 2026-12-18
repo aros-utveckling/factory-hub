@@ -98,6 +98,20 @@ type Claim struct {
 	Build *BuildClaim     `json:"build"`
 }
 
+// readBranch is the branch a run reads: for split and check the one the
+// hub names (the epic branch after a send back), else the base branch.
+func (c *Claim) readBranch() string {
+	for _, bc := range []*BreakdownClaim{c.Split, c.Check} {
+		if bc != nil && bc.StartFrom != "" {
+			return bc.StartFrom
+		}
+	}
+	if c.Project.BaseBranch == "" {
+		return "main"
+	}
+	return c.Project.BaseBranch
+}
+
 // WriteClaim is the part of a write claim the prompt is built from.
 type WriteClaim struct {
 	SessionID int64 `json:"session_id"`

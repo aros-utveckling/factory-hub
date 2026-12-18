@@ -61,25 +61,34 @@ type PlanClaim struct {
 
 // BreakdownClaim is a split or check claim's content (TQ-34).
 type BreakdownClaim struct {
-	Epic          ClaimEpic          `json:"epic"`
+	Epic ClaimEpic `json:"epic"`
+	// Cycle counts send backs: 1 until the first. StartFrom is the branch
+	// to read: the epic branch once it holds built work, else the base
+	// branch. A hub before 0.4.0 sends neither.
+	Cycle         int                `json:"cycle"`
+	StartFrom     string             `json:"start_from"`
 	Round         int                `json:"round"`
 	RoundsAllowed int                `json:"rounds_allowed"`
 	Requirements  []ClaimRequirement `json:"requirements"`
 	Capabilities  []string           `json:"capabilities"`
 	Feedback      []string           `json:"feedback"`
-	Breakdowns    []struct {
-		Version  int            `json:"version"`
-		Approach string         `json:"approach"`
-		Tasks    []DraftTask    `json:"tasks"`
-		Answers  []FindingReply `json:"answers"`
-		Findings []ClaimFinding `json:"findings"`
-		Verdicts []Verdict      `json:"verdicts"`
-	} `json:"breakdowns"`
-	ToAnswer    []ClaimFinding `json:"findings_to_answer"`
-	ToJudge     []ClaimFinding `json:"findings_to_judge"`
-	Version     int            `json:"version"`
-	Checklist   string         `json:"checklist"`
-	Instruction string         `json:"instruction"`
+	Breakdowns    []ClaimBreakdown   `json:"breakdowns"`
+	ToAnswer      []ClaimFinding     `json:"findings_to_answer"`
+	ToJudge       []ClaimFinding     `json:"findings_to_judge"`
+	Version       int                `json:"version"`
+	Checklist     string             `json:"checklist"`
+	Instruction   string             `json:"instruction"`
+}
+
+// ClaimBreakdown is one breakdown version as a claim gives it.
+type ClaimBreakdown struct {
+	Version  int            `json:"version"`
+	Cycle    int            `json:"cycle"`
+	Approach string         `json:"approach"`
+	Tasks    []DraftTask    `json:"tasks"`
+	Answers  []FindingReply `json:"answers"`
+	Findings []ClaimFinding `json:"findings"`
+	Verdicts []Verdict      `json:"verdicts"`
 }
 
 // ClaimFinding is a finding as a claim gives it.
@@ -369,12 +378,20 @@ func breakdownPrompt(c *Claim, bc *BreakdownClaim) string {
 	if len(bc.Feedback) > 0 {
 		b.WriteString("# The human's feedback from sending it back\n\n- " + strings.Join(bc.Feedback, "\n- ") + "\n\n")
 	}
+	if bc.Cycle > 1 {
+		fmt.Fprintf(&b, "# Sent back\n\nThis epic was built and sent back %d time(s). The repo you read is the epic branch %s, which holds that work. "+
+			"Breakdowns from before the send back were built already: the new breakdown covers only the work the feedback asks for.\n\n", bc.Cycle-1, bc.StartFrom)
+	}
 	n := len(bc.Breakdowns)
 	for i, v := range bc.Breakdowns {
+		old := ""
+		if bc.Cycle > 1 && v.Cycle < bc.Cycle {
+			old = ", from before the send back, built"
+		}
 		if i < n-1 {
-			fmt.Fprintf(&b, "# Breakdown version %d (earlier: findings and answers only)\n\n", v.Version)
+			fmt.Fprintf(&b, "# Breakdown version %d (earlier%s: findings and answers only)\n\n", v.Version, old)
 		} else {
-			fmt.Fprintf(&b, "# Breakdown version %d (latest)\n\nApproach:\n%s\n\nTasks:\n", v.Version, v.Approach)
+			fmt.Fprintf(&b, "# Breakdown version %d (latest%s)\n\nApproach:\n%s\n\nTasks:\n", v.Version, old, v.Approach)
 			for _, t := range v.Tasks {
 				fmt.Fprintf(&b, "- %s %s (priority %d, depends on %s, needs %s)\n  Brief: %s\n  Acceptance criteria: %s\n  Tests: %s\n",
 					t.Key, t.Title, t.Priority, orNone(t.DependsOn), orNone(t.Capabilities), t.Brief, t.Criteria, t.Tests)

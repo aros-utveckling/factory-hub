@@ -29,8 +29,9 @@ func checkRepoURL(v string) error {
 	return nil
 }
 
-// updateClone brings the project's own clone up to date with its base
-// branch and returns its folder (WK-23). Submodules are never fetched.
+// updateClone brings the project's own clone up to date with the branch
+// the run reads, mostly the base branch, and returns its folder (WK-23).
+// Submodules are never fetched.
 // The checkout is safe for work from a box (WK-49): no filter, hook or
 // submodule runs, and symbolic links are written as plain files holding
 // the link's target, so they can't be followed.
@@ -39,10 +40,7 @@ func (w *Worker) updateClone(ctx context.Context, c *Claim) (string, error) {
 	if err := checkRepoURL(p.RepoURL); err != nil {
 		return "", err
 	}
-	base := p.BaseBranch
-	if base == "" {
-		base = "main"
-	}
+	base := c.readBranch()
 	dir := filepath.Join(w.cfg.Dir, "repos", strconv.FormatInt(p.ID, 10))
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		os.RemoveAll(dir)
