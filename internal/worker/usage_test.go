@@ -12,7 +12,7 @@ import (
 )
 
 func TestC14_WriteIgnoresWeeklyPaceButNotTheCap(t *testing.T) {
-	// The plan half of C14 is in gate_test.go: the hub has no plan tasks yet.
+	// The plan half of C14 is in planning_test.go (TestC23 and TestC14_WithinThePacePlanningIsClaimed).
 	e := newEnv(t)
 	now := e.clk.Now()
 	weekReset := now.Add(84 * time.Hour) // half the week has passed

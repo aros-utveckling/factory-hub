@@ -21,6 +21,7 @@ type pending struct {
 	RunID       int64           `json:"run_id"`
 	ProjectID   int64           `json:"project_id"`
 	ProjectName string          `json:"project_name"`
+	Kind        string          `json:"kind,omitempty"` // empty means write (saved by 0.1.0)
 	Session     string          `json:"session"`
 	Corrections int             `json:"corrections"`
 	Report      json.RawMessage `json:"report"`

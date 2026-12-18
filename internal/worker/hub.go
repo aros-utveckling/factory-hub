@@ -89,7 +89,10 @@ type Claim struct {
 		Outcome string `json:"outcome"`
 		Summary string `json:"summary"`
 	} `json:"earlier_runs"`
-	Write *WriteClaim `json:"write"`
+	Write *WriteClaim     `json:"write"`
+	Plan  *PlanClaim      `json:"plan"`
+	Split *BreakdownClaim `json:"split"`
+	Check *BreakdownClaim `json:"check"`
 }
 
 // WriteClaim is the part of a write claim the prompt is built from.
@@ -115,14 +118,29 @@ type WriteClaim struct {
 	} `json:"requirements"`
 }
 
+// claimAsk is what the worker says with a claim (TQ-62): the kinds it
+// can do now and, when it leaves some out, why and until when.
+type claimAsk struct {
+	Kinds  []string
+	Reason string
+	Until  time.Time
+}
+
 // claim waits up to wait seconds for work. It returns nil for "no task".
-func (h *hub) claim(ctx context.Context, wait int) (*Claim, error) {
-	status, body, err := h.do(ctx, "/claim", map[string]int{"wait_seconds": wait})
+func (h *hub) claim(ctx context.Context, wait int, ask claimAsk) (*Claim, error) {
+	body := map[string]any{"wait_seconds": wait, "kinds": ask.Kinds}
+	if ask.Reason != "" {
+		body["reason"] = ask.Reason
+	}
+	if !ask.Until.IsZero() {
+		body["until"] = ask.Until.UTC().Format(time.RFC3339)
+	}
+	status, reply, err := h.do(ctx, "/claim", body)
 	if err != nil || status == http.StatusNoContent {
 		return nil, err
 	}
 	var c Claim
-	if err := json.Unmarshal(body, &c); err != nil {
+	if err := json.Unmarshal(reply, &c); err != nil {
 		return nil, fmt.Errorf("read claim: %w", err)
 	}
 	return &c, nil

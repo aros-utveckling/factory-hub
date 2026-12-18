@@ -882,7 +882,9 @@ func (s *Store) FailedTasks() ([]Task, error) {
 	return s.queryTasks(`SELECT ` + taskCols + ` FROM tasks WHERE state = 'failed' ORDER BY id`)
 }
 
-func (s *Store) queryTasks(query string, args ...any) ([]Task, error) { return queryTasks(s.db, query, args...) }
+func (s *Store) queryTasks(query string, args ...any) ([]Task, error) {
+	return queryTasks(s.db, query, args...)
+}
 
 func queryTasks(q querier, query string, args ...any) ([]Task, error) {
 	rows, err := q.Query(query, args...)

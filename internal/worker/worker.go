@@ -92,7 +92,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			continue
 		}
 		asked := time.Now()
-		c, err := w.hub.claim(ctx, w.cfg.ClaimWait)
+		c, err := w.hub.claim(ctx, w.cfg.ClaimWait, w.claimAsk())
 		if ctx.Err() != nil {
 			break
 		}
@@ -141,8 +141,8 @@ func (w *Worker) Run(ctx context.Context) error {
 // handle works on one claimed task, from the usage check to the report.
 func (w *Worker) handle(ctx context.Context, c *Claim) {
 	w.logf("claimed run %d: %s task %d in project %q (%d earlier runs)", c.RunID, c.Kind, c.TaskID, c.Project.Name, len(c.EarlierRuns))
-	if c.Kind != "write" || c.Write == nil {
-		w.giveBack(c.RunID, "this worker does only write tasks", w.clk.Now().Add(time.Hour))
+	if !c.complete() {
+		w.giveBack(c.RunID, "this worker cannot do "+c.Kind+" tasks", w.clk.Now().Add(time.Hour))
 		return
 	}
 	var us usageState
@@ -173,9 +173,9 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	}
 	w.gitFails = 0
 
-	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Session: newUUID()}
+	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Kind: c.Kind, Session: newUUID()}
 	w.logf("run %d: starting Claude in %s", c.RunID, dir)
-	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName), writePrompt(c))
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName, p.Kind), specOf(c.Kind).prompt(c))
 	w.finish(runCtx, p, dir, res, err)
 }
 
@@ -200,7 +200,7 @@ func (w *Worker) finish(ctx context.Context, p *pending, dir string, res claudeR
 		if w.stopped(ctx, p, res, err) {
 			return
 		}
-		rep, problems := buildReport(res, w.cfg.RunLimit)
+		rep, problems := buildReport(p.Kind, res, w.cfg.RunLimit)
 		if len(problems) == 0 {
 			p.Report = rep
 			if err := w.save(pendingFile, p); err != nil {
@@ -225,7 +225,7 @@ func (w *Worker) finish(ctx context.Context, p *pending, dir string, res claudeR
 			w.save(pendingFile, p)
 		}
 		w.logf("run %d: asking Claude for correction %d of %d: %s", p.RunID, p.Corrections, maxCorrections, strings.Join(problems, "; "))
-		res, err = w.runClaude(ctx, dir, w.claudeArgs(p.Session, true, p.ProjectName), correctionPrompt(problems))
+		res, err = w.runClaude(ctx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems))
 	}
 }
 
@@ -411,7 +411,7 @@ func (w *Worker) resumePending(ctx context.Context) {
 	}
 	p.Corrections++
 	w.save(pendingFile, &p)
-	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, true, p.ProjectName), correctionPrompt(problems))
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems))
 	w.finish(runCtx, &p, dir, res, err)
 }
 
@@ -593,6 +593,16 @@ type report struct {
 	Summary string  `json:"summary"`
 	Reply   string  `json:"reply,omitempty"`
 	Drafts  []Draft `json:"drafts,omitempty"`
+	// plan
+	Epics      []PlanEpic   `json:"epics,omitempty"`
+	NotCovered []NotCovered `json:"not_covered,omitempty"`
+	// split
+	Approach string         `json:"approach,omitempty"`
+	Tasks    []DraftTask    `json:"tasks,omitempty"`
+	Answers  []FindingReply `json:"answers,omitempty"`
+	// check
+	Findings []Finding    `json:"findings,omitempty"`
+	Verdicts []verdictOut `json:"verdicts,omitempty"`
 }
 
 func failureReport(summary string) json.RawMessage {
@@ -602,7 +612,7 @@ func failureReport(summary string) json.RawMessage {
 
 // buildReport makes the report for a Claude run that ended by itself or
 // ran out of time. Problems mean Claude should correct its answer.
-func buildReport(res claudeResult, limit time.Duration) (json.RawMessage, []string) {
+func buildReport(kind string, res claudeResult, limit time.Duration) (json.RawMessage, []string) {
 	switch {
 	case res.Stopped == "plugin":
 		return failureReport(fmt.Sprintf("Claude was stopped: plugin %q loaded, but a worker run allows no plugin other than %s.", res.Plugin, allowedPlugin)), nil
@@ -613,16 +623,11 @@ func buildReport(res claudeResult, limit time.Duration) (json.RawMessage, []stri
 	case len(res.Output) == 0 || string(res.Output) == "null":
 		return failureReport("Claude ended without an answer."), nil
 	}
-	var a Answer
-	dec := json.NewDecoder(strings.NewReader(string(res.Output)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&a); err != nil {
-		return nil, []string{"the answer does not match the schema: " + err.Error()}
-	}
-	if p := checkAnswer(&a); len(p) > 0 {
+	rep, p := specOf(kind).build(res.Output)
+	if len(p) > 0 {
 		return nil, p
 	}
-	b, _ := json.Marshal(report{Outcome: "success", Summary: a.Summary, Reply: a.Reply, Drafts: a.Drafts})
+	b, _ := json.Marshal(rep)
 	return b, nil
 }
 

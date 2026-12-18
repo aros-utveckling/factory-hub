@@ -171,13 +171,15 @@ func containsAny(s string, parts []string) bool {
 	return false
 }
 
-// claudeArgs is the exact command line for a write run. session is the
-// run's session UUID; resume continues it instead of starting it.
-func (w *Worker) claudeArgs(session string, resume bool, project string) []string {
+// claudeArgs is the exact command line for a run. session is the run's
+// session UUID; resume continues it instead of starting it. Every kind gets
+// the same read-only tools (WK-16, WK-29); only the schema and role differ.
+func (w *Worker) claudeArgs(session string, resume bool, project, kind string) []string {
+	spec := specOf(kind)
 	a := []string{"-p", "--output-format", "stream-json", "--verbose",
 		"--restricted", "--safe-mode", "--disable-slash-commands", "--settings", pluginSettings(),
 		"--tools", "Read,Glob,Grep", "--strict-mcp-config", "--permission-prompts", "none",
-		"--json-schema", answerSchema, "--append-system-prompt", writeRole(project)}
+		"--json-schema", spec.schema, "--append-system-prompt", spec.role(project)}
 	if resume {
 		a = append(a, "--resume", session)
 	} else {
