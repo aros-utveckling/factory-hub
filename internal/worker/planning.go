@@ -435,6 +435,11 @@ func splitPrompt(c *Claim) string {
 	var b strings.Builder
 	b.WriteString(breakdownPrompt(c, c.Split))
 	writeFindings(&b, "# Findings you must answer", c.Split.ToAnswer)
+	if len(c.Split.ToAnswer) == 0 {
+		// A real send back showed Claude answering the feedback as "F1",
+		// which the hub refuses: feedback is not a finding.
+		b.WriteString("You were given no findings to answer: leave answers empty. The human's feedback is not a finding.\n")
+	}
 	if len(c.Split.Breakdowns) == 0 {
 		b.WriteString("Write the first breakdown of this epic.\n")
 	} else {

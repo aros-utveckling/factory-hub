@@ -788,7 +788,7 @@ func goAhead(tx *sql.Tx, e Epic, breakdownID int64, who, note, now string) error
 		if len(d.DependsOn) > 0 {
 			state = TaskWaiting
 		}
-		t := Task{Kind: KindBuild, ProjectID: e.ProjectID, EpicID: e.ID, BreakdownID: breakdownID, Priority: d.Priority,
+		t := Task{Kind: KindBuild, ProjectID: e.ProjectID, EpicID: e.ID, Cycle: e.Cycle, BreakdownID: breakdownID, Priority: d.Priority,
 			Title: d.Title, Brief: d.Brief, Criteria: d.Criteria, Tests: d.Tests}
 		id, err := insertTask(tx, t, state, ServerActor, now)
 		if err != nil {

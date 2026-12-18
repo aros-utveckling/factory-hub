@@ -81,3 +81,18 @@ func TestRQ8_PlanPromptGivesCurrentResults(t *testing.T) {
 		t.Fatalf("prompt:\n%s", b.String())
 	}
 }
+
+// TQ-26 (worker part): after a send back with no findings to answer, the
+// split prompt says the feedback is not a finding, so Claude does not
+// answer it as one (seen in a real run).
+func TestTQ26_FeedbackIsNotAFinding(t *testing.T) {
+	c := &Claim{Kind: "split", Split: &BreakdownClaim{Cycle: 2, Round: 1, RoundsAllowed: 5, StartFrom: "epic/2-x", Feedback: []string{"Show the score."}}}
+	p := splitPrompt(c)
+	if !strings.Contains(p, "You were given no findings to answer: leave answers empty. The human's feedback is not a finding.") {
+		t.Fatalf("prompt:\n%s", p)
+	}
+	c.Split.ToAnswer = []ClaimFinding{{Number: 3, Severity: "blocking", About: "D1", Text: "too big"}}
+	if strings.Contains(splitPrompt(c), "no findings to answer") {
+		t.Fatal("the prompt says there are no findings while it lists one")
+	}
+}

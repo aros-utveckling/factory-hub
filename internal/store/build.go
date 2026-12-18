@@ -321,7 +321,7 @@ func addNewTasks(tx *sql.Tx, task Task, in []NewTaskInput, who, now string) (map
 	}
 	ids := map[string]int64{}
 	for _, n := range in {
-		t := Task{Kind: KindBuild, ProjectID: task.ProjectID, EpicID: task.EpicID, BreakdownID: task.BreakdownID, Priority: n.Priority,
+		t := Task{Kind: KindBuild, ProjectID: task.ProjectID, EpicID: task.EpicID, Cycle: task.Cycle, BreakdownID: task.BreakdownID, Priority: n.Priority,
 			Title: n.Title, Brief: n.Brief, Criteria: n.Criteria, Tests: n.Tests}
 		id, err := insertTask(tx, t, TaskWaiting, who, now)
 		if err != nil {

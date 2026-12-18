@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"testing"
 
@@ -87,8 +88,15 @@ func TestA60_SendBackStartsAtRoundOne(t *testing.T) {
 	if e = s.epic(e.ID); e.State != store.EpicActive || e.Total != 6 || e.Finished != 3 {
 		t.Fatalf("after the new check: %s, %d of %d finished", e.State, e.Finished, e.Total)
 	}
-	if n := len(s.tasksOf(e.ID, store.KindBuild)); n != 6 {
-		t.Fatalf("%d build tasks, want the 3 old and 3 new ones", n)
+	builds := s.tasksOf(e.ID, store.KindBuild)
+	if len(builds) != 6 {
+		t.Fatalf("%d build tasks, want the 3 old and 3 new ones", len(builds))
+	}
+	sort.Slice(builds, func(i, j int) bool { return builds[i].ID < builds[j].ID })
+	for i, b := range builds {
+		if want := 1 + i/3; b.Cycle != want {
+			t.Errorf("build task %d is in cycle %d, want %d", b.ID, b.Cycle, want)
+		}
 	}
 	page := s.get("/epics/" + itoa(e.ID)).Body.String()
 	for _, want := range []string{"Version 3 · round 1", "Version 2, round 2: before send back 1", "Version 1, round 1: before send back 1",
