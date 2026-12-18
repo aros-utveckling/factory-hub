@@ -3,7 +3,7 @@
 <div class="card">
   <div class="card__head"><h2>Epics <span class="count">{{len .Epics}}</span></h2></div>
   {{if .Epics}}<ul class="list">{{range .Epics}}
-    <li><a class="list-row" href="/epics/{{.EpicID}}"><span class="list-row__main"><div class="list-row__title">E{{.Number}} {{.Title}}</div><div class="list-row__meta">{{.ProjectName}} · {{if .AtLimit}}reached the round limit{{else}}proposed: approve, reject or edit{{end}}</div></span><span class="list-row__end">{{if .AtLimit}}<span class="badge badge--danger">round limit</span>{{else}}{{template "state" .State}}{{end}}{{icon "chevron-right"}}</span></a></li>
+    <li><a class="list-row" href="/epics/{{.EpicID}}"><span class="list-row__main"><div class="list-row__title">E{{.Number}} {{.Title}}</div><div class="list-row__meta">{{.ProjectName}} · {{if .AtLimit}}reached the round limit{{else if eq .State "review"}}built: accept or send back{{else}}proposed: approve, reject or edit{{end}}</div></span><span class="list-row__end">{{if .AtLimit}}<span class="badge badge--danger">round limit</span>{{else}}{{template "state" .State}}{{end}}{{icon "chevron-right"}}</span></a></li>
   {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No epics wait for you.</p></div>{{end}}
 </div>
 <div class="card">
@@ -11,6 +11,12 @@
   {{if .Drafts}}<ul class="list">{{range .Drafts}}
     <li><a class="list-row" href="/projects/{{.ProjectID}}/requirements/{{.Number}}"><span class="list-row__main"><div class="list-row__title">R{{.Number}} {{.Title}}</div><div class="list-row__meta">{{.ProjectName}} · edited {{when .UpdatedAt}}</div></span><span class="list-row__end">{{template "state" "draft"}}{{icon "chevron-right"}}</span></a></li>
   {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No drafts.</p></div>{{end}}
+</div>
+<div class="card">
+  <div class="card__head"><h2>Human tests to do <span class="count">{{len .HumanTests}}</span></h2></div>
+  {{if .HumanTests}}<ul class="list">{{range .HumanTests}}
+    <li><a class="list-row" href="/projects/{{.ProjectID}}/requirements/{{.Requirement}}"><span class="list-row__main"><div class="list-row__title">T{{.Test.Number}} {{.Test.Title}}</div><div class="list-row__meta">{{.ProjectName}} · R{{.Requirement}} {{.Title}} is built and has no current result for this test</div></span><span class="list-row__end">{{template "progress" "built"}}{{icon "chevron-right"}}</span></a></li>
+  {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No human tests wait for you.</p></div>{{end}}
 </div>
 <div class="card">
   <div class="card__head"><h2>Failed tasks <span class="count">{{len .Failed}}</span></h2></div>

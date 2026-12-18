@@ -22,6 +22,24 @@
   </div>
 </div>
 {{end}}
+{{if or .CanRecord .Results}}
+<div class="card">
+  <div class="card__head"><h2>Test results</h2></div>
+  {{if .CanRecord}}{{range $r.Approved.Tests}}{{if not .Automatic}}
+  <div class="card__body">
+    <form class="form" method="post" action="/projects/{{$p.ID}}/requirements/{{$r.Number}}/results">
+      <input type="hidden" name="test" value="{{.Number}}">
+      <p><strong>T{{.Number}}</strong> {{.Title}} · {{with .Current}}current result {{template "result" .Result}}{{else}}<span class="muted">no current result</span>{{end}}</p>
+      <div class="field"><label class="label" for="note-{{.Number}}">Note</label><textarea class="input" id="note-{{.Number}}" name="note"></textarea><span class="hint">Required for a fail. The result is kept with version {{$r.Approved.Version}} and the last merge commit.</span></div>
+      <div class="form-actions"><button class="btn btn--primary" name="result" value="pass">{{icon "check"}}Passed</button> <button class="btn btn--danger" name="result" value="fail">Failed</button></div>
+    </form>
+  </div>{{end}}{{end}}{{end}}
+  {{if .Results}}<div class="table-wrap"><table class="table">
+    <thead><tr><th>When</th><th>Test</th><th>Version</th><th>Result</th><th>Commit</th><th>Who</th><th>Note</th></tr></thead>
+    <tbody>{{range .Results}}<tr><td data-label="When" class="num">{{when .At}}</td><td data-label="Test">T{{.TestNumber}}</td><td data-label="Version" class="num">{{.Version}}</td><td data-label="Result">{{template "result" .Result}}</td><td data-label="Commit">{{with .Commit}}<code class="wrap">{{.}}</code>{{else}}<span class="muted">none</span>{{end}}</td><td data-label="Who">{{index $.Names .Who}}</td><td data-label="Note" class="pre">{{.Note}}</td></tr>{{end}}</tbody>
+  </table></div>{{end}}
+</div>
+{{end}}
 {{range $r.Versions}}
 <div class="card">
   <div class="card__head"><h2>Version {{.Version}} {{template "state" .State}}</h2></div>

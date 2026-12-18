@@ -26,6 +26,8 @@ type ClaimRequirement struct {
 		Tests    []Test `json:"tests"`
 	} `json:"versions"`
 	NotCovered []string `json:"not_covered_before"`
+	// CurrentResults are like "T2 fail: the note" (RQ-8).
+	CurrentResults []string `json:"current_results"`
 }
 
 // ClaimEpic is an epic in a claim.
@@ -301,6 +303,9 @@ func writeRequirement(b *strings.Builder, r ClaimRequirement) {
 		}
 		for _, n := range r.NotCovered {
 			fmt.Fprintf(b, "An earlier plan did not cover it: %s\n", n)
+		}
+		if len(r.CurrentResults) > 0 && v.State == "approved" {
+			fmt.Fprintf(b, "Current results: %s\n", strings.Join(r.CurrentResults, "; "))
 		}
 		b.WriteString("\n")
 	}

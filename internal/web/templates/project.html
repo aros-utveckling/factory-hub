@@ -21,7 +21,7 @@
         <td data-label="Versions">{{if .Approved}}v{{.Approved.Version}} {{template "state" "approved"}} {{end}}{{if .Draft}}v{{.Draft.Version}} {{template "state" "draft"}}{{end}}{{if .Retired}}{{template "state" "retired"}}{{end}}</td>
         <td data-label="Progress">{{if .Progress}}{{template "progress" .Progress}}{{end}}</td>
         <td data-label="Epics">{{range .Epics}}<a href="/epics/{{.EpicID}}">E{{.Number}}</a>{{if .Changed}} <span class="badge badge--warning" title="links to version {{.Version}}">requirement changed</span>{{end}} {{end}}{{with .LastNotCovered}}<span class="muted" title="{{.}}">not covered</span>{{end}}</td>
-        <td data-label="Current results"><span class="muted">none yet</span></td></tr>
+        <td data-label="Current results">{{range .CurrentResults}}T{{.TestNumber}} {{template "result" .Result}} {{else}}<span class="muted">none yet</span>{{end}}</td></tr>
     {{end}}
     </tbody>
   </table></div>

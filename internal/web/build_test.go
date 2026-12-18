@@ -357,7 +357,7 @@ func TestA37_ReviewEpicPage(t *testing.T) {
 			t.Errorf("review page lacks %q", want)
 		}
 	}
-	if home := s.get("/").Body.String(); !strings.Contains(home, "/epics/"+itoa(e.ID)) {
+	if home := s.get("/").Body.String(); !strings.Contains(home, "/epics/"+itoa(e.ID)) || !strings.Contains(home, "built: accept or send back") {
 		t.Error("the epic in review is not in Needs you")
 	}
 	if !strings.Contains(page, "/epics/"+itoa(e.ID)+"/send-back") {

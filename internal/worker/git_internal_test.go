@@ -62,3 +62,22 @@ func TestTQ64_SentBackSplitReadsTheEpicBranch(t *testing.T) {
 		t.Fatal("a first-cycle split does not read the base branch")
 	}
 }
+
+// RQ-8 (worker part): the plan prompt gives a requirement's current
+// results.
+func TestRQ8_PlanPromptGivesCurrentResults(t *testing.T) {
+	var b strings.Builder
+	r := ClaimRequirement{Number: 1, Progress: "failing", CurrentResults: []string{"T1 fail: Too dark."}}
+	r.Versions = append(r.Versions, struct {
+		Version  int    `json:"version"`
+		State    string `json:"state"`
+		Title    string `json:"title"`
+		Text     string `json:"text"`
+		Priority int    `json:"priority"`
+		Tests    []Test `json:"tests"`
+	}{Version: 1, State: "approved", Title: "Looks", Text: "It looks good.", Priority: 3})
+	writeRequirement(&b, r)
+	if !strings.Contains(b.String(), "Current results: T1 fail: Too dark.") || !strings.Contains(b.String(), "Progress: failing") {
+		t.Fatalf("prompt:\n%s", b.String())
+	}
+}

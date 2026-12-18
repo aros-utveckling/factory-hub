@@ -116,8 +116,11 @@ type requirementData struct {
 	Project     store.Project
 	Requirement store.Requirement
 	Events      []store.RequirementEvent
-	Names       map[string]string
-	Problems    []string
+	Results     []store.TestResult // RQ-16
+	// CanRecord: human results may be recorded now (RQ-15).
+	CanRecord bool
+	Names     map[string]string
+	Problems  []string
 }
 
 func (s *Server) handleRequirement(w http.ResponseWriter, r *http.Request) {
@@ -139,7 +142,13 @@ func (s *Server) renderRequirement(w http.ResponseWriter, r *http.Request, p sto
 		serverError(w, err)
 		return
 	}
-	data := requirementData{baseData: s.baseData(r), Project: p, Requirement: req, Events: events, Names: names, Problems: problems}
+	results, err := s.store.TestResults(req.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	data := requirementData{baseData: s.baseData(r), Project: p, Requirement: req, Events: events, Results: results, Names: names, Problems: problems,
+		CanRecord: req.Progress == store.ProgressBuilt || req.Progress == store.ProgressFailing || req.Progress == store.ProgressVerified}
 	data.Active = "projects"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
@@ -149,14 +158,14 @@ func (s *Server) renderRequirement(w http.ResponseWriter, r *http.Request, p sto
 
 // handleRequirementAction approves, discards or retires. Only the human can
 // reach these routes (RQ-1); the worker API has no such action.
-func (s *Server) handleRequirementAction(action func(st *store.Store, projectID, number int64, who string) error) http.HandlerFunc {
+func (s *Server) handleRequirementAction(action func(st *store.Store, projectID, number int64, who string, r *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, req, ok := s.requirementFromPath(w, r)
 		if !ok {
 			return
 		}
 		who := store.UserActor(sessionFromContext(r.Context()).UserID)
-		err := action(s.store, p.ID, req.Number, who)
+		err := action(s.store, p.ID, req.Number, who, r)
 		var verr *store.ValidationError
 		var cerr *store.ConflictError
 		switch {
@@ -172,6 +181,19 @@ func (s *Server) handleRequirementAction(action func(st *store.Store, projectID,
 		}
 		redirect(w, r, returnTo(r, fmt.Sprintf("/projects/%d/requirements/%d", p.ID, req.Number)))
 	}
+}
+
+// formAction adapts a store action that needs no form values.
+func formAction(f func(st *store.Store, projectID, number int64, who string) error) func(*store.Store, int64, int64, string, *http.Request) error {
+	return func(st *store.Store, projectID, number int64, who string, _ *http.Request) error {
+		return f(st, projectID, number, who)
+	}
+}
+
+// recordResult keeps the human's result for a test they perform (RQ-15).
+func recordResult(st *store.Store, projectID, number int64, who string, r *http.Request) error {
+	test, _ := strconv.ParseInt(strings.TrimPrefix(r.PostFormValue("test"), "T"), 10, 64)
+	return st.RecordHumanResult(projectID, number, test, r.PostFormValue("result"), r.PostFormValue("note"), who)
 }
 
 // returnTo is the form's "return" path if it is a local one, else def.

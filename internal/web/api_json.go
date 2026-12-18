@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
@@ -91,7 +92,7 @@ type planTaskJSON struct {
 type planRequirementJSON struct {
 	requirementJSON
 	NotCovered     []string `json:"not_covered_before"`
-	CurrentResults []string `json:"current_results"` // none until tests run
+	CurrentResults []string `json:"current_results"` // like "T2 fail: the note"
 }
 
 type epicJSON struct {
@@ -368,6 +369,13 @@ func planRequirementToJSON(r store.Requirement) planRequirementJSON {
 	pj := planRequirementJSON{requirementJSON: requirementToJSON(r), NotCovered: []string{}, CurrentResults: []string{}}
 	for _, n := range r.NotCovered {
 		pj.NotCovered = append(pj.NotCovered, n.Reason)
+	}
+	for _, c := range r.CurrentResults() {
+		line := fmt.Sprintf("T%d %s", c.TestNumber, c.Result)
+		if c.Note != "" {
+			line += ": " + c.Note
+		}
+		pj.CurrentResults = append(pj.CurrentResults, line)
 	}
 	return pj
 }

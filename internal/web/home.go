@@ -11,10 +11,13 @@ import (
 // failed tasks; the other items arrive with epic review and test runs.
 type needsYouData struct {
 	baseData
-	Epics    []store.EpicNeed
-	Drafts   []store.DraftRef
-	Failed   []store.Task
-	Projects map[int64]string
+	Epics  []store.EpicNeed
+	Drafts []store.DraftRef
+	Failed []store.Task
+	// HumanTests are human tests without a current result on built
+	// requirements (RQ-19).
+	HumanTests []store.HumanTestNeed
+	Projects   map[int64]string
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
@@ -22,7 +25,9 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if data.Drafts, err = s.store.Drafts(); err == nil {
 		if data.Failed, err = s.store.FailedTasks(); err == nil {
-			data.Epics, err = s.store.EpicsNeedingYou()
+			if data.Epics, err = s.store.EpicsNeedingYou(); err == nil {
+				data.HumanTests, err = s.store.HumanTestsNeedingYou()
+			}
 		}
 	}
 	if err != nil {

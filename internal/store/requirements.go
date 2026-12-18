@@ -15,8 +15,7 @@ const (
 	VersionRetired   = "retired"
 )
 
-// Progress values (RQ-6). "failing" and "verified" need test results,
-// which do not exist yet.
+// Progress values (RQ-6).
 const (
 	ProgressInWork    = "in work"
 	ProgressUncovered = "uncovered"
@@ -46,11 +45,14 @@ type RequirementInput struct {
 
 // Test is one test as stored in a version.
 type Test struct {
+	ID        int64
 	Number    int64
 	Title     string
 	How       string
 	Expected  string
 	Automatic bool
+	// Current is the test's current result, for the approved version only.
+	Current *TestResult
 }
 
 // Kind is "automatic" or "human".
@@ -93,6 +95,21 @@ type Requirement struct {
 	NotCovered []PlanReason
 }
 
+// CurrentResults are the approved version's tests' current results, in
+// test order (RQ-18).
+func (r Requirement) CurrentResults() []TestResult {
+	if r.Approved == nil {
+		return nil
+	}
+	var out []TestResult
+	for _, t := range r.Approved.Tests {
+		if t.Current != nil {
+			out = append(out, *t.Current)
+		}
+	}
+	return out
+}
+
 // LastNotCovered is the latest plan's reason for not covering it, if any.
 func (r Requirement) LastNotCovered() string {
 	if len(r.NotCovered) == 0 {
@@ -111,6 +128,7 @@ type RequirementEpic struct {
 	Version   int
 	// Changed: the linked version is no longer the approved one (RQ-5).
 	Changed bool
+	DoneAt  string // when it became done, if it did
 }
 
 // Current is the version to show first: the draft, else the approved one,
@@ -136,9 +154,9 @@ type RequirementEvent struct {
 }
 
 // progress works out a requirement's progress from the table in
-// req-requirements.md. A live epic links to the approved version and is
-// not rejected or cancelled. Without test results, "failing" and
-// "verified" cannot occur yet.
+// req-requirements.md, in its order. A live epic links to the approved
+// version and is not rejected or cancelled; current results are set on
+// the approved version's tests.
 func progress(r Requirement) string {
 	if r.Approved == nil {
 		return ""
@@ -158,6 +176,18 @@ func progress(r Requirement) string {
 		return ProgressInWork
 	case live == 0:
 		return ProgressUncovered
+	}
+	all := len(r.Approved.Tests) > 0
+	for _, t := range r.Approved.Tests {
+		switch {
+		case t.Current == nil:
+			all = false
+		case t.Current.Result != ResultPass:
+			return ProgressFailing
+		}
+	}
+	if all {
+		return ProgressVerified
 	}
 	return ProgressBuilt
 }
@@ -527,11 +557,8 @@ func loadRequirements(q querier, projectID, number int64) ([]Requirement, error)
 	if err := loadRequirementEpics(q, projectID, out); err != nil {
 		return nil, err
 	}
-	for i := range out {
-		out[i].Progress = progress(out[i])
-	}
 
-	trows, err := q.Query(`SELECT tv.version_id, t.number, tv.title, tv.how, tv.expected, tv.automatic
+	trows, err := q.Query(`SELECT tv.version_id, t.id, t.number, tv.title, tv.how, tv.expected, tv.automatic
 		FROM test_versions tv JOIN tests t ON t.id = tv.test_id
 		WHERE t.project_id = ? ORDER BY t.number`, projectID)
 	if err != nil {
@@ -541,14 +568,25 @@ func loadRequirements(q querier, projectID, number int64) ([]Requirement, error)
 	for trows.Next() {
 		var versionID int64
 		var t Test
-		if err := trows.Scan(&versionID, &t.Number, &t.Title, &t.How, &t.Expected, &t.Automatic); err != nil {
+		if err := trows.Scan(&versionID, &t.ID, &t.Number, &t.Title, &t.How, &t.Expected, &t.Automatic); err != nil {
+			trows.Close()
 			return nil, err
 		}
 		if v := byVersion[versionID]; v != nil {
 			v.Tests = append(v.Tests, t)
 		}
 	}
-	return out, trows.Err()
+	trows.Close()
+	if err := trows.Err(); err != nil {
+		return nil, err
+	}
+	if err := loadCurrentResults(q, out); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Progress = progress(out[i])
+	}
+	return out, nil
 }
 
 // RequirementEvents returns a requirement's history, oldest first.
@@ -605,7 +643,8 @@ func loadRequirementEpics(q querier, projectID int64, reqs []Requirement) error 
 	for i, r := range reqs {
 		index[r.ID] = i
 	}
-	rows, err := q.Query(`SELECT er.requirement_id, e.id, e.number, e.title, e.state, v.id, v.version, v.state <> 'approved'
+	rows, err := q.Query(`SELECT er.requirement_id, e.id, e.number, e.title, e.state, v.id, v.version, v.state <> 'approved',
+			COALESCE((SELECT MAX(ev.at) FROM epic_events ev WHERE ev.epic_id = e.id AND ev.to_state = 'done'), '')
 		FROM epic_requirements er JOIN epics e ON e.id = er.epic_id JOIN requirement_versions v ON v.id = er.version_id
 		WHERE e.project_id = ? ORDER BY e.number`, projectID)
 	if err != nil {
@@ -614,7 +653,7 @@ func loadRequirementEpics(q querier, projectID int64, reqs []Requirement) error 
 	for rows.Next() {
 		var rid int64
 		var e RequirementEpic
-		if err := rows.Scan(&rid, &e.EpicID, &e.Number, &e.Title, &e.State, &e.VersionID, &e.Version, &e.Changed); err != nil {
+		if err := rows.Scan(&rid, &e.EpicID, &e.Number, &e.Title, &e.State, &e.VersionID, &e.Version, &e.Changed, &e.DoneAt); err != nil {
 			rows.Close()
 			return err
 		}
