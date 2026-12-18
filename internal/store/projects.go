@@ -120,3 +120,53 @@ func (s *Store) Projects() ([]Project, error) {
 	}
 	return out, rows.Err()
 }
+
+// TestCommandEvent is one change of a project's test command (RQ-30).
+type TestCommandEvent struct {
+	Command string
+	At      string
+	Who     string
+}
+
+// SetTestCommand sets a project's test command, by the human (RQ-30).
+func (s *Store) SetTestCommand(projectID int64, command, who string) error {
+	return s.write(func(tx *sql.Tx) error { return setTestCommand(tx, projectID, command, who, ts(s.Now())) })
+}
+
+// setTestCommand changes the command and records who and when. Setting
+// the same command again records nothing.
+func setTestCommand(tx *sql.Tx, projectID int64, command, who, now string) error {
+	command = strings.TrimSpace(command)
+	var old string
+	if err := tx.QueryRow(`SELECT test_command FROM projects WHERE id = ?`, projectID).Scan(&old); err == sql.ErrNoRows {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if old == command {
+		return nil
+	}
+	if _, err := tx.Exec(`UPDATE projects SET test_command = ? WHERE id = ?`, command, projectID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO test_command_events(project_id, command, at, who) VALUES (?, ?, ?, ?)`, projectID, command, now, who)
+	return err
+}
+
+// TestCommandEvents returns a project's test command changes, newest first.
+func (s *Store) TestCommandEvents(projectID int64) ([]TestCommandEvent, error) {
+	rows, err := s.db.Query(`SELECT command, at, who FROM test_command_events WHERE project_id = ? ORDER BY id DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TestCommandEvent
+	for rows.Next() {
+		var e TestCommandEvent
+		if err := rows.Scan(&e.Command, &e.At, &e.Who); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

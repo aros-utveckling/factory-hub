@@ -65,6 +65,14 @@
     <tbody>{{range .Tasks}}<tr><td class="num"><a href="/tasks/{{.ID}}">#{{.ID}}</a></td><td>{{.Kind}}{{if .Title}} · {{.Title}}{{end}}</td><td>{{template "state" .State}}{{if index $.Stuck .ID}} <span class="badge badge--danger">stuck</span>{{end}}</td><td class="num">{{.FailedAttempts}}</td><td class="num">{{.CreatedAt}}</td></tr>{{end}}</tbody>
   </table></div>{{else}}<div class="card__body"><p class="muted">No tasks yet.</p></div>{{end}}
 </div>
+<div class="card">
+  <div class="card__head"><h2>Test command</h2></div>
+  <div class="card__body">
+    {{if $p.TestCommand}}<p><code>{{$p.TestCommand}}</code></p>{{else}}<p class="muted">No test command yet.</p>{{end}}
+    {{with .TestCommands}}<ul class="list">{{range .}}<li class="list-row"><span class="list-row__main"><div class="list-row__title">{{if .Command}}<code>{{.Command}}</code>{{else}}<span class="muted">cleared</span>{{end}}</div><div class="list-row__meta">{{.At}} · {{index $.Names .Who}}</div></span></li>{{end}}</ul>{{end}}
+    <form class="form-inline" method="post" action="/projects/{{$p.ID}}/test-command"><input class="input" name="command" value="{{$p.TestCommand}}" aria-label="Test command"><button class="btn">Set test command</button></form>
+  </div>
+</div>
 <div class="card"><div class="card__head"><h2>Test approach</h2></div><div class="card__body pre">{{$p.TestApproach}}</div></div>
 {{if $p.BreakdownChecklist}}<div class="card"><div class="card__head"><h2>Breakdown checklist</h2></div><div class="card__body pre">{{$p.BreakdownChecklist}}</div></div>{{end}}
 {{end}}

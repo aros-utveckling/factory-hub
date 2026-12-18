@@ -178,6 +178,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /sessions/{session}/reopen", s.sessionAction(s.reopenSession))
 	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))
 	ui("POST /projects/{project}/plan", s.handleStartPlanning)
+	ui("POST /projects/{project}/test-command", s.handleTestCommand)
 	ui("GET /epics/{epic}", s.handleEpic)
 	ui("GET /epics/{epic}/edit", s.handleEpicEdit)
 	ui("POST /epics/{epic}/edit", s.handleEpicUpdate)

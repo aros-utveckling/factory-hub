@@ -5,6 +5,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
 func TestA39_ProjectFormRequiresFields(t *testing.T) {
@@ -30,5 +33,25 @@ func TestA39_ProjectFormRequiresFields(t *testing.T) {
 	}
 	if page := h.get(w.Header().Get("Location")); !strings.Contains(page.Body.String(), "git@x:game") {
 		t.Fatalf("project page: %s", page.Body.String())
+	}
+}
+
+// B27 (human part): the human sets the test command; the project page
+// shows it with who and when. The build report part is in build_test.go.
+func TestB27_HumanSetsTestCommand(t *testing.T) {
+	h := newHarness(t)
+	p := h.project("snake")
+	h.mustPost("/projects/"+itoa(p)+"/test-command", url.Values{"command": {"npm test"}})
+	h.clk.Advance(time.Minute)
+	h.mustPost("/projects/"+itoa(p)+"/test-command", url.Values{"command": {"npm test && npm run test:e2e"}})
+	body := h.get("/projects/" + itoa(p)).Body.String()
+	for _, want := range []string{"<code>npm test &amp;&amp; npm run test:e2e</code>", "<code>npm test</code>", "2026-12-01T09:01:00.000Z"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("project page lacks %q", want)
+		}
+	}
+	evs, err := h.st.TestCommandEvents(p)
+	if err != nil || len(evs) != 2 || evs[0].Who != store.UserActor(42) {
+		t.Fatalf("history: %+v %v", evs, err)
 	}
 }

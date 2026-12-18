@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -130,6 +131,8 @@ type projectData struct {
 	Plannable []store.Requirement
 	OpenPlan  *store.Task
 	Problems  []string
+	// TestCommands is the test command's history, newest first (RQ-30).
+	TestCommands []store.TestCommandEvent
 }
 
 func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +155,9 @@ func (s *Server) renderProject(w http.ResponseWriter, r *http.Request, p store.P
 		if data.Tasks, err = s.store.Tasks(p.ID); err == nil {
 			if data.Epics, err = s.store.Epics(p.ID); err == nil {
 				if data.Stuck, err = s.store.StuckTasks(p.ID); err == nil {
-					data.Names, err = s.store.ActorNames()
+					if data.Names, err = s.store.ActorNames(); err == nil {
+						data.TestCommands, err = s.store.TestCommandEvents(p.ID)
+					}
 				}
 			}
 		}
@@ -191,4 +196,18 @@ func (s *Server) renderProject(w http.ResponseWriter, r *http.Request, p store.P
 		w.WriteHeader(status)
 	}
 	render(w, s.projectTmpl, "layout", data)
+}
+
+// handleTestCommand sets the project's test command (RQ-30).
+func (s *Server) handleTestCommand(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	who := store.UserActor(sessionFromContext(r.Context()).UserID)
+	if err := s.store.SetTestCommand(p.ID, r.FormValue("command"), who); err != nil {
+		actionError(w, r, err)
+		return
+	}
+	redirect(w, r, fmt.Sprintf("/projects/%d", p.ID))
 }
