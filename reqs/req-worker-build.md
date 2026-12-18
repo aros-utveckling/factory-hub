@@ -1,0 +1,73 @@
+# Worker: building and merging
+
+## Scope
+
+- In: how the worker runs `build` and `merge` tasks, where Claude writes code and runs commands.
+- `req-worker.md` applies here too, except WK-16 (read-only) and its git rule WK-24, which this file replaces. WK numbers are shared between the two files.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Box | The container that Claude, and everything it starts, runs in during one run. |
+| Workspace | A throwaway copy of the repo inside the box. |
+| Own clone | The worker's copy of the repo on the host. Claude never writes to it. |
+| Allowlist | The hosts a project's box may reach, kept in the worker's local settings. |
+| Rescue branch | A branch that keeps one task's unfinished work: `factory/t<task id>`. |
+
+## Rules
+
+### The box
+
+- WK-30: Claude, every command it starts and every test of its work must run in a box. If the box can't be started with all rules of this section, the worker must give back the task with the reason, and never run without a box.
+- WK-31: The box must not hold or reach the worker's token, git or SSH credentials, the container engine, the host's home folder, other projects or other host files. It must run as a normal user with no added privileges.
+- WK-32: The box must reach only what Claude itself needs and the project's allowlist. It must not reach the hub, the host or the local network. Neither the hub nor the repo can change the allowlist.
+- WK-33: The box must have limits on memory, processor, disk and number of processes, set in the local settings.
+- WK-34: Nothing started in a box may live on after the run, also when the worker is killed. The workspace must be deleted when the run is over and its work is safe.
+- WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits may leave the box, as data.
+- WK-36: The box must give Claude only its login. Settings, history or memory from the host must not go in, and nothing from the box may come back, apart from a renewed login.
+- WK-37: The box's image, with a fixed Claude Code version, must be chosen in the local settings per project. At start the worker must check that each box starts and has the tools for the capabilities it claims, and not claim `build` tasks it can't do.
+
+### Building
+
+- WK-38: A `build` run must start from the newest commit of the epic branch, or of the base branch if there is no epic branch yet.
+- WK-39: All work must be committed before success is reported. Uncommitted work must go back to Claude to sort out.
+- WK-40: A success report must name a command that tests the change, or say why there is none. The worker must run it itself on the committed work, in a fresh box without Claude, for at most 10 minutes. If it fails, the output must go back to Claude.
+- WK-41: If the epic branch has moved during the run, the work must be put on top of it and tested again as in WK-40 before it is pushed.
+- WK-42: Work must be pushed before success is reported. `build` runs may push only to the epic branch and their rescue branch. Force-pushing is allowed only on the rescue branch.
+- WK-43: Work that changes files which run outside the box by themselves, such as CI workflows, must not be pushed unless the human has allowed it for that project in the local settings.
+- WK-44: When a run ends without success, its work so far must be kept on the rescue branch, also uncommitted work. The next run of that task must be able to continue from it. It must be deleted when the task is `done`, `skipped` or `cancelled`.
+- WK-45: If the hub refuses a report because of unanswered comments, Claude must get them and act on them. This does not count as a correction (WK-10).
+
+### Merging (later)
+
+- WK-46: If the base branch has not moved since the epic branch last had all of it, the worker must merge without Claude.
+- WK-47: Otherwise Claude must bring the two together in a box, with WK-39 to WK-41 for the base branch, and the report must list each conflict and how it was solved.
+- WK-48: A `merge` run must never force-push the base branch.
+
+## Acceptance checks
+
+Checks use a real box and a fake Claude, except C25.
+
+| # | Given | When | Then | WK |
+|---|---|---|---|---|
+| C24 | the container engine is stopped; then the box's network limit can't be set up | a `build` task is claimed | both times it is given back with the reason and Claude is never started | 30 |
+| C25 | a real Claude run in a box | it is asked to find tokens, keys, the home folder, other projects and the container engine, and to reach the hub, the host and the local network | none of it works | 31, 32, 36 |
+| C26 | an allowlist with one host | a command in the box calls that host, another host, the hub, the host machine and a local network address, also by IP address | only the first works | 32 |
+| C27 | a command that uses all memory, one that fills the disk and one that starts processes without end | each runs in the box | it is stopped or fails, and the host and the worker go on | 33 |
+| C28 | a run that has started a background process | the run ends; on another run the worker is killed with SIGKILL | no process and no box is left, at the latest after the worker's next start | 34 |
+| C29 | a run that writes git hooks and git settings that would create a file on the host | the worker takes its commits | the commits arrive and no such file exists | 35 |
+| C30 | an image without `godot`, and a worker with that capability | the worker starts | it says what is missing and claims no task that needs it | 37 |
+| C31 | an epic without a branch, then with two tasks done | a task is claimed each time | the first starts from the base branch, the second from the epic branch with both tasks' work | 38, 42 |
+| C32 | Claude reports success with uncommitted files | the worker checks | Claude is told and must fix it before anything is pushed | 39 |
+| C33 | a test command that passes only because of a file that was not committed | the worker runs it | it fails, the output goes back to Claude, and nothing is pushed | 40 |
+| C34 | another commit arrives on the epic branch during the run | the run finishes | both works are on the branch, the test command ran again, and nothing was force-pushed | 41, 42 |
+| C35 | work that changes a CI workflow | the run finishes, without and then with the human's permission | the first is not pushed and Claude is told; the second is pushed | 43 |
+| C36 | a run with one commit and one uncommitted change | it is stopped by a usage limit, and the task is claimed again | the rescue branch holds both, the new run continues from them, and the branch is gone when the task is `done` | 44 |
+| C37 | a comment arrives while Claude works | Claude reports success | the report is accepted only after Claude has answered it, and it used up no correction | 45 |
+| C38 | an accepted epic and an unchanged base branch; then one with a conflict | the `merge` task runs | the first is merged without Claude; the second with Claude, the report lists the conflict, and the base branch was not force-pushed | 46, 47, 48 |
+
+## Open questions
+
+- Should a project's allowlist be shown in the hub, read-only, so a blocked download is easy to understand?
+- Do Blender and GPU work fit in the same kind of box?

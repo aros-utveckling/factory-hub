@@ -177,6 +177,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - TQ-44: The UI must show a `proposed` epic with its goal, acceptance criteria, requirements, dependencies and test note, next to approve, reject and edit.
 - TQ-58: The UI must show each epic's breakdown versions with approach, drafts, findings and answers, and the current round out of the limit.
 - TQ-37: The UI must show an epic in `review` with its goal, acceptance criteria, requirements, branch, last commit, every task's outcome and summary, skip reasons, and comments with answers, next to accept and send back.
+- TQ-63: A `build` report must be able to set how the human can try the epic: the steps to get it and start it. The UI must show the newest text on the epic's page.
 - TQ-45: The UI must show each worker's last contact, current task, and whether it is allocated to a writing session.
 
 ### Edge cases
@@ -253,6 +254,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | A56 | `ready` `build`, `fix` and `merge` tasks | a worker claims each | each reply holds the instruction in TQ-60 | 60 |
 | A57 | W holds the `write` task of a session | W gives it back with a reason and a time, then sends the same give back again after a lost reply | the task is `ready` with no failed attempt, W holds no lease, both answers are the same, and the session shows the reason and time | 22, 61 |
 | A58 | a `ready` `plan` task and a `ready` `check` task in W's project | W claims with no kinds, then with kinds `write` only and a reason and time, then with `plan` and `check` | the first two get "no task" and the workers page shows the reason and time; the third gets the `plan` task | 62 |
+| A59 | two `build` tasks of an epic that each set how to try it | the human opens the epic | only the newest text is shown | 63 |
 
 ## Open questions
 

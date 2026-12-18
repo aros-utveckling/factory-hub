@@ -60,7 +60,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 ### Git
 
 - WK-23: The worker must keep its own clone per project, and bring it up to date before each run. If that fails, it must give back the task with the reason and try again after at most 15 minutes.
-- WK-24 (later): Work must be pushed before success is reported. Only `merge` and `fix` runs may push to the base branch, and no run may force-push it.
+- WK-24 (later): Only `merge` and `fix` runs may push to the base branch, and no run may force-push it. `build` and `merge` runs follow `req-worker-build.md`.
 
 ### Test runs (later)
 
