@@ -3,7 +3,7 @@
 ## Scope
 
 - In: `factory-worker`, the program that claims tasks from the hub, runs Claude Code and reports back. It lives in this repo as `cmd/factory-worker`.
-- First version: `write` tasks only. Sections and rules marked (later) wait until the hub has those tasks.
+- Now: `write`, `plan`, `split` and `check` tasks. Sections and rules marked (later) wait until the hub has those tasks.
 - What the hub does is in `req-task-queue.md` and `req-requirements.md`, which also define the shared terms.
 
 ## Terms
@@ -45,6 +45,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - WK-16: A `write` run must be able to read the project's repo but not change it.
 - WK-26: Settings, hooks and tool servers found in a project's repo must not run or widen what Claude may do, unless the human has allowed them in the local settings.
 - WK-27: If a Claude run fails for a temporary reason (no network, a server error, overload, or a rate limit that is not a usage limit) or because Claude's login has expired, the worker must give back the task, not report failure, and wait 1, 2, 4, 8, then 15 minutes between tries. For an expired login, the reason must say that the human must log in again.
+- WK-29: `plan`, `split` and `check` runs must be read-only, with the same limits as `write` runs. They must follow the weekly pace (WK-18). Past the pace, the worker must claim only `write` tasks.
 - WK-28: The worker must refuse to start unless `CLAUDE_CONFIG_DIR` names an existing folder by its full path, and the error must name the setting. If the optional setting `FACTORY_WORKER_ACCOUNT` is set and `claude auth status` reports another email, the worker must refuse to start; if it reports none, the worker must log that the account could not be checked. The worker must never log an email in full.
 
 ### Usage
@@ -79,6 +80,7 @@ Checks use a fake Claude that spends no usage, except C12.
 | C19 | a project repo with a hook that writes a file outside the repo, and a tool server | a `write` run starts | neither runs | 26 |
 | C20 | an empty work folder, then a repo that can't be reached | a `write` task is claimed each time | the repo is cloned and Claude can read it; the second task is given back with the reason | 23 |
 | C21 | Claude fails with an overload, an expired login, a rate limit that is not a usage limit, no network, then a server error | the worker handles each | each time the task is `ready` with no failed attempt; the login reason says to log in again; the tries come 1, 2, 4, 8 and 15 minutes apart | 27 |
+| C23 | a real `split` run; then half the week has passed and weekly use is 50% | Claude is asked to change the repo; then the worker claims | the repo is unchanged; the claim names only `write`, with the pace as reason | 29 |
 | C22 | `CLAUDE_CONFIG_DIR` unset, relative, missing or a file; then `FACTORY_WORKER_ACCOUNT` set and Claude logged in to another account, the same account, or one with no email | the worker starts | it refuses the first four and names the setting; it refuses the other account, starts with the same one, and starts with no email after logging that the account could not be checked; neither email appears in full in the log | 28 |
 | C6 | lease length 1 minute and a run of 3 minutes | the run goes on | the lease is never lost | 7 |
 | C7 | the worker runs a task | the human cancels it | Claude is stopped within 10 seconds of the refused renewal | 8 |
@@ -96,7 +98,6 @@ Checks use a fake Claude that spends no usage, except C12.
 
 ## Open questions
 
-- A claim can't yet ask for certain kinds only. When `build` and `test` tasks exist, a worker past its pace must still be able to get `write` and `test` tasks. Extend the claim then.
 - Which model should each kind of task use? A smaller one saves usage on simple work.
 - How is the worker installed and updated on the laptop?
 - Should the hub show usage and pauses now, or wait for the server-side limits in `vision-factories.md`?

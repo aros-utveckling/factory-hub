@@ -158,6 +158,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - TQ-14: When a lease expires, the run must count as a failed attempt and the task must move as in the state table.
 - TQ-33: The human must be able to set the lease length (default 15 minutes) and the attempt limit (default 3) in the UI, for all tasks.
 - TQ-35: After a server restart, every lease that was active when the server stopped must last at least one full lease length from the start.
+- TQ-62: A claim must say which kinds the worker can do now, and must return only tasks of those kinds. A claim without kinds must get only `write` tasks. A claim that leaves out kinds may say why and until when; the UI must show that with the worker.
 
 ### Reports
 
@@ -251,6 +252,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | A55 | W holds a `triage` task | W reports a `fix` task without a failed test or brief | it is refused | 59 |
 | A56 | `ready` `build`, `fix` and `merge` tasks | a worker claims each | each reply holds the instruction in TQ-60 | 60 |
 | A57 | W holds the `write` task of a session | W gives it back with a reason and a time, then sends the same give back again after a lost reply | the task is `ready` with no failed attempt, W holds no lease, both answers are the same, and the session shows the reason and time | 22, 61 |
+| A58 | a `ready` `plan` task and a `ready` `check` task in W's project | W claims with no kinds, then with kinds `write` only and a reason and time, then with `plan` and `check` | the first two get "no task" and the workers page shows the reason and time; the third gets the `plan` task | 62 |
 
 ## Open questions
 
