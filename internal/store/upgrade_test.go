@@ -10,6 +10,9 @@ import (
 	"github.com/aros-utveckling/factory-hub/internal/clock"
 )
 
+// schemaVersion is the newest migration's number.
+const schemaVersion = 4
+
 // testdata/hub-0.1.0.sql is a dump of a database made by the released
 // 0.1.0 store code: project "game", R1 approved, R2 a draft, worker
 // "laptop" with an open session, one human message and an active lease
@@ -80,8 +83,8 @@ func TestA24UpgradeFrom010(t *testing.T) {
 	}
 	var version int
 	s.DB().QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version)
-	if version != 3 {
-		t.Errorf("schema version %d, want 3", version)
+	if version != schemaVersion {
+		t.Errorf("schema version %d, want %d", version, schemaVersion)
 	}
 
 	reqs, err := s.Requirements(1)
@@ -177,8 +180,8 @@ func TestA24UpgradeFrom020(t *testing.T) {
 	}
 	var version int
 	s.DB().QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version)
-	if version != 3 {
-		t.Errorf("schema version %d, want 3", version)
+	if version != schemaVersion {
+		t.Errorf("schema version %d, want %d", version, schemaVersion)
 	}
 	e, err := s.Epic(1)
 	if err != nil || e.State != EpicActive || e.Total != 2 {
@@ -216,5 +219,100 @@ func TestA24UpgradeFrom020(t *testing.T) {
 	c, err = s.Claim(1, token020, ClaimRequest{Kinds: []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild}})
 	if err != nil || c == nil || c.Task.ID != 4 || c.Build == nil || c.Build.Approach != "One page, plain scripts." {
 		t.Fatalf("build claim after upgrade: %+v %v", c, err)
+	}
+}
+
+// testdata/hub-0.3.0.sql is a dump of a database made by the released
+// 0.3.0 store code: project "snake" with R1 (an automatic and a human
+// test) and R2 approved; epic E1 in review after two breakdown rounds,
+// with build tasks 7 (done, a comment with its answer) and 8 (done, with
+// how to try it); epic E2 approved, its split task 3 waiting on E1; worker
+// "laptop" in an open session with an active lease on write task 9 (run
+// 8, ending 12:33Z).
+const token030 = "fh_YcVdpLvIc9XyYVUk3rVYQb2cMGnxmFJbNVuc9M8BYj8"
+
+var tables030 = append(append([]string{}, tables020...), "test_command_events", "task_comments", "comment_answers", "task_changes")
+
+// A24: a 0.3.0 database with an epic in review, finished tasks and
+// comments keeps every row after the upgrade. Old epics get a title from
+// their goal, cut at a word, and keep their branch names. The active
+// lease still works.
+func TestA24UpgradeFrom030(t *testing.T) {
+	dir := loadDump(t, "hub-0.3.0.sql")
+	raw, err := sql.Open("sqlite", filepath.Join(dir, "factory-hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := map[string]int{}
+	for _, tb := range tables030 {
+		var n int
+		if err := raw.QueryRow(`SELECT COUNT(*) FROM ` + tb).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", tb, err)
+		}
+		before[tb] = n
+	}
+	raw.Close()
+
+	clk := clock.NewFake(time.Date(2026, 12, 18, 12, 31, 0, 0, time.UTC))
+	s, err := Open(dir, clk)
+	if err != nil {
+		t.Fatalf("open (upgrade): %v", err)
+	}
+	defer s.Close()
+	if err := s.ResumeLeases(); err != nil {
+		t.Fatal(err)
+	}
+	for tb, n := range before {
+		var after int
+		s.DB().QueryRow(`SELECT COUNT(*) FROM ` + tb).Scan(&after)
+		if after != n {
+			t.Errorf("%s: %d rows before, %d after", tb, n, after)
+		}
+	}
+	var version int
+	s.DB().QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version)
+	if version != schemaVersion {
+		t.Errorf("schema version %d, want %d", version, schemaVersion)
+	}
+	for id, want := range map[int64][2]string{
+		1: {"A snake that moves on the board.", "epic/1-a-snake-that-moves-on-the-boar"},
+		2: {"Eating food grows the snake and adds a point to the score", "epic/2-eating-food-grows-the-snake-an"},
+	} {
+		var title, branch string
+		var cycle int
+		if err := s.DB().QueryRow(`SELECT title, branch, cycle FROM epics WHERE id = ?`, id).Scan(&title, &branch, &cycle); err != nil {
+			t.Fatal(err)
+		}
+		if title != want[0] || branch != want[1] || cycle != 1 {
+			t.Errorf("epic %d: title %q, branch %q, cycle %d; want %q, %q, 1", id, title, branch, cycle, want[0], want[1])
+		}
+	}
+	var cycles int
+	s.DB().QueryRow(`SELECT COUNT(*) FROM tasks WHERE cycle <> 1`).Scan(&cycles)
+	if cycles != 0 {
+		t.Errorf("%d tasks are not in cycle 1", cycles)
+	}
+	e, err := s.Epic(1)
+	if err != nil || e.State != EpicReview || e.Total != 2 || e.Finished != 2 {
+		t.Fatalf("epic 1: %+v %v", e, err)
+	}
+	if cs, err := s.Comments(7); err != nil || len(cs) != 1 || cs[0].Answer == nil {
+		t.Errorf("comments on task 7: %+v %v", cs, err)
+	}
+	if task, err := s.Task(3); err != nil || task.State != TaskWaiting {
+		t.Errorf("E2's split task: %+v %v", task, err)
+	}
+
+	// The active lease is still held: renew, claim again, report.
+	if _, err := s.Renew(1, 8); err != nil {
+		t.Fatalf("renew the 0.3.0 lease: %v", err)
+	}
+	old := ClaimRequest{Kinds: []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild}}
+	c, err := s.Claim(1, token030, old)
+	if err != nil || c == nil || c.Run.ID != 8 || c.Write == nil {
+		t.Fatalf("claim after upgrade: %+v %v", c, err)
+	}
+	if _, err := s.SubmitReport(1, 8, Report{Outcome: OutcomeSuccess, Summary: "ok", Reply: "Done."}); err != nil {
+		t.Fatalf("report after upgrade: %v", err)
 	}
 }
