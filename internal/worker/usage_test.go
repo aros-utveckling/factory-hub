@@ -16,15 +16,16 @@ func TestC14_WriteIgnoresWeeklyPaceButNotTheCap(t *testing.T) {
 	e := newEnv(t)
 	now := e.clk.Now()
 	weekReset := now.Add(84 * time.Hour) // half the week has passed
-	half := &usage{FiveHour: 0.1, Week: 0.5, FiveReset: now.Add(4 * time.Hour).Unix(), WeekReset: weekReset.Unix(), Status: "allowed", OverageStatus: "rejected"}
-	over := *half
+	past := &usage{FiveHour: 0.1, Week: 0.75, FiveReset: now.Add(4 * time.Hour).Unix(), WeekReset: weekReset.Unix(), Status: "allowed", OverageStatus: "rejected"}
+	over := *past
 	over.Week = 0.91
-	e.script(run{Usage: half, Output: answer("One.")}, run{Usage: &over, Output: answer("Two.")}, run{Usage: &over, Output: answer("Three.")})
+	e.script(run{Usage: past, Output: answer("One.")}, run{Usage: &over, Output: answer("Two.")}, run{Usage: &over, Output: answer("Three.")})
 	e.send("First.")
 	e.start(e.config())
 	e.waitFor("the first reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
 
-	// Weekly use 50% is past the pace of 45%, but write tasks ignore it.
+	// Weekly use 75% is more than 25 points past the pace of 45%, but
+	// write tasks ignore the pace.
 	e.send("Second.")
 	e.waitFor("the second reply", 5*time.Second, func() bool { return len(e.replies()) == 2 })
 

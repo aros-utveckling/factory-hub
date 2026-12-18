@@ -36,6 +36,9 @@ type Worker struct {
 	// passing Claude failure. It is not kept across a restart.
 	retryWait time.Time
 	pauseSeen time.Time
+	// holdUntil is until when the worker claims only write tasks, as
+	// last logged; zero while it claims every kind.
+	holdUntil time.Time
 
 	// ctx ends when the worker is told to stop.
 	ctx     context.Context
@@ -156,7 +159,7 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	if _, err := w.load(usageFile, &us); err != nil {
 		w.logf("usage file unreadable, treating usage as unknown: %v", err)
 	}
-	if until, why := gate(c.Kind, us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.clk.Now()); !until.IsZero() {
+	if until, why := gate(c.Kind, us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.cfg.PaceAhead, w.clk.Now()); !until.IsZero() {
 		w.setPause(until, why, true)
 		w.giveBack(c.RunID, why, until)
 		return

@@ -16,14 +16,17 @@ import (
 
 // Environment variables the worker reads (WK-1).
 const (
-	EnvHubURL   = "FACTORY_WORKER_HUB_URL"
-	EnvToken    = "FACTORY_WORKER_TOKEN"
-	EnvDir      = "FACTORY_WORKER_DIR"
-	EnvCap5h    = "FACTORY_WORKER_CAP_5H"
-	EnvCapWeek  = "FACTORY_WORKER_CAP_WEEK"
-	EnvRunLimit = "FACTORY_WORKER_RUN_LIMIT"
-	EnvModel    = "FACTORY_WORKER_MODEL"
-	EnvClaude   = "FACTORY_WORKER_CLAUDE"
+	EnvHubURL  = "FACTORY_WORKER_HUB_URL"
+	EnvToken   = "FACTORY_WORKER_TOKEN"
+	EnvDir     = "FACTORY_WORKER_DIR"
+	EnvCap5h   = "FACTORY_WORKER_CAP_5H"
+	EnvCapWeek = "FACTORY_WORKER_CAP_WEEK"
+	// EnvPaceAhead is how many percentage points AI tasks may run ahead
+	// of the weekly pace (WK-18).
+	EnvPaceAhead = "FACTORY_WORKER_PACE_AHEAD"
+	EnvRunLimit  = "FACTORY_WORKER_RUN_LIMIT"
+	EnvModel     = "FACTORY_WORKER_MODEL"
+	EnvClaude    = "FACTORY_WORKER_CLAUDE"
 	// EnvAccount is the email of the Claude account the worker must use.
 	EnvAccount = "FACTORY_WORKER_ACCOUNT"
 	// EnvClaudeConfigDir is Claude Code's own folder for its login and
@@ -46,6 +49,7 @@ type Config struct {
 	Dir        string
 	Cap5h      float64 // share of the 5-hour limit, 0..1
 	CapWeek    float64 // share of the weekly limit, 0..1
+	PaceAhead  float64 // share AI tasks may run ahead of the weekly pace, 0..1
 	RunLimit   time.Duration
 	Model      string
 	Claude     string // the claude program
@@ -133,6 +137,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if c.CapWeek, err = percent(getenv, EnvCapWeek, 90); err != nil {
 		return c, err
 	}
+	if c.PaceAhead, err = paceAhead(getenv(EnvPaceAhead)); err != nil {
+		return c, err
+	}
 	if v := getenv(EnvRunLimit); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < time.Minute {
@@ -205,6 +212,19 @@ func percent(getenv func(string) string, key string, def int) (float64, error) {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 || n > 100 {
 		return 0, fmt.Errorf("%s=%q is invalid: give a whole percentage from 1 to 100", key, v)
+	}
+	return float64(n) / 100, nil
+}
+
+// paceAhead reads the slack ahead of the weekly pace: whole percentage
+// points from 0 (none) to 100, 25 when unset.
+func paceAhead(v string) (float64, error) {
+	if v == "" {
+		return 0.25, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 100 {
+		return 0, fmt.Errorf("%s=%q is invalid: give whole percentage points from 0 to 100", EnvPaceAhead, v)
 	}
 	return float64(n) / 100, nil
 }

@@ -16,8 +16,10 @@ const unknownUsagePause = time.Hour
 const unsafePause = time.Hour
 
 // gate says whether an AI task of this kind may start now, given the last
-// usage read. When it may not, it says until when and why (WK-18, WK-19).
-func gate(kind string, u *Usage, cap5h, capWeek float64, now time.Time) (time.Time, string) {
+// usage read. AI tasks other than write may run up to ahead (a share, as
+// the caps) ahead of the weekly pace; the caps always apply. When the
+// task may not start, it says until when and why (WK-18, WK-19).
+func gate(kind string, u *Usage, cap5h, capWeek, ahead float64, now time.Time) (time.Time, string) {
 	if u == nil {
 		return time.Time{}, ""
 	}
@@ -31,23 +33,41 @@ func gate(kind string, u *Usage, cap5h, capWeek float64, now time.Time) (time.Ti
 	if five >= cap5h {
 		return u.FiveReset, fmt.Sprintf("Claude 5-hour usage is %s, at or over the cap of %s", pct(five), pct(cap5h))
 	}
-	used := u.Week
-	if !now.Before(u.WeekReset) {
-		used = 0
-	}
+	used := weekUsed(u, now)
 	if used >= capWeek {
 		return u.WeekReset, fmt.Sprintf("Claude weekly usage is %s, at or over the cap of %s", pct(used), pct(capWeek))
 	}
-	if kind != "write" && used > 0 && now.Before(u.WeekReset) {
+	if kind != "write" && used > 0 {
 		start := u.WeekReset.Add(-week)
 		pace := capWeek * float64(now.Sub(start)) / float64(week)
-		if used >= pace {
-			// The pace reaches the use at start + used/cap of the week.
-			at := start.Add(time.Duration(used / capWeek * float64(week)))
-			return at, fmt.Sprintf("Claude weekly usage is %s, ahead of the weekly pace of %s", pct(used), pct(pace))
+		if used >= pace+ahead {
+			// The pace plus the slack reaches the use at start +
+			// (used-ahead)/cap of the week.
+			at := start.Add(time.Duration((used - ahead) / capWeek * float64(week)))
+			return at, fmt.Sprintf("Claude weekly usage is %s, more than %s ahead of the weekly pace of %s", pct(used), points(ahead), pct(pace))
 		}
 	}
 	return time.Time{}, ""
+}
+
+// weekUsed is the weekly use now: zero once the week has reset.
+func weekUsed(u *Usage, now time.Time) float64 {
+	if !now.Before(u.WeekReset) {
+		return 0
+	}
+	return u.Week
+}
+
+// standing says why the worker no longer holds back, for the log.
+func standing(u *Usage, capWeek, ahead float64, now time.Time) string {
+	if u == nil {
+		return "Claude's usage is not known yet"
+	}
+	if !now.Before(u.WeekReset) {
+		return "Claude's weekly usage has reset"
+	}
+	pace := capWeek * float64(now.Sub(u.WeekReset.Add(-week))) / float64(week)
+	return fmt.Sprintf("Claude weekly usage is %s, within %s of the weekly pace of %s", pct(u.Week), points(ahead), pct(pace))
 }
 
 // limitReset is when a limit that stopped Claude ends: the reset Claude
@@ -72,3 +92,6 @@ func limitReset(u *Usage, now time.Time) time.Time {
 }
 
 func pct(f float64) string { return fmt.Sprintf("%.0f%%", f*100) }
+
+// points writes a difference of shares as percentage points.
+func points(f float64) string { return fmt.Sprintf("%.0f points", f*100) }

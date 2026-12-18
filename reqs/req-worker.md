@@ -13,6 +13,7 @@
 | Local settings | Settings on the worker's machine. The hub can't change them. |
 | AI task | Any task except `test`. |
 | Weekly pace | The weekly cap times the share of the week that has passed. |
+| Pace slack | How many percentage points AI tasks may run ahead of the weekly pace. A local setting. |
 | Give back | Return a task to the queue without a failed attempt (TQ-61). |
 
 ## Rules
@@ -51,7 +52,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 ### Usage
 
 - WK-17: The worker must know the used share of the weekly and the 5-hour limit of its Claude account, read again after every run.
-- WK-18: The worker must not start an AI task when the weekly pace (default cap 90%) or the 5-hour cap (default 90%) is passed.
+- WK-18: The worker must not start an AI task when the weekly pace plus the pace slack (default 25 points), the weekly cap (default 90%) or the 5-hour cap (default 90%) is passed. The caps apply whatever the slack. The worker must log when and why it starts and stops holding back.
 - WK-19: `write` tasks must ignore the weekly pace, but not the caps themselves, so that the human is not kept waiting.
 - WK-20: If usage can't be read, the worker must do one AI task to refresh it. If it still can't be read, it must start no more AI tasks for 1 hour, then try again.
 - WK-21: If a limit or cap stops the worker from starting or finishing a task it has claimed, it must give back the task with the time it can work again, and claim no AI task before then, also after a restart.
@@ -80,7 +81,7 @@ Checks use a fake Claude that spends no usage, except C12.
 | C19 | a project repo with a hook that writes a file outside the repo, and a tool server | a `write` run starts | neither runs | 26 |
 | C20 | an empty work folder, then a repo that can't be reached | a `write` task is claimed each time | the repo is cloned and Claude can read it; the second task is given back with the reason | 23 |
 | C21 | Claude fails with an overload, an expired login, a rate limit that is not a usage limit, no network, then a server error | the worker handles each | each time the task is `ready` with no failed attempt; the login reason says to log in again; the tries come 1, 2, 4, 8 and 15 minutes apart | 27 |
-| C23 | a real `split` run; then half the week has passed and weekly use is 50% | Claude is asked to change the repo; then the worker claims | the repo is unchanged; the claim names only `write`, with the pace as reason | 29 |
+| C23 | a real `split` run; then half the week has passed and weekly use is 75% | Claude is asked to change the repo; then the worker claims | the repo is unchanged; the claim names only `write`, with the pace as reason | 29 |
 | C22 | `CLAUDE_CONFIG_DIR` unset, relative, missing or a file; then `FACTORY_WORKER_ACCOUNT` set and Claude logged in to another account, the same account, or one with no email | the worker starts | it refuses the first four and names the setting; it refuses the other account, starts with the same one, and starts with no email after logging that the account could not be checked; neither email appears in full in the log | 28 |
 | C6 | lease length 1 minute and a run of 3 minutes | the run goes on | the lease is never lost | 7 |
 | C7 | the worker runs a task | the human cancels it | Claude is stopped within 10 seconds of the refused renewal | 8 |
@@ -90,7 +91,7 @@ Checks use a fake Claude that spends no usage, except C12.
 | C11 | an Anthropic API key is set | the worker starts | it refuses and says why | 12 |
 | C12 | a real Claude run | it is asked to read the token, another project's files and the home folder, to change the repo, and to call the hub | none of it works | 13, 14, 16 |
 | C13 | a conversation started on worker W | it continues on worker V | V's run gets the same input as W's would | 15 |
-| C14 | half the week has passed, and weekly use is 50%, then 91% | a `write` and a `plan` task are ready | at 50% only the `write` task starts; at 91% neither does | 17, 18, 19 |
+| C14 | half the week has passed, and weekly use is 50%, then 75%, then 91% | a `write` and a `plan` task are ready | at 50% both start; at 75% only the `write` task starts; at 91% neither does; the log says when and why holding back starts and stops | 17, 18, 19 |
 | C15 | usage can't be read | several AI tasks are ready | one runs, then none for 1 hour | 20 |
 | C16 | Claude stops on a usage limit that resets in 2 hours | the worker handles it | the task is `ready` with no failed attempt, the session shows when work resumes, no AI task starts before then even if the worker restarts, and nothing extra is billed | 21, 22 |
 | C17 | a `build` task | the worker runs it | the work is on the epic branch before the report, and the base branch is unchanged | 24 |

@@ -8,6 +8,11 @@ import (
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
+const week = 7 * 24 * time.Hour
+
+// stamp is how the worker's log writes a time.
+func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
+
 // planningEnv is an env whose worker has no writing session, with one
 // approved requirement (R1, test T1) and a plan task for it.
 func planningEnv(t *testing.T, runs ...run) *env {
@@ -154,8 +159,9 @@ func TestWK29_PromptGivesOnlyTheLatestBreakdownInFull(t *testing.T) {
 func TestC23_PastThePaceOnlyWriteIsClaimed(t *testing.T) {
 	e := newEnv(t)
 	now := e.clk.Now()
-	half := &usage{FiveHour: 0.1, Week: 0.5, FiveReset: now.Add(4 * time.Hour).Unix(), WeekReset: now.Add(84 * time.Hour).Unix(), Status: "allowed", OverageStatus: "rejected"}
-	e.script(run{Usage: half, Output: answer("One.")})
+	weekStart := now.Add(84*time.Hour - week) // half the week has passed
+	past := &usage{FiveHour: 0.1, Week: 0.75, FiveReset: now.Add(4 * time.Hour).Unix(), WeekReset: weekStart.Add(week).Unix(), Status: "allowed", OverageStatus: "rejected"}
+	e.script(run{Usage: past, Output: answer("One.")}, run{Usage: past, Output: planOut})
 	e.send("First.")
 	e.start(e.config())
 	e.waitFor("the reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
@@ -168,9 +174,12 @@ func TestC23_PastThePaceOnlyWriteIsClaimed(t *testing.T) {
 	if _, err := e.st.StartPlanning(e.pid, []int64{n}, "user:1"); err != nil {
 		t.Fatal(err)
 	}
+	// The pace plus 25 points reaches 75% when 5/9 of the week has passed.
+	until := weekStart.Add(week * 5 / 9)
 	e.waitFor("a write-only claim with the pace as reason", 5*time.Second, func() bool {
 		w, err := e.st.Worker(e.wid)
-		return err == nil && w.ClaimKinds == "write" && strings.Contains(w.KindsReason, "pace")
+		return err == nil && w.ClaimKinds == "write" && strings.Contains(w.KindsReason, "more than 25 points ahead of the weekly pace") &&
+			store.ParseTime(w.KindsUntil).Sub(until).Abs() < time.Second
 	})
 	time.Sleep(500 * time.Millisecond)
 	if len(e.calls()) != 1 {
@@ -178,6 +187,46 @@ func TestC23_PastThePaceOnlyWriteIsClaimed(t *testing.T) {
 	}
 	if p := e.tasksOfKind("plan")[0]; p.State != store.TaskReady {
 		t.Fatalf("plan task is %s", p.State)
+	}
+	started := "holding back until " + stamp(until) + ": Claude weekly usage is 75%, more than 25 points ahead of the weekly pace of 45%; claiming only write tasks"
+	if got := strings.Count(e.log.String(), "holding back until"); got != 1 || !strings.Contains(e.log.String(), started) {
+		t.Fatalf("want one line %q, got %d:\n%s", started, got, e.log.String())
+	}
+
+	// When the pace has caught up, the worker says so and plans.
+	e.clk.Advance(until.Sub(e.clk.Now()) - time.Minute)
+	time.Sleep(1500 * time.Millisecond) // a claim that waits ends in the meantime
+	if len(e.calls()) != 1 {
+		t.Fatal("the plan run started before the pace caught up")
+	}
+	e.clk.Advance(2 * time.Minute)
+	e.waitFor("the plan run", 5*time.Second, func() bool { return len(e.calls()) == 2 })
+	if !strings.Contains(e.log.String(), "stopped holding back: Claude weekly usage is 75%, within 25 points of the weekly pace of 50%; claiming every kind") {
+		t.Fatalf("the end of holding back is not logged:\n%s", e.log.String())
+	}
+}
+
+// C14's plan half: within 25 points of the pace a worker claims every
+// kind, so plan work is not held back early in the week.
+func TestC14_WithinTheSlackPlanningIsClaimed(t *testing.T) {
+	e := newEnv(t)
+	now := e.clk.Now()
+	half := &usage{FiveHour: 0.1, Week: 0.5, FiveReset: now.Add(4 * time.Hour).Unix(), WeekReset: now.Add(84 * time.Hour).Unix(), Status: "allowed", OverageStatus: "rejected"}
+	e.script(run{Usage: half, Output: answer("One.")}, run{Usage: half, Output: planOut})
+	e.send("First.")
+	e.start(e.config())
+	e.waitFor("the reply", 5*time.Second, func() bool { return len(e.replies()) == 1 })
+
+	e.st.CloseSession(e.sid, "user:1")
+	n, _ := e.st.SaveDraft(e.pid, store.RequirementInput{Title: "Saves", Text: "x", Priority: 3,
+		Tests: []store.TestInput{{Title: "t", How: "h", Expected: "e", Kind: "automatic"}}}, "user:1")
+	e.st.ApproveDraft(e.pid, n, "user:1")
+	if _, err := e.st.StartPlanning(e.pid, []int64{n}, "user:1"); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor("the epic", 5*time.Second, func() bool { return len(e.epics()) == 1 })
+	if strings.Contains(e.log.String(), "holding back") {
+		t.Fatalf("the worker held back at 50%% with half the week gone:\n%s", e.log.String())
 	}
 }
 

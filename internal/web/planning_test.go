@@ -221,12 +221,19 @@ func TestA58_ClaimOnlyTheKindsAsked(t *testing.T) {
 	if !strings.Contains(page, "ahead of the weekly pace") || !strings.Contains(page, "2026-12-04") {
 		t.Fatal("the workers page does not show why and until when")
 	}
+	page = s.get("/workers/" + itoa(s.wid)).Body.String()
+	if !strings.Contains(page, "ahead of the weekly pace") || !strings.Contains(page, "2026-12-04") {
+		t.Fatal("the worker's own page does not show why and until when")
+	}
 	c, r, _ := s.wk.ClaimKinds(0, []string{"plan", "check"}, "", "")
 	if c == nil || c.Kind != "plan" {
 		t.Fatalf("plan and check claim got %v", r)
 	}
 	if !strings.Contains(s.get("/workers").Body.String(), "plan,check") {
 		t.Fatal("the workers page does not show the kinds")
+	}
+	if page := s.get("/workers/" + itoa(s.wid)).Body.String(); !strings.Contains(page, "plan,check") || strings.Contains(page, "ahead of the weekly pace") {
+		t.Fatal("the worker's own page does not show the new kinds, or still shows the old reason")
 	}
 }
 

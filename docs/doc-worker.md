@@ -2,7 +2,7 @@
 
 `factory-worker` claims `write`, `plan`, `split`, `check` and `build` tasks from the hub, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
 
-Within the weekly pace it asks for every kind. Past the pace it asks only for `write`, and tells the hub why and until when. `write`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build` runs in a box, asked for only when a box passed its start check: see the worker build doc.
+Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and tells the hub why and until when. The hub shows this on the Workers page and on the worker's own page. `write`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build` runs in a box, asked for only when a box passed its start check: see the worker build doc.
 
 ## Install
 
@@ -32,6 +32,7 @@ All from the environment.
 | `FACTORY_WORKER_DIR` | required | folder for clones and state |
 | `FACTORY_WORKER_CAP_5H` | `90` | % of the 5-hour limit; no new task at or above it |
 | `FACTORY_WORKER_CAP_WEEK` | `90` | % of the weekly limit |
+| `FACTORY_WORKER_PACE_AHEAD` | `25` | points of the weekly limit that tasks other than `write` may run ahead of the weekly pace; `0` for none. The caps still apply. |
 | `FACTORY_WORKER_RUN_LIMIT` | `60m` | longest Claude run; then it fails |
 | `FACTORY_WORKER_MODEL` | Claude's default | e.g. `sonnet` |
 | `FACTORY_WORKER_CLAUDE` | `claude` | full path to `claude` |
@@ -102,6 +103,8 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `run N: report accepted` | done |
 | `run N: gave back: …` | task returned to the queue, with when it can work again: usage limit, pause, repo or temporary Claude error, expired login |
 | `paused until …` | no new task before then (usage, limit, unknown usage) |
+| `holding back until …: <why>` | asks only for `write` until then: too far ahead of the weekly pace, or past a cap |
+| `stopped holding back: <why>` | asks for every kind again |
 | `claim failed` / `renewal failed` | hub unreachable; retries |
 | `the hub refused this worker's token` | replace `FACTORY_WORKER_TOKEN`; retries each minute |
 | `box for project N is ready (…): tool version; …` / `can't be used` / `is missing tool` | the start check of each box |

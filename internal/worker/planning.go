@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // The plan, split and check kinds (WK-29). Their runs use the same
@@ -571,19 +572,29 @@ func (c *Claim) complete() bool {
 	return false
 }
 
-// claimAsk says which kinds to claim (TQ-62). Past the weekly pace only
-// write tasks may start (WK-19, WK-29), so the worker asks only for them
-// and tells the hub why and until when.
+// claimAsk says which kinds to claim (TQ-62). More than the slack past
+// the weekly pace, or past a cap, only write tasks may start (WK-18,
+// WK-19, WK-29), so the worker asks only for them and tells the hub why
+// and until when. It logs when it starts and stops holding back.
 func (w *Worker) claimAsk() claimAsk {
 	var us usageState
 	w.load(usageFile, &us)
-	until, why := gate("plan", us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.clk.Now())
+	now := w.clk.Now()
+	until, why := gate("plan", us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.cfg.PaceAhead, now)
 	if until.IsZero() {
+		if !w.holdUntil.IsZero() {
+			w.logf("stopped holding back: %s; claiming every kind", standing(us.Usage, w.cfg.CapWeek, w.cfg.PaceAhead, now))
+			w.holdUntil = time.Time{}
+		}
 		if !w.canBuild() {
 			return claimAsk{Kinds: AIKinds}
 		}
 		caps := append([]string{}, w.boxCaps...)
 		return claimAsk{Kinds: append(append([]string{}, AIKinds...), "build"), Capabilities: caps}
+	}
+	if !until.Equal(w.holdUntil) {
+		w.logf("holding back until %s: %s; claiming only write tasks", stamp(until), why)
+		w.holdUntil = until
 	}
 	// Past a cap nothing may start; a write task is still claimed, so the
 	// writing session shows the pause when it is given back.
