@@ -71,7 +71,7 @@ func (w *Worker) git(ctx context.Context, dir string, args ...string) error {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=",
 		"GIT_SSH_COMMAND=ssh -o BatchMode=yes")
-	for _, k := range []string{EnvToken, EnvOAuthToken} {
+	for _, k := range []string{EnvToken, EnvOAuthToken, EnvBoxToken} {
 		cmd.Env = append(cmd.Env, k+"=")
 	}
 	out, err := cmd.CombinedOutput()

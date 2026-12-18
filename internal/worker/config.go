@@ -52,6 +52,15 @@ type Config struct {
 	OAuthToken string
 	// ClaudeConfigDir is the folder with the worker's own Claude login.
 	ClaudeConfigDir string
+	// BoxToken is the Claude login for boxes; it never reaches a host
+	// process (WK-36).
+	BoxToken string
+	// Boxes are the box settings, or nil for no build tasks.
+	Boxes *BoxSettings
+	// Podman is the podman program. Self is this factory-worker program,
+	// mounted read-only in each box as box-init.
+	Podman string
+	Self   string
 	// Account is the expected Claude account email, or empty.
 	Account string
 
@@ -92,6 +101,8 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		OAuthToken:      getenv(EnvOAuthToken),
 		ClaudeConfigDir: getenv(EnvClaudeConfigDir),
 		Account:         strings.TrimSpace(getenv(EnvAccount)),
+		BoxToken:        strings.TrimSpace(getenv(EnvBoxToken)),
+		Podman:          getenv(EnvPodman),
 		Tick:            time.Second,
 		MaxBackoff:      time.Minute,
 		ClaimWait:       30,
@@ -131,6 +142,15 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.Claude == "" {
 		c.Claude = "claude"
+	}
+	if c.Podman == "" {
+		c.Podman = "podman"
+	}
+	if c.Boxes, err = loadBoxSettings(getenv(EnvBoxes)); err != nil {
+		return c, err
+	}
+	if c.BoxToken != "" && c.BoxToken == c.OAuthToken {
+		return c, fmt.Errorf("%s is the same as %s: give boxes their own token from claude setup-token, so it can be removed alone", EnvBoxToken, EnvOAuthToken)
 	}
 	c.ClaudeEnv = claudeEnv(getenv, c.OAuthToken)
 	return c, nil

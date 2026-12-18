@@ -98,6 +98,9 @@ type claimRequest struct {
 	Kinds       []string `json:"kinds"`
 	Reason      string   `json:"reason"`
 	Until       string   `json:"until"`
+	// Capabilities, when given, narrow the worker's capabilities for this
+	// claim to the ones its boxes have.
+	Capabilities *[]string `json:"capabilities"`
 }
 
 // handleAPIClaim gives the worker a task (200) or "no task" (204). With
@@ -113,7 +116,7 @@ func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	creq := store.ClaimRequest{Kinds: req.Kinds, Reason: req.Reason}
+	creq := store.ClaimRequest{Kinds: req.Kinds, Reason: req.Reason, Capabilities: req.Capabilities}
 	if req.Until != "" {
 		t, err := time.Parse(time.RFC3339, req.Until)
 		if err != nil {

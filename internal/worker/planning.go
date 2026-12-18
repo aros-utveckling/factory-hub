@@ -565,6 +565,8 @@ func (c *Claim) complete() bool {
 		return c.Split != nil
 	case "check":
 		return c.Check != nil
+	case "build":
+		return c.Build != nil
 	}
 	return false
 }
@@ -577,7 +579,11 @@ func (w *Worker) claimAsk() claimAsk {
 	w.load(usageFile, &us)
 	until, why := gate("plan", us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.clk.Now())
 	if until.IsZero() {
-		return claimAsk{Kinds: AIKinds}
+		if !w.canBuild() {
+			return claimAsk{Kinds: AIKinds}
+		}
+		caps := append([]string{}, w.boxCaps...)
+		return claimAsk{Kinds: append(append([]string{}, AIKinds...), "build"), Capabilities: caps}
 	}
 	// Past a cap nothing may start; a write task is still claimed, so the
 	// writing session shows the pause when it is given back.

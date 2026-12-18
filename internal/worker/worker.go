@@ -41,11 +41,17 @@ type Worker struct {
 	ctx     context.Context
 	leaseMu sync.Mutex
 	leases  map[int64]time.Time
+
+	// boxes are the box settings; boxChecks what the start check found
+	// per project, and boxCaps the capabilities every box has (WK-37).
+	boxes     *BoxSettings
+	boxChecks map[int64]*boxCheck
+	boxCaps   []string
 }
 
 // New returns a worker that logs to logger.
 func New(cfg Config, clk clock.Clock, logger *log.Logger) *Worker {
-	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger, ctx: context.Background()}
+	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger, ctx: context.Background(), boxes: cfg.Boxes}
 }
 
 // Run runs a worker that logs to stderr until ctx ends.
@@ -75,6 +81,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	case "unchecked":
 		w.logf("claude reports no account email, so the account could not be checked against %s", EnvAccount)
 	}
+	w.checkBoxes(ctx)
 
 	var backoff time.Duration
 	for ctx.Err() == nil {
@@ -160,6 +167,10 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	stopLease := w.keepLease(runCtx, lose, c.RunID, c.LeaseEnd)
 	defer stopLease()
 
+	if c.Kind == "build" {
+		w.handleBuild(runCtx, c)
+		return
+	}
 	dir, err := w.updateClone(runCtx, c)
 	if err != nil {
 		if w.ended(runCtx, c.RunID) {
@@ -344,6 +355,7 @@ func (w *Worker) send(ctx context.Context, p *pending) []string {
 		if errors.As(err, &r) {
 			if r.Status == 400 {
 				w.logf("run %d: the hub refused the report: %v", p.RunID, r)
+				p.refusedComments = r.Comments
 				if len(r.Problems) == 0 {
 					return []string{r.Reason}
 				}
@@ -407,6 +419,13 @@ func (w *Worker) resumePending(ctx context.Context) {
 	defer stopLease()
 	problems := w.send(runCtx, &p)
 	if problems == nil {
+		return
+	}
+	if p.Kind == "build" {
+		// The box with Claude's session is gone; the work is on the rescue
+		// branch, so the next run continues from it.
+		w.remove(pendingFile)
+		w.giveBack(p.RunID, "the worker restarted before its report was taken; the next run continues from the rescue branch", time.Time{})
 		return
 	}
 	dir := filepath.Join(w.cfg.Dir, "repos", strconv.FormatInt(p.ProjectID, 10))
@@ -612,6 +631,14 @@ type report struct {
 	// check
 	Findings []Finding    `json:"findings,omitempty"`
 	Verdicts []verdictOut `json:"verdicts,omitempty"`
+	// build
+	Commit         string          `json:"commit,omitempty"`
+	SkipReason     string          `json:"skip_reason,omitempty"`
+	CommentAnswers []CommentAnswer `json:"comment_answers,omitempty"`
+	TaskChange     *TaskChange     `json:"task_change,omitempty"`
+	NewTasks       []NewTask       `json:"new_tasks,omitempty"`
+	TestCommand    *string         `json:"test_command,omitempty"`
+	TrySteps       string          `json:"try_steps,omitempty"`
 }
 
 func failureReport(summary string) json.RawMessage {

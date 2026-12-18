@@ -63,7 +63,7 @@ func TestWK26_InitEventCheck(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"subtype":"init",`+tc.event+`}`), &in); err != nil {
 			t.Fatal(err)
 		}
-		got := in.unsafe()
+		got := in.unsafe(nil)
 		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}

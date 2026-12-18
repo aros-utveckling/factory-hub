@@ -18,7 +18,8 @@ GO := go
 build:
 	@mkdir -p "$(BINDIR)"
 	$(GO) build -ldflags "$(LDFLAGS)" -o "$(BINDIR)/factory-hub" ./cmd/factory-hub
-	$(GO) build -ldflags "$(LDFLAGS)" -o "$(BINDIR)/factory-worker" ./cmd/factory-worker
+	# Static, as it also runs inside boxes as box-init.
+	CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o "$(BINDIR)/factory-worker" ./cmd/factory-worker
 
 # Local development run: data in ./data, plain-HTTP cookies allowed.
 run: build

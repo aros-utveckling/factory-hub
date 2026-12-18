@@ -258,6 +258,9 @@ type ClaimRequest struct {
 	Kinds  []string
 	Reason string
 	Until  string // stored time, may be empty
+	// Capabilities, when not nil, narrow the worker's capabilities: no
+	// task needing another is handed out.
+	Capabilities *[]string
 }
 
 // kinds returns the requested kinds this hub hands out. No kinds means
@@ -327,7 +330,7 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 		if err != sql.ErrNoRows {
 			return err
 		}
-		taskID, kind, err := nextTaskFor(tx, workerID, req.kinds())
+		taskID, kind, err := nextTaskFor(tx, workerID, req.kinds(), req.Capabilities)
 		if err != nil || taskID == 0 {
 			return err
 		}
@@ -369,7 +372,7 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 // A worker allocated to an open writing session gets only that session's
 // write task (RQ-22). Other workers get the other kinds they asked for in
 // the order of TQ-10.
-func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string) (int64, string, error) {
+func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (int64, string, error) {
 	want := map[string]bool{}
 	for _, k := range kinds {
 		want[k] = true
@@ -403,12 +406,21 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string) (int64, string, err
 		return 0, "", nil
 	}
 	var kind string
-	args := append([]any{workerID, workerID}, other...)
+	// The claim may narrow the worker's capabilities to those its boxes
+	// have; the JSON list is read with json_each.
+	narrowed, capList := 0, "[]"
+	if caps != nil {
+		narrowed = 1
+		b, _ := json.Marshal(*caps)
+		capList = string(b)
+	}
+	args := append([]any{workerID, workerID, narrowed, capList}, other...)
 	err = tx.QueryRow(`SELECT t.id, t.kind FROM tasks t LEFT JOIN epics e ON e.id = t.epic_id
 		WHERE t.state = 'ready'
 		AND t.project_id IN (SELECT project_id FROM worker_projects WHERE worker_id = ?)
 		AND NOT EXISTS (SELECT 1 FROM task_capabilities c WHERE c.task_id = t.id
-			AND c.capability NOT IN (SELECT capability FROM worker_capabilities WHERE worker_id = ?))
+			AND (c.capability NOT IN (SELECT capability FROM worker_capabilities WHERE worker_id = ?)
+				OR (? = 1 AND c.capability NOT IN (SELECT value FROM json_each(?)))))
 		AND (t.kind NOT IN ('split', 'check') OR e.state = 'approved')
 		AND (t.kind <> 'build' OR e.state = 'active')
 		AND t.kind IN (?`+strings.Repeat(", ?", len(other)-1)+`)

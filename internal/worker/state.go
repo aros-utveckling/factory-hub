@@ -25,6 +25,8 @@ type pending struct {
 	Session     string          `json:"session"`
 	Corrections int             `json:"corrections"`
 	Report      json.RawMessage `json:"report"`
+	// refusedComments are comments the hub wants answered first (WK-45).
+	refusedComments []ClaimComment
 }
 
 // pause says that no AI task may start before Until (WK-20, WK-21).

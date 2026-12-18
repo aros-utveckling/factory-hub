@@ -30,6 +30,8 @@ type refusal struct {
 	Code     string   `json:"error"`
 	Reason   string   `json:"reason"`
 	Problems []string `json:"problems"`
+	// Comments are the comments a build report must answer first (TQ-49).
+	Comments []ClaimComment `json:"comments"`
 }
 
 func (r *refusal) Error() string {
@@ -93,6 +95,7 @@ type Claim struct {
 	Plan  *PlanClaim      `json:"plan"`
 	Split *BreakdownClaim `json:"split"`
 	Check *BreakdownClaim `json:"check"`
+	Build *BuildClaim     `json:"build"`
 }
 
 // WriteClaim is the part of a write claim the prompt is built from.
@@ -124,6 +127,9 @@ type claimAsk struct {
 	Kinds  []string
 	Reason string
 	Until  time.Time
+	// Capabilities, when not nil, are the worker's capabilities its boxes
+	// have; the hub hands out no task that needs another (WK-37).
+	Capabilities []string
 }
 
 // claim waits up to wait seconds for work. It returns nil for "no task".
@@ -134,6 +140,9 @@ func (h *hub) claim(ctx context.Context, wait int, ask claimAsk) (*Claim, error)
 	}
 	if !ask.Until.IsZero() {
 		body["until"] = ask.Until.UTC().Format(time.RFC3339)
+	}
+	if ask.Capabilities != nil {
+		body["capabilities"] = ask.Capabilities
 	}
 	status, reply, err := h.do(ctx, "/claim", body)
 	if err != nil || status == http.StatusNoContent {

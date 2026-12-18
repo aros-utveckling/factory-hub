@@ -18,17 +18,25 @@ import (
 )
 
 // GuardArg is the first argument that makes factory-worker act as the
-// guard around one Claude process.
+// guard around one Claude process or one box.
 const GuardArg = "claude-guard"
 
 // Guard starts argv and makes sure it and its children die with the
 // worker. The worker starts the guard in a new process group with a
 // parent-death signal; the guard kills that whole group when the signal
 // comes, so nothing is left even when the worker is killed with SIGKILL.
+//
+// With "--box <name>" first, argv is a podman run of that box. Killing
+// podman leaves the box running, so the guard removes the box by name
+// before it ends (WK-34).
 func Guard(argv []string) {
 	runtime.LockOSThread() // the parent-death signal belongs to this thread
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	boxName := ""
+	if len(argv) > 2 && argv[0] == "--box" {
+		boxName, argv = argv[1], argv[2:]
+	}
 	if os.Getppid() == 1 || len(argv) == 0 {
 		os.Exit(1) // the worker is already gone
 	}
@@ -43,6 +51,12 @@ func Guard(argv []string) {
 	go func() { done <- cmd.Wait() }()
 	select {
 	case <-sigs:
+		if boxName != "" {
+			cmd.Process.Kill()
+			rm := exec.Command(argv[0], "rm", "-f", "-t", "0", boxName)
+			rm.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			rm.Run()
+		}
 		syscall.Kill(-syscall.Getpgrp(), syscall.SIGKILL)
 	case err := <-done:
 		var exit *exec.ExitError
@@ -89,6 +103,8 @@ type claudeResult struct {
 	Unsafe   string
 	ExitCode int
 	Stderr   string
+	// WantTools are the tools the run must have; nil means runTools.
+	WantTools []string
 }
 
 // limitMessages start the result text when Claude stops on a usage limit
@@ -154,11 +170,14 @@ type initEvent struct {
 // no skills. A plugin may load only if it is built into Claude Code: the
 // init event names that source as name@builtin. Managed settings do not
 // show in the event, so a plugin they turn on is refused too.
-func (in initEvent) unsafe() string {
+func (in initEvent) unsafe(want []string) string {
+	if want == nil {
+		want = runTools
+	}
 	tools := append([]string(nil), in.Tools...)
 	sort.Strings(tools)
-	if !slices.Equal(tools, runTools) {
-		return fmt.Sprintf("Claude has tools %v; a worker run must have exactly %v", tools, runTools)
+	if !slices.Equal(tools, want) {
+		return fmt.Sprintf("Claude has tools %v; a worker run must have exactly %v", tools, want)
 	}
 	for _, s := range in.McpServers {
 		return fmt.Sprintf("Claude has tool server %q; a worker run may have none", s.Name)
@@ -365,7 +384,7 @@ func (w *Worker) readEvent(e map[string]json.RawMessage, res *claudeResult) {
 		w.logf("Claude started: model %s, tools %v, %d tool servers, plugins %v, %d skills",
 			init.Model, init.Tools, len(init.McpServers), names, len(init.Skills))
 		if res.Unsafe == "" {
-			res.Unsafe = init.unsafe()
+			res.Unsafe = init.unsafe(res.WantTools)
 		}
 	case "rate_limit_event":
 		var info struct {

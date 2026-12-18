@@ -1,7 +1,8 @@
 // Command fakeclaude stands in for the claude program in worker tests. It
 // spends no usage. It reads its script from $HOME/fake-claude.json, logs
 // each call to $HOME/fake-claude.log, and writes its PID (and its child's)
-// to $HOME so tests can check that they die.
+// to $HOME so tests can check that they die. In a box, where HOME is
+// empty, it uses the folder it is in instead.
 package main
 
 import (
@@ -40,6 +41,11 @@ type run struct {
 	Subtype    string          `json:"subtype"`
 	Result     string          `json:"result"`
 	ExitCode   int             `json:"exit_code"`
+	// Sh is a shell command run in the working directory before the
+	// answer, as Claude's work; its output goes to sh-<n>.out.
+	Sh string `json:"sh"`
+	// Hog makes this process take memory until the kernel kills it.
+	Hog bool `json:"hog"`
 }
 
 type usage struct {
@@ -55,11 +61,20 @@ type usage struct {
 
 func main() {
 	home := os.Getenv("HOME")
+	if _, err := os.Stat(filepath.Join(home, "fake-claude.json")); err != nil {
+		if exe, err := os.Executable(); err == nil {
+			home = filepath.Dir(exe)
+		}
+	}
 	var sc script
 	if b, err := os.ReadFile(filepath.Join(home, "fake-claude.json")); err == nil {
 		json.Unmarshal(b, &sc)
 	}
 	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println("2.1.352 (Claude Code)")
+		return
+	}
 	if len(args) >= 2 && args[0] == "auth" && args[1] == "status" {
 		m := sc.AuthMethod
 		if m == "" {
@@ -120,6 +135,11 @@ func main() {
 	tools := r.Tools
 	if tools == nil {
 		tools = []string{"Glob", "Grep", "Read"}
+		for i, a := range args {
+			if a == "--tools" && i+1 < len(args) {
+				tools = strings.Split(args[i+1], ",")
+			}
+		}
 		// Like Claude Code 2.1.352: --json-schema adds the tool that
 		// returns the answer.
 		if slices.Contains(args, "--json-schema") {
@@ -150,10 +170,23 @@ func main() {
 			"usageScopes":    map[string]any{"others": map[string]any{"abc123": map[string]any{"utilization": 1, "at_limit": true}}},
 		}})
 	}
+	if r.Sh != "" {
+		c := exec.Command("sh", "-c", r.Sh)
+		out, _ := c.CombinedOutput()
+		os.WriteFile(filepath.Join(home, fmt.Sprintf("sh-%d.out", n)), out, 0o644)
+	}
 	if r.Hang {
 		for {
 			time.Sleep(time.Hour)
 		}
+	}
+	var hog [][]byte
+	for r.Hog {
+		b := make([]byte, 64<<20)
+		for i := range b {
+			b[i] = byte(i)
+		}
+		hog = append(hog, b)
 	}
 	time.Sleep(time.Duration(r.SleepMS) * time.Millisecond)
 	for r.WaitFile != "" {

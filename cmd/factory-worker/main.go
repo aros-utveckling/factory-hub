@@ -18,6 +18,10 @@ func main() {
 		worker.Guard(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == worker.BoxInitArg {
+		worker.BoxInit(os.Args[2:]) // inside a box only
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatalf("factory-worker: %v", err)
 	}
@@ -46,6 +50,11 @@ func run() error {
 		return fmt.Errorf("find own program: %w", err)
 	}
 	cfg.Guard = []string{self, worker.GuardArg}
+	cfg.Self = self
+	// The worker keeps its secrets in cfg; no child gets them from here.
+	for _, k := range []string{worker.EnvToken, worker.EnvBoxToken, worker.EnvOAuthToken} {
+		os.Unsetenv(k)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -69,9 +78,12 @@ Settings, all from the environment:
   %-26s Claude model (default: Claude's own default)
   %-26s the claude program (default: claude)
   %-26s Claude login token from "claude setup-token" (optional)
+  %-26s Claude login token for boxes only, from "claude setup-token"
+  %-26s full path of the box settings file; without it, no build tasks
+  %-26s the podman program (default: podman)
 
 The worker refuses to start if ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is
 set, or if Claude is not logged in with a subscription.
 `, worker.EnvHubURL, worker.EnvToken, worker.EnvDir, worker.EnvCap5h, worker.EnvCapWeek,
-		worker.EnvRunLimit, worker.EnvModel, worker.EnvClaude, worker.EnvOAuthToken)
+		worker.EnvRunLimit, worker.EnvModel, worker.EnvClaude, worker.EnvOAuthToken, worker.EnvBoxToken, worker.EnvBoxes, worker.EnvPodman)
 }

@@ -38,7 +38,10 @@ func TestMain(m *testing.M) {
 	bins.worker = filepath.Join(dir, "factory-worker")
 	bins.fakeClaude = filepath.Join(dir, "claude")
 	for out, pkg := range map[string]string{bins.worker: "../../cmd/factory-worker", bins.fakeClaude: "./fakeclaude"} {
-		if b, err := exec.Command("go", "build", "-o", out, pkg).CombinedOutput(); err != nil {
+		// Static, as both also run inside boxes.
+		cmd := exec.Command("go", "build", "-o", out, pkg)
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if b, err := cmd.CombinedOutput(); err != nil {
 			panic(fmt.Sprintf("build %s: %v\n%s", pkg, err, b))
 		}
 	}
@@ -65,6 +68,8 @@ type run struct {
 	IsError    bool     `json:"is_error,omitempty"`
 	Subtype    string   `json:"subtype,omitempty"`
 	Result     string   `json:"result,omitempty"`
+	Sh         string   `json:"sh,omitempty"`
+	Hog        bool     `json:"hog,omitempty"`
 }
 
 type usage struct {
