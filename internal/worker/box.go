@@ -83,7 +83,9 @@ func (w *Worker) removeBoxes(ctx context.Context) {
 // runDir holds in/ (read-only), out/ (Claude's box only) and sock/.
 func (w *Worker) boxArgs(name, kind string, pb *ProjectBox, runDir, sockDir string, limit time.Duration) []string {
 	l := w.boxes.Limits
-	a := []string{"run", "--rm", "-i", "--init", "--pull", "never", "--name", name, "--label", w.boxLabel(),
+	// --log-driver none: podman keeps no copy of what the box prints, which
+	// can hold work output; the worker reads it over stdout itself.
+	a := []string{"run", "--rm", "-i", "--init", "--pull", "never", "--log-driver", "none", "--name", name, "--label", w.boxLabel(),
 		"--network", "none", "--user", "1000:1000", "--cap-drop", "all", "--security-opt", "no-new-privileges",
 		"--read-only",
 		"--tmpfs", "/tmp:rw,size=" + l.Tmp + ",exec", "--tmpfs", "/work:rw,size=" + l.Workspace + ",exec,U",

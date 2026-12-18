@@ -660,3 +660,31 @@ func TestWK44_NoWorkNoRescueBranch(t *testing.T) {
 		t.Error("the summary names a rescue branch that does not exist")
 	}
 }
+
+// User decision: podman keeps no log of any box, neither Claude's nor a
+// test box.
+func TestBoxesKeepNoLog(t *testing.T) {
+	b := newBoxEnv(t, run{WaitFile: "/opt/fake/go", Sh: commit("a.txt", "a", "a"), Output: doneAnswer("test -f a.txt && sleep 3")})
+	b.start(b.boxConfig())
+	_, ids := b.epic("epic/e1", "Only")
+	seen := map[string]bool{}
+	check := func() {
+		for _, id := range b.labelled() {
+			if seen[id] {
+				continue
+			}
+			out, err := exec.Command("podman", "inspect", "--format", "{{.Name}} {{.HostConfig.LogConfig.Type}}", id).Output()
+			if err != nil {
+				continue // gone already
+			}
+			seen[id] = true
+			if f := strings.Fields(string(out)); len(f) != 2 || f[1] != "none" {
+				t.Errorf("box %s logs with %q", id, out)
+			}
+		}
+	}
+	b.waitFor("Claude's box", 30*time.Second, func() bool { check(); return len(seen) >= 1 })
+	b.openGate()
+	b.waitFor("the test box", 60*time.Second, func() bool { check(); return len(seen) >= 2 })
+	b.waitState(ids[0], 60*time.Second, store.TaskDone, store.TaskFailed)
+}

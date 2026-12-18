@@ -121,7 +121,7 @@ How to work:
 	fmt.Fprintf(&b, `
 When you report done:
 - All work must be committed. Uncommitted files go back to you.
-- Give test_command: one shell command, run from the repository root, that tests your change. The worker runs it itself on your committed work, in a fresh box without you, without your uncommitted files and without a login, for at most %s. If it fails you get its output. If no command can test the change, leave test_command out and say why in no_test_reason.
+- Give test_command: one shell command, run from the repository root, that tests your change. The worker runs it itself on your committed work, in a fresh box without you, without your uncommitted files and without a login, for at most %s. That box starts empty: nothing you installed is there, so the command must install what the tests need itself, for example npm install && npm test. If it fails you get its output. If no command can test the change, leave test_command out and say why in no_test_reason.
 - If the project has no test command yet (see the prompt), you may give one in project_test_command.
 - In try_steps, say how a human can try the epic so far, if you know.
 

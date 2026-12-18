@@ -34,7 +34,8 @@ func TestBuildRoleSaysEveryRule(t *testing.T) {
 	for _, want := range []string{"Read the task's comments first", "Do this task only, and follow the epic's approach", "skip_reason", "task_change",
 		"T number", "Run only the tests that concern your change", "Commit in small steps", "Never say a test passed unless you ran it",
 		"Read the repository's CLAUDE.md yourself", "git: git version 2.43.0", "node: v26.15.1", "claude: 2.1.352",
-		"only HTTPS (port 443) to registry.npmjs.org", `"@playwright/test": "1.66.1"`, "install scripts are off"} {
+		"only HTTPS (port 443) to registry.npmjs.org", `"@playwright/test": "1.66.1"`, "install scripts are off",
+		"That box starts empty", "must install what the tests need itself, for example npm install && npm test"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("the role lacks %q", want)
 		}
