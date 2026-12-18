@@ -39,7 +39,7 @@ Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgra
 ## Run
 
 ```bash
-./deploy/factory-hub.sh            # or FACTORY_HUB_TAG=0.1.0 ... -y
+./deploy/factory-hub.sh            # or FACTORY_HUB_TAG=0.1.0 ... -y (wins over factory-hub/.env)
 ```
 
 Then grant users the `user` role in homeauth's admin console.
@@ -55,10 +55,13 @@ Use an mTLS gate only if unauthenticated clients must not reach the app at all.
 | Restore | `./deploy/factory-hub-backup.sh --restore ~/backups/factory-hub/<time>` | checks the copy, stops the hub, keeps the old files in `data/before-restore-<time>/`, starts the hub |
 | Back to a release | `FACTORY_HUB_TAG=<tag> ./deploy/factory-hub.sh -y` | after a restore, if the newer image must go too |
 
-Nightly, at 02:30 on the server: `factory-hub-backup.timer` runs `backup.sh` as root. It writes `data/factory-hub.db` to `$NAS_BACKUP_DIR/<date>/` with cmpy's retention (31 daily, 12 monthly, 1 per year). It refuses to run when `$NAS_MOUNT` is not mounted.
+Nightly, installed 2026-12-18: at 02:30 UTC on the server, `factory-hub-backup.timer` runs `backup.sh` as root. It writes `data/factory-hub.db` to `$NAS_BACKUP_DIR/<date>/` with cmpy's retention (31 daily, 12 monthly, 1 per year). It refuses to run when `$NAS_MOUNT` is not mounted.
+
+- Set in `home-server/factory-hub/.env`: `NAS_MOUNT=/mnt/cmpy-backup`, `NAS_BACKUP_DIR=/mnt/cmpy-backup/factory-hub` (a folder on cmpy's share; cmpy's retention ignores it).
+- Check a copy here: `scp 10.13.50.10:/mnt/cmpy-backup/factory-hub/<date>/factory-hub.db /tmp/ && sqlite3 /tmp/factory-hub.db 'PRAGMA integrity_check;'` must print `ok`.
 
 | Step | Command |
 |---|---|
-| Install once (system unit, `%h` filled in like cmpy's) | `ssh 10.13.50.10 'sed "s\|%h\|$HOME\|g" home-server/factory-hub/factory-hub-backup.service \| sudo tee /etc/systemd/system/factory-hub-backup.service >/dev/null && sudo cp home-server/factory-hub/factory-hub-backup.timer /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now factory-hub-backup.timer'` |
+| Install (done once; again only if the unit files change) | `ssh 10.13.50.10 'sed "s\|%h\|$HOME\|g" home-server/factory-hub/factory-hub-backup.service \| sudo tee /etc/systemd/system/factory-hub-backup.service >/dev/null && sudo cp home-server/factory-hub/factory-hub-backup.timer /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now factory-hub-backup.timer'` |
 | Run now | `ssh 10.13.50.10 'sudo systemctl start factory-hub-backup.service'` |
 | Log | `ssh 10.13.50.10 'journalctl -u factory-hub-backup.service -n 30'` |
