@@ -100,10 +100,8 @@ func fixPrompt(c *Claim, resumed bool) string {
 		fmt.Fprintf(&b, "\nNeeds: %s\n", strings.Join(f.Capabilities, ", "))
 	}
 	b.WriteString("\n# Failed tests this fix covers\n\n")
-	for _, t := range f.Tests {
-		writeFailedTest(&b, t)
-	}
-	b.WriteString("## Comments\n\n")
+	writeFailedTests(&b, f.Tests)
+	b.WriteString("# Comments\n\n")
 	if len(f.Comments) == 0 {
 		b.WriteString("None.\n")
 	}
@@ -155,15 +153,9 @@ func (r *buildRun) checkFixTests(ctx context.Context, head string, a *buildAnswe
 	if err != nil {
 		return "", nil, err
 	}
-	var bad []string
-	for _, res := range testResults(covered, files, end) {
-		if res.Result != resultPass {
-			bad = append(bad, fmt.Sprintf("T%d %s:\n%s", res.Test, res.Result, clip(res.Log, 1500)))
-		}
-	}
-	if len(bad) > 0 {
-		return "", []string{"The worker ran your test command `" + a.TestCommand + "` on your committed work in a fresh box. Not every covered test passed:\n" + strings.Join(bad, "\n\n") +
-			"\n" + resultsRule + "\nFix the work or the command, commit, and report again."}, nil
+	if bad := notPassed(testResults(covered, files, end)); bad != "" {
+		return "", []string{"The worker ran your test command `" + a.TestCommand + "` on your committed work in a fresh box. Not every covered test passed.\n\n" + bad +
+			resultsRule + "\nFix the work or the command, commit, and report again."}, nil
 	}
 	if end.Exit != 0 || end.TimedOut {
 		return "", []string{"The worker ran your test command `" + a.TestCommand + "` on your committed work in a fresh box. The covered tests passed, but the command failed:\n" + outputFor(end) +
@@ -171,6 +163,35 @@ func (r *buildRun) checkFixTests(ctx context.Context, head string, a *buildAnswe
 	}
 	lines = append(lines, "The worker ran `"+a.TestCommand+"` on the committed work in a fresh box: "+testList(covered)+" passed.")
 	return strings.Join(lines, " "), nil, nil
+}
+
+// notPassed lists the results that are not pass, then each distinct log
+// once, within promptLogLimit; "" if all passed.
+func notPassed(rs []TestResult) string {
+	var b strings.Builder
+	var ls []testLog
+	for _, res := range rs {
+		if res.Result != resultPass {
+			ls = append(ls, testLog{res.Test, res.Log})
+		}
+	}
+	if len(ls) == 0 {
+		return ""
+	}
+	groups, of := groupLogs(ls)
+	for _, res := range rs {
+		if res.Result == resultPass {
+			continue
+		}
+		if n := of[res.Test]; n > 0 {
+			fmt.Fprintf(&b, "- T%d %s, log %d\n", res.Test, res.Result, n)
+		} else {
+			fmt.Fprintf(&b, "- T%d %s, no log\n", res.Test, res.Result)
+		}
+	}
+	b.WriteString("\n")
+	writeLogGroups(&b, groups)
+	return b.String()
 }
 
 func outputFor(e testRunEnd) string {

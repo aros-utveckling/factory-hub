@@ -104,19 +104,6 @@ How to work:
 Put your whole answer in the structured output: summary, fixes, add_to and not_fixed (each may be empty).`
 }
 
-func writeFailedTest(b *strings.Builder, t FailedTest) {
-	fmt.Fprintf(b, "## T%d: %s (requirement R%d: %s)\n\nResult: %s at %s on commit %s\n", t.Number, t.Title, t.Requirement, t.ReqTitle, t.Result, t.At, t.Commit)
-	if t.LastPassCommit != "" {
-		fmt.Fprintf(b, "Last passed: %s on commit %s\n", t.LastPassAt, t.LastPassCommit)
-	} else {
-		b.WriteString("Never passed in a test run.\n")
-	}
-	if l := strings.TrimSpace(t.Log); l != "" {
-		fmt.Fprintf(b, "Log:\n```\n%s\n```\n", clip(l, 8000))
-	}
-	b.WriteString("\n")
-}
-
 func writeFixes(b *strings.Builder, fs []FixSummary) {
 	if len(fs) == 0 {
 		b.WriteString("None.\n\n")
@@ -145,9 +132,7 @@ func triagePrompt(c *Claim) string {
 		return b.String()
 	}
 	b.WriteString("# Failed tests\n\n")
-	for _, ft := range t.Tests {
-		writeFailedTest(&b, ft)
-	}
+	writeFailedTests(&b, t.Tests)
 	b.WriteString("# Merged since the first of these tests last passed\n\n")
 	if len(t.Merged) == 0 {
 		b.WriteString("None.\n")
