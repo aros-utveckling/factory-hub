@@ -106,7 +106,7 @@ func checkMergeFields(rep *Report) []string {
 	var p []string
 	rep.Commit = strings.TrimSpace(rep.Commit)
 	if rep.Outcome == OutcomeFailure {
-		if len(rep.Conflicts) > 0 {
+		if len(rep.Conflicts) > 0 || rep.WithClaude != nil {
 			p = append(p, "a failure report carries only a summary and maybe a commit")
 		}
 		return p
@@ -142,6 +142,13 @@ func acceptMerge(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 	}
 	if err := setEpicState(tx, e, EpicDone, ServerActor, "merged as "+rep.Commit, now, EpicAccepted); err != nil {
 		return err
+	}
+	// RQ-38: a merge that needed Claude is tested at once. A worker before
+	// 0.5.0 does not say; a test costs no usage, so it is tested too.
+	if rep.WithClaude == nil || *rep.WithClaude {
+		if _, _, err := createTestTask(tx, task.ProjectID, ServerActor, now); err != nil {
+			return err
+		}
 	}
 	return refreshReadiness(tx, task.ProjectID, ServerActor, now)
 }

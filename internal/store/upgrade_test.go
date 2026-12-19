@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,7 @@ import (
 )
 
 // schemaVersion is the newest migration's number.
-const schemaVersion = 4
+const schemaVersion = 5
 
 // testdata/hub-0.1.0.sql is a dump of a database made by the released
 // 0.1.0 store code: project "game", R1 approved, R2 a draft, worker
@@ -372,5 +373,98 @@ func TestA24TitleFromMatchesMigration(t *testing.T) {
 		if want := TitleFrom(g); got != want || utf8.RuneCountInString(got) > MaxTitle {
 			t.Errorf("goal %q: migration %q, TitleFrom %q", g, got, want)
 		}
+	}
+}
+
+// testdata/hub-0.4.0.sql is a dump of a database made by the released
+// 0.4.0 store code: project "p" with test command "npm test"; R1 (T1,
+// automatic) built by epic E1, which is merged and done; R2 (T2, human)
+// in a running plan task; R3 (T3, automatic) built by E2, which is in
+// review. Worker "W" holds an active lease on that plan task (run 14,
+// ending 09:15Z on 2026-12-01).
+const token040 = "fh_ewTLexopXpYJDedFU5yGfMbVCnmsIcdcV3kWvD3vNP8"
+
+var tables040 = append(append([]string{}, tables030...), "merge_conflicts", "test_results")
+
+// A24: a 0.4.0 database keeps every row after the upgrade to 0.5.0. Its
+// lease still works, a 0.4.0 worker goes on, and test runs work at once.
+func TestA24UpgradeFrom040(t *testing.T) {
+	dir := loadDump(t, "hub-0.4.0.sql")
+	raw, err := sql.Open("sqlite", filepath.Join(dir, "factory-hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := map[string]int{}
+	for _, tb := range tables040 {
+		var n int
+		if err := raw.QueryRow(`SELECT COUNT(*) FROM ` + tb).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", tb, err)
+		}
+		before[tb] = n
+	}
+	raw.Close()
+
+	clk := clock.NewFake(time.Date(2026, 12, 1, 9, 10, 0, 0, time.UTC))
+	s, err := Open(dir, clk)
+	if err != nil {
+		t.Fatalf("open (upgrade): %v", err)
+	}
+	defer s.Close()
+	if err := s.ResumeLeases(); err != nil {
+		t.Fatal(err)
+	}
+	for tb, n := range before {
+		var after int
+		s.DB().QueryRow(`SELECT COUNT(*) FROM ` + tb).Scan(&after)
+		if after != n {
+			t.Errorf("%s: %d rows before, %d after", tb, n, after)
+		}
+	}
+	var version int
+	s.DB().QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version)
+	if version != schemaVersion {
+		t.Errorf("schema version %d, want %d", version, schemaVersion)
+	}
+	if w, err := s.TestWorker(1); err != nil || w != 0 {
+		t.Errorf("test worker after upgrade: %d %v", w, err)
+	}
+	if at, err := s.TestTime(); err != nil || at != "03:00" {
+		t.Errorf("test time: %q %v", at, err)
+	}
+
+	// The 0.4.0 worker's lease still works, and its claims get no new kind.
+	old := ClaimRequest{Kinds: []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge}}
+	if _, err := s.Renew(1, 14); err != nil {
+		t.Fatalf("renew the 0.4.0 lease: %v", err)
+	}
+	c, err := s.Claim(1, token040, old)
+	if err != nil || c == nil || c.Run.ID != 14 || c.Plan == nil {
+		t.Fatalf("claim after upgrade: %+v %v", c, err)
+	}
+
+	// A test run can start once a test worker is chosen.
+	if _, err := s.StartTestRun(1, "user:1"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a test run without a test worker: %v", err)
+	}
+	if err := s.SetTestWorker(1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartTestRun(1, "user:1"); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := s.Claim(1, token040, old); err != nil || c == nil || c.Run.ID != 14 {
+		t.Fatalf("a 0.4.0 claim after a test run started: %+v %v", c, err)
+	}
+	tc, err := s.Claim(1, token040, ClaimRequest{Kinds: []string{KindTest}})
+	if err != nil || tc == nil || tc.Task.Kind != KindTest || tc.Test.Command != "npm test" || len(tc.Test.Tests) != 2 {
+		t.Fatalf("test claim: %+v %v", tc, err)
+	}
+	if _, err := s.SubmitReport(1, tc.Run.ID, Report{Outcome: OutcomeSuccess, Summary: "ran", Commit: "ffff0002",
+		Results: []ResultInput{{Test: 1, Result: ResultPass}, {Test: 3, Result: ResultFail, Log: "no food"}}}); err != nil {
+		t.Fatalf("test report: %v", err)
+	}
+	reqs, err := s.Requirements(1)
+	if err != nil || reqs[0].Progress != ProgressVerified || reqs[2].Progress != ProgressInWork {
+		t.Fatalf("after the run: %v %v", reqs, err)
 	}
 }

@@ -22,20 +22,22 @@ const (
 	TaskCancelled = "cancelled"
 )
 
-// Task kinds (req-task-queue.md, "Task kinds"). This hub hands out write,
-// plan, split, check, build and merge tasks.
+// Task kinds (req-task-queue.md, "Task kinds").
 const (
-	KindWrite = "write"
-	KindPlan  = "plan"
-	KindSplit = "split"
-	KindCheck = "check"
-	KindBuild = "build"
-	KindMerge = "merge"
+	KindWrite  = "write"
+	KindPlan   = "plan"
+	KindSplit  = "split"
+	KindCheck  = "check"
+	KindBuild  = "build"
+	KindMerge  = "merge"
+	KindTest   = "test"
+	KindTriage = "triage"
+	KindFix    = "fix"
 )
 
 // claimableKinds are the kinds this hub hands out. A claim naming another
 // kind gets nothing of it (TQ-62).
-var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge}
+var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge, KindTriage, KindFix}
 
 // Run outcomes.
 const (
@@ -102,14 +104,14 @@ type TaskEvent struct {
 
 // slotOf says which of a worker's two lease slots a kind uses (TQ-12).
 func slotOf(kind string) string {
-	if kind == "test" {
+	if kind == KindTest {
 		return "test"
 	}
 	return "work"
 }
 
 // cancellableKinds may be cancelled directly by the human (TQ-43).
-var cancellableKinds = map[string]bool{KindWrite: true, KindPlan: true}
+var cancellableKinds = map[string]bool{KindWrite: true, KindPlan: true, KindTest: true, KindTriage: true, KindFix: true}
 
 // ErrNotYourRun means a worker tried to renew or report on a run it does
 // not hold (TQ-19).
@@ -256,6 +258,9 @@ type Claim struct {
 	Breakdown   *BreakdownContext // kinds split and check (TQ-34)
 	Build       *BuildContext     // kind build (TQ-34)
 	Merge       *MergeContext     // kind merge (TQ-34)
+	Test        *TestContext      // kind test (RQ-13)
+	Triage      *TriageContext    // kind triage (RQ-32)
+	Fix         *FixContext       // kind fix (TQ-34)
 }
 
 // ClaimRequest is what a worker says with a claim (TQ-62): the kinds it
@@ -267,6 +272,13 @@ type ClaimRequest struct {
 	// Capabilities, when not nil, narrow the worker's capabilities: no
 	// task needing another is handed out.
 	Capabilities *[]string
+}
+
+// testOnly says the claim is for the test slot: it names only `test`
+// (TQ-12). Any other claim uses the work slot, and `test` in it is
+// ignored.
+func (r ClaimRequest) testOnly() bool {
+	return len(r.Kinds) == 1 && r.Kinds[0] == KindTest
 }
 
 // kinds returns the requested kinds this hub hands out. No kinds means
@@ -321,12 +333,17 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 		if err := expireLeases(tx, now, limits); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE workers SET claim_kinds = ?, kinds_reason = ?, kinds_until = ? WHERE id = ?`,
+		slot := "work"
+		if req.testOnly() {
+			slot = "test"
+		} else if _, err := tx.Exec(`UPDATE workers SET claim_kinds = ?, kinds_reason = ?, kinds_until = ? WHERE id = ?`,
 			strings.Join(req.Kinds, ","), strings.TrimSpace(req.Reason), req.Until, workerID); err != nil {
+			// A test-only claim comes from the worker's test loop; it says
+			// nothing about the kinds the work loop can do now.
 			return err
 		}
 		var heldTask int64
-		err := tx.QueryRow(`SELECT id, task_id FROM runs WHERE worker_id = ? AND slot = 'work' AND ended_at IS NULL`, workerID).Scan(&runID, &heldTask)
+		err := tx.QueryRow(`SELECT id, task_id FROM runs WHERE worker_id = ? AND slot = ? AND ended_at IS NULL`, workerID, slot).Scan(&runID, &heldTask)
 		if err == nil {
 			if _, err := deliverComments(tx, heldTask, runID); err != nil {
 				return err
@@ -336,7 +353,14 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 		if err != sql.ErrNoRows {
 			return err
 		}
-		taskID, kind, err := nextTaskFor(tx, workerID, req.kinds(), req.Capabilities)
+		var taskID int64
+		var kind string
+		if slot == "test" {
+			taskID, err = nextTestFor(tx, workerID)
+			kind = KindTest
+		} else {
+			taskID, kind, err = nextTaskFor(tx, workerID, req.kinds(), req.Capabilities)
+		}
 		if err != nil || taskID == 0 {
 			return err
 		}
@@ -360,7 +384,7 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 		if _, err := deliverComments(tx, taskID, runID); err != nil { // TQ-48: a claim gets them all
 			return err
 		}
-		if kind == KindPlan {
+		if kind == KindPlan || kind == KindTest {
 			if err := recordRunVersions(tx, runID, projectOfTask(tx, taskID)); err != nil {
 				return err
 			}
@@ -437,8 +461,9 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (in
 		AND (t.kind NOT IN ('split', 'check') OR e.state = 'approved')
 		AND (t.kind NOT IN ('split', 'check') OR t.cycle = 1 OR ? = 1)
 		AND (t.kind <> 'build' OR e.state = 'active')
-		AND (t.kind <> 'merge' OR (e.state = 'accepted' AND NOT EXISTS (SELECT 1 FROM tasks m
-			WHERE m.project_id = t.project_id AND m.kind = 'merge' AND m.state = 'running')))
+		AND (t.kind <> 'merge' OR e.state = 'accepted')
+		AND (t.kind NOT IN ('merge', 'fix') OR NOT EXISTS (SELECT 1 FROM tasks m
+			WHERE m.project_id = t.project_id AND m.kind IN ('merge', 'fix') AND m.state = 'running'))
 		AND t.kind IN (?`+strings.Repeat(", ?", len(other)-1)+`)
 		ORDER BY CASE t.kind WHEN 'merge' THEN 0 WHEN 'triage' THEN 1 WHEN 'plan' THEN 2 WHEN 'check' THEN 3
 			WHEN 'split' THEN 4 WHEN 'fix' THEN 5 WHEN 'build' THEN 6 ELSE 9 END,
@@ -520,6 +545,18 @@ func (s *Store) claimContent(runID int64) (*Claim, error) {
 		}
 	case KindMerge:
 		if c.Merge, err = s.mergeContext(task); err != nil {
+			return nil, err
+		}
+	case KindTest:
+		if c.Test, err = s.testContext(task, run.ID); err != nil {
+			return nil, err
+		}
+	case KindTriage:
+		if c.Triage, err = s.triageContext(task); err != nil {
+			return nil, err
+		}
+	case KindFix:
+		if c.Fix, err = s.fixContext(task); err != nil {
 			return nil, err
 		}
 	}
@@ -613,8 +650,18 @@ type Report struct {
 	NewTasks       []NewTaskInput       `json:"new_tasks,omitempty"`       // TQ-31
 	TestCommand    *string              `json:"test_command,omitempty"`    // RQ-30
 	TrySteps       string               `json:"try_steps,omitempty"`       // TQ-63
-	// merge: each conflict solved, and how (WK-47).
-	Conflicts []ConflictInput `json:"conflicts,omitempty"`
+	// merge: each conflict solved, and how (WK-47), and whether Claude
+	// was needed (RQ-38). Nil: not said, as by a worker before 0.5.0.
+	Conflicts  []ConflictInput `json:"conflicts,omitempty"`
+	WithClaude *bool           `json:"with_claude,omitempty"`
+	// test (RQ-14)
+	Results []ResultInput `json:"results,omitempty"`
+	// triage (RQ-33)
+	Fixes    []FixInput      `json:"fixes,omitempty"`
+	AddTo    []AddToFixInput `json:"add_to,omitempty"`
+	NotFixed []NotFixedInput `json:"not_fixed,omitempty"`
+	// fix (WK-56): tests the fix changed, each with why.
+	ChangedTests []ChangedTestInput `json:"changed_tests,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -685,6 +732,12 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				a.NewTasks, problems, err = acceptBuild(tx, task, runID, &rep, who, ts(now))
 			case KindMerge:
 				err = acceptMerge(tx, task, runID, &rep, who, ts(now))
+			case KindTest:
+				problems, err = acceptTest(tx, task, runID, &rep, who, ts(now))
+			case KindTriage:
+				problems, err = acceptTriage(tx, task, runID, &rep, who, ts(now))
+			case KindFix:
+				problems, err = acceptFix(tx, task, runID, &rep, who, ts(now))
 			default:
 				err = fmt.Errorf("no report rule for kind %s", task.Kind)
 			}
@@ -725,10 +778,20 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 		if err != nil {
 			return err
 		}
+		var withClaude any
+		if rep.WithClaude != nil {
+			withClaude = *rep.WithClaude
+		}
 		if _, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = ?, summary = ?, commit_sha = ?, skip_reason = ?, try_steps = ?,
-			report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
-			ts(now), rep.Outcome, rep.Summary, rep.Commit, rep.SkipReason, rep.TrySteps, hash, string(answer), runID); err != nil {
+			with_claude = ?, report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
+			ts(now), rep.Outcome, rep.Summary, rep.Commit, rep.SkipReason, rep.TrySteps, withClaude, hash, string(answer), runID); err != nil {
 			return err
+		}
+		if task.Kind == KindTest && rep.Outcome == OutcomeSuccess {
+			// RQ-31: triage looks at the results once the run has ended.
+			if err := afterTestRun(tx, task, runID, ts(now)); err != nil {
+				return err
+			}
 		}
 		return touchSessionOfTask(tx, task.ID, ts(now))
 	})
@@ -873,23 +936,38 @@ func checkReport(kind string, rep *Report) []string {
 	if rep.Outcome == OutcomeFailure && len(rep.Drafts) > 0 {
 		p = append(p, "a failure report cannot carry drafts")
 	}
-	if kind == KindBuild && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
+	if (kind == KindBuild || kind == KindFix) && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
 		p = append(p, checkBuildFields(rep)...)
+	}
+	if kind == KindFix && (len(rep.NewTasks) > 0 || rep.TrySteps != "") {
+		p = append(p, "a fix report cannot add tasks or say how to try an epic")
+	}
+	if kind == KindFix && rep.Outcome == OutcomeSuccess {
+		p = append(p, checkChangedTests(rep)...)
+	}
+	if kind == KindTest && rep.Outcome == OutcomeSuccess {
+		p = append(p, checkResultFields(rep)...)
+	}
+	if kind == KindTriage && rep.Outcome == OutcomeSuccess {
+		p = append(p, checkTriageFields(rep)...)
 	}
 	if kind == KindMerge && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
 		p = append(p, checkMergeFields(rep)...)
 	}
-	if kind != KindMerge && len(rep.Conflicts) > 0 {
+	if kind != KindMerge && (len(rep.Conflicts) > 0 || rep.WithClaude != nil) {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a merge report", kind))
 	}
 	// Each kind's own fields belong in its own reports only.
 	has := map[string]bool{
-		KindWrite: rep.Reply != "" || len(rep.Drafts) > 0,
-		KindPlan:  len(rep.Epics) > 0 || len(rep.NotCovered) > 0,
-		KindSplit: rep.Approach != "" || len(rep.Tasks) > 0 || len(rep.Answers) > 0,
-		KindCheck: len(rep.Findings) > 0 || len(rep.Verdicts) > 0,
+		KindWrite:  rep.Reply != "" || len(rep.Drafts) > 0,
+		KindPlan:   len(rep.Epics) > 0 || len(rep.NotCovered) > 0,
+		KindSplit:  rep.Approach != "" || len(rep.Tasks) > 0 || len(rep.Answers) > 0,
+		KindCheck:  len(rep.Findings) > 0 || len(rep.Verdicts) > 0,
+		KindTest:   len(rep.Results) > 0,
+		KindTriage: len(rep.Fixes) > 0 || len(rep.AddTo) > 0 || len(rep.NotFixed) > 0,
+		KindFix:    len(rep.ChangedTests) > 0,
 	}
-	if kind != KindBuild && (rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "") {
+	if kind != KindBuild && kind != KindFix && (rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "") {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a build report", kind))
 	}
 	for k, set := range has {

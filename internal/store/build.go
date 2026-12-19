@@ -140,7 +140,7 @@ func checkBuildFields(rep *Report) []string {
 		return p
 	}
 	if rep.SkipReason == "" && rep.Commit == "" {
-		p = append(p, "a successful build report needs the commit on the epic branch that holds the work, or a skip_reason")
+		p = append(p, "a successful report needs the commit that holds the work (on the epic branch for build, the base branch for fix), or a skip_reason")
 	}
 	if c := rep.TaskChange; c != nil {
 		c.Brief, c.Criteria, c.Reason = strings.TrimSpace(c.Brief), strings.TrimSpace(c.Criteria), strings.TrimSpace(c.Reason)
@@ -160,14 +160,13 @@ func checkBuildFields(rep *Report) []string {
 	return p
 }
 
-// acceptBuild applies a build task's done or skip report (TQ-3, TQ-15,
-// TQ-16, TQ-31, TQ-49, TQ-50, RQ-30, TQ-63). It returns the problems that
-// refuse it, or a *CommentsError.
-func acceptBuild(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string) (map[string]int64, []string, error) {
-	// TQ-49: every comment must be delivered and answered by now.
+// checkCommentAnswers checks that a done or skip report answers every
+// comment, each delivered (TQ-49). It returns the task's comments and the
+// answers, the problems that refuse the report, or a *CommentsError.
+func checkCommentAnswers(tx *sql.Tx, task Task, rep *Report) ([]Comment, map[int64]string, []string, error) {
 	comments, err := loadComments(tx, `c.task_id = ?`, task.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	answers := map[int64]string{}
 	for _, a := range rep.CommentAnswers {
@@ -196,7 +195,7 @@ func acceptBuild(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 		}
 	}
 	if len(problems) > 0 {
-		return nil, problems, nil
+		return nil, nil, problems, nil
 	}
 	if len(pending) > 0 {
 		var p []string
@@ -207,33 +206,51 @@ func acceptBuild(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 				p = append(p, fmt.Sprintf("comment %d is not answered", c.ID))
 			}
 		}
-		return nil, nil, &CommentsError{Problems: p, Comments: pending}
+		return nil, nil, nil, &CommentsError{Problems: p, Comments: pending}
 	}
+	return comments, answers, nil, nil
+}
 
-	newIDs, problems, err := addNewTasks(tx, task, rep.NewTasks, who, now)
-	if err != nil || len(problems) > 0 {
-		return nil, problems, err
-	}
+// applyWorkReport keeps what build and fix reports share: comment
+// answers, a change of the task's text, and a new test command (TQ-3,
+// TQ-49, RQ-30).
+func applyWorkReport(tx *sql.Tx, task Task, runID int64, rep *Report, comments []Comment, answers map[int64]string, who, now string) error {
 	for _, c := range comments {
 		if a, ok := answers[c.ID]; ok {
 			if _, err := tx.Exec(`INSERT INTO comment_answers(comment_id, run_id, answer, at) VALUES (?, ?, ?, ?)`, c.ID, runID, a, now); err != nil {
-				return nil, nil, err
+				return err
 			}
 		}
 	}
 	if c := rep.TaskChange; c != nil {
 		if _, err := tx.Exec(`INSERT INTO task_changes(task_id, run_id, old_brief, old_criteria, new_brief, new_criteria, reason, at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, task.ID, runID, task.Brief, task.Criteria, c.Brief, c.Criteria, c.Reason, now); err != nil {
-			return nil, nil, err
+			return err
 		}
 		if _, err := tx.Exec(`UPDATE tasks SET brief = ?, criteria = ? WHERE id = ?`, c.Brief, c.Criteria, task.ID); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 	if rep.TestCommand != nil {
-		if err := setTestCommand(tx, task.ProjectID, *rep.TestCommand, who, now); err != nil {
-			return nil, nil, err
-		}
+		return setTestCommand(tx, task.ProjectID, *rep.TestCommand, who, now)
+	}
+	return nil
+}
+
+// acceptBuild applies a build task's done or skip report (TQ-3, TQ-15,
+// TQ-16, TQ-31, TQ-49, TQ-50, RQ-30, TQ-63). It returns the problems that
+// refuse it, or a *CommentsError.
+func acceptBuild(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string) (map[string]int64, []string, error) {
+	comments, answers, problems, err := checkCommentAnswers(tx, task, rep)
+	if err != nil || len(problems) > 0 {
+		return nil, problems, err
+	}
+	newIDs, problems, err := addNewTasks(tx, task, rep.NewTasks, who, now)
+	if err != nil || len(problems) > 0 {
+		return nil, problems, err
+	}
+	if err := applyWorkReport(tx, task, runID, rep, comments, answers, who, now); err != nil {
+		return nil, nil, err
 	}
 	to, note := TaskDone, fmt.Sprintf("run %d succeeded", runID)
 	if rep.SkipReason != "" {

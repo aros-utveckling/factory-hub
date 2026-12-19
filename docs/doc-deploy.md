@@ -19,7 +19,7 @@ git tag 0.1.0 && git push origin 0.1.0   # semver, no "v"
 CI needs the repo secret `GO_MODULES_PAT` (reads the private Go modules).
 It pushes `ghcr.io/aros-utveckling/factory-hub` as `:0.1.0.N`, `:0.1.0`, `:latest`, for amd64 and arm64.
 
-Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgraded to 0.2.0; it ignores epics and planning. Migration 0003 adds build comments, task changes, test commands, skip reasons and try steps.
+Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgraded to 0.2.0; it ignores epics and planning. Migration 0003 adds build comments, task changes, test commands, skip reasons and try steps. Migration 0005 adds the test worker, daily test days, results from test runs, triage and fix tasks; hub 0.4.0 still runs on it.
 
 Release in this order: backup, hub, worker. Older workers keep working with the new hub and never get `build`; a new worker needs the new hub.
 
