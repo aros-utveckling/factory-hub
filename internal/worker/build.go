@@ -695,7 +695,7 @@ func (r *buildRun) checkWork(ctx context.Context, a *buildAnswer, round int) (st
 	}
 	if len(bad) > 0 {
 		r.logf("work changes protected files, not pushed: %s", quoteAll(bad))
-		return "", "", []string{"Your work changes files that run outside the box by themselves, which this project does not allow: " + quoteAll(bad) +
+		return "", "", []string{"Your work changes protected files, which this project does not allow: " + quoteAll(bad) +
 			". Nothing was pushed. Undo these changes with a new commit, and report again."}, nil
 	}
 	tested := "No test command: " + a.NoTestReason
@@ -805,19 +805,22 @@ func (r *buildRun) runTest(ctx context.Context, commit, command string) (bool, s
 // without it git quotes names with special or non-ASCII characters, and
 // a quoted name would not match.
 func (r *buildRun) protectedChanges(ctx context.Context, from, to string) ([]string, error) {
-	return r.w.protectedChanges(ctx, r.repo, r.pb.AllowPaths, from, to)
+	return r.w.protectedChanges(ctx, r.repo, r.pb, from, to)
 }
 
 // protectedChanges lists the files changed from one commit to another in
-// repo that are protected and not under one of allow (WK-43, WK-51).
-func (w *Worker) protectedChanges(ctx context.Context, repo string, allow []string, from, to string) ([]string, error) {
+// repo that pb does not let work change (WK-43, WK-51). pb may be nil.
+// With --no-renames a moved file shows at both names, and a file put in
+// place of a folder, like a link or a submodule, shows at the folder's
+// name, so each is checked.
+func (w *Worker) protectedChanges(ctx context.Context, repo string, pb *ProjectBox, from, to string) ([]string, error) {
 	out, err := w.gitRaw(ctx, repo, nil, "diff", "-z", "--no-ext-diff", "--name-only", "--no-renames", from, to)
 	if err != nil {
 		return nil, err
 	}
 	var bad []string
 	for _, f := range strings.Split(out, "\x00") {
-		if f != "" && protectedPath(f) && !allowedPath(allow, f) {
+		if f != "" && pb.refused(f) {
 			bad = append(bad, f)
 		}
 	}
@@ -834,8 +837,21 @@ func quoteAll(names []string) string {
 	return strings.Join(q, ", ")
 }
 
-func allowedPath(allow []string, f string) bool {
-	for _, a := range allow {
+// refused says whether work may not change f: a path under the
+// project's protect_paths, which allow_paths can't open, or a protected
+// file (WK-43) not under allow_paths. pb may be nil.
+func (pb *ProjectBox) refused(f string) bool {
+	if pb == nil {
+		return protectedPath(f)
+	}
+	return underPath(pb.ProtectPaths, f) || protectedPath(f) && !underPath(pb.AllowPaths, f)
+}
+
+// underPath says whether f is one of paths or inside one of them as a
+// folder. A name that only starts the same, like deploy-notes.md for
+// deploy, is not.
+func underPath(paths []string, f string) bool {
+	for _, a := range paths {
 		a = strings.TrimSuffix(a, "/")
 		if f == a || strings.HasPrefix(f, a+"/") {
 			return true

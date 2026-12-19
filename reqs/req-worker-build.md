@@ -36,7 +36,7 @@
 - WK-40: A success report must name a command that tests the change, or say why there is none. The worker must run it itself on the committed work, in a fresh box without Claude, for at most 10 minutes. If it fails, the output must go back to Claude.
 - WK-41: If the epic branch has moved during the run, the work must be put on top of it and tested again as in WK-40 before it is pushed.
 - WK-42: Work must be pushed before success is reported. `build` runs may push only to the epic branch and their rescue branch. Force-pushing is allowed only on the rescue branch.
-- WK-43: Work that changes files which run outside the box by themselves, such as CI workflows, must not be pushed unless the human has allowed it for that project in the local settings.
+- WK-43: Work that changes files which run outside the box by themselves, such as CI workflows, must not be pushed unless the human has allowed it for that project in the local settings. The human may also protect paths per project in the local settings: work that changes, adds, deletes or moves anything at or under them, or puts a link or submodule in their place, must never be pushed, even where changes are allowed. The role prompt must name these paths.
 - WK-44: When a run ends without success, its work so far must be kept on the rescue branch, also uncommitted work. The next run of that task must be able to continue from it. It must be deleted when the task is `done`, `skipped` or `cancelled`.
 - WK-45: If the hub refuses a report because of unanswered comments, Claude must get them and act on them. This does not count as a correction (WK-10).
 
@@ -81,6 +81,7 @@ Checks use a real box and a fake Claude, except C25.
 | C46 | a `fix` task, and the base branch moves during the run | the run finishes | it started from the base branch, the fix is on top of the new commit, tested again, and pushed without force | 24, 55 |
 | C47 | a `fix` prompt and claim | the worker builds the prompt | it explains WK-52 and WK-56, and the report form has a place to name changed tests with a reason | 52, 56 |
 | C48 | a fix that sets a new test command that writes no results for its tests; then one whose own command fails a covered test; then both corrected | the worker checks each | the first two go back to Claude with the output and nothing is pushed; the corrected ones are pushed | 57 |
+| C49 | protected paths `deploy`, `internal/worker`, `vendor` and `go.work`, with `deploy` also allowed | work changes, adds, deletes or moves out a file under them, adds `vendor/x` or `go.work`, or puts a link or a submodule in place of a protected folder; also files named `deploy-notes.md` and `internal/workerx/a.go` | each protected change is refused by build, fix and merge and named, the look-alikes are not, and the role prompt names the paths | 43, 51 |
 
 ## Open questions
 

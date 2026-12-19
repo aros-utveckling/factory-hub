@@ -47,7 +47,7 @@ type mergeRun struct {
 	m      *MergeClaim
 	repo   string
 	base   string
-	allow  []string
+	pb     *ProjectBox // nil without a box
 	tip    string // the base branch's tip the merge builds on
 	parent string // the commit on the base branch the epic last had all of
 }
@@ -79,9 +79,7 @@ func (w *Worker) handleMerge(ctx context.Context, c *Claim) {
 	}
 	w.gitFails = 0
 	r := &mergeRun{w: w, c: c, m: c.Merge, repo: repo, base: c.readBranch()}
-	if pb := w.boxes.boxFor(c.Project.ID, c.Project.RepoURL); pb != nil {
-		r.allow = pb.AllowPaths
-	}
+	r.pb = w.boxes.boxFor(c.Project.ID, c.Project.RepoURL)
 	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Kind: c.Kind}
 	for try := 1; ; try++ {
 		rep, retry, err := r.attempt(ctx)
@@ -151,12 +149,12 @@ func (r *mergeRun) attempt(ctx context.Context) (*mergeReport, bool, error) {
 		return nil, false, err
 	}
 	// WK-51: what the merge brings into the base branch.
-	bad, err := w.protectedChanges(ctx, r.repo, r.allow, r.parent, m.Commit)
+	bad, err := w.protectedChanges(ctx, r.repo, r.pb, r.parent, m.Commit)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(bad) > 0 {
-		return r.failure("Nothing reached the base branch: the epic changes protected files, which may run outside a box: %s. The human must change them, or allow them in the worker's box settings.",
+		return r.failure("Nothing reached the base branch: the epic changes protected files, which may run outside a box or are protected by the human: %s. The human must change them, or allow them in the worker's box settings.",
 			quoteAll(bad)), false, nil
 	}
 	if r.parent != r.tip {
@@ -514,7 +512,7 @@ func (r *buildRun) checkMerge(ctx context.Context, a *mergeAnswer, round int) (s
 	}
 	if len(bad) > 0 {
 		r.logf("the merge changes protected files, not pushed: %s", quoteAll(bad))
-		return "", "", []string{"The merge brings changes to files that run outside the box by themselves into the base branch, which this project does not allow: " + quoteAll(bad) +
+		return "", "", []string{"The merge brings changes to protected files into the base branch, which this project does not allow: " + quoteAll(bad) +
 			". Nothing was pushed. Undo these changes with a new commit, and report again."}, nil
 	}
 	tested := "No test command: " + a.NoTestReason

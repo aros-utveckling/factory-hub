@@ -370,3 +370,26 @@ func TestWK47_ClaudeMergesAConflictInABox(t *testing.T) {
 		return b.tip(m.rescueOfBuild[0]) == "" && b.tip(m.rescueOfBuild[1]) == "" && b.tip("factory/t"+itoa(m.mergeID)) == ""
 	})
 }
+
+// C49 and WK-51: protect_paths stops a merge even when allow_paths
+// covers the same file.
+func TestC49_ProtectPathsStopAMerge(t *testing.T) {
+	m := newMergeSetup(t)
+	m.commit = m.commitOn(m.branch, "deploy/run.sh", "run\n")
+	m.st.ExecLocked(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, m.commit, m.eid)
+	settings := filepath.Join(t.TempDir(), "boxes.json")
+	b, _ := json.Marshal(map[string]any{"limits": map[string]any{"memory": "2g"}, "projects": []any{map[string]any{"project_id": m.pid, "repo": m.repo,
+		"image": "localhost/none@sha256:" + strings.Repeat("0", 64), "allow_hosts": []string{}, "allow_paths": []string{"deploy"}, "protect_paths": []string{"deploy"}}}})
+	os.WriteFile(settings, b, 0o600)
+	m.start(m.config("FACTORY_WORKER_BOXES", settings))
+	m.waitFor("a failed merge run", 10*time.Second, func() bool {
+		rs := m.runs(m.mergeID)
+		return len(rs) > 0 && rs[0].Outcome == store.OutcomeFailure
+	})
+	if m.tip("main") != m.base {
+		t.Fatal("something reached the base branch")
+	}
+	if s := m.runs(m.mergeID)[0].Summary; !strings.Contains(s, `"deploy/run.sh"`) {
+		t.Fatalf("summary: %s", s)
+	}
+}

@@ -21,7 +21,7 @@ To remove a box token, see the worker doc.
             "test_memory": "4g", "test_cpus": 4, "test_run_limit": "60m"},
  "projects": [{"project_id": 1, "repo": "git@github.com:org/snake.git",
    "image": "localhost/factory-box-snake@sha256:<64 hex>",
-   "allow_hosts": ["registry.npmjs.org"], "allow_paths": [],
+   "allow_hosts": ["registry.npmjs.org"], "allow_paths": [], "protect_paths": [],
    "tools": [{"name": "node", "check": "node --version"}, {"name": "godot", "check": "godot --version", "capability": "godot"}],
    "notes": "Use \"@playwright/test\": \"1.66.1\" exactly."}]}
 ```
@@ -31,6 +31,7 @@ To remove a box token, see the worker doc.
 - A project's box applies only when both `project_id` and `repo` match the claim.
 - `image` must be fixed by digest.
 - `allow_paths`: protected paths the human allows work to change, like `.github/workflows`.
+- `protect_paths`: files and folders, from the repo root, that work may never change, add, delete, move or replace with a link or submodule. They win over `allow_paths` and are named in the role prompt. `deploy` does not cover `deploy-notes.md`.
 - `tools`: checked at start; each check's first line goes into Claude's role prompt as the version. A missing tool drops its `capability` from every claim.
 - `test_mount` is for the worker's own tests only.
 
@@ -72,7 +73,7 @@ flowchart LR
 |---|---|
 | Clean | `commit-tree` with the base and the accepted commit as parents: no checkout, no box, no Claude. Runs also when usage is spent or paused. |
 | Moved | Claude runs `git merge --no-ff` in a box on the base branch and lists each conflict. Then the build checks: committed, accepted commit in, no protected file, test in a fresh box, base moved again. |
-| Protected | checked on all the merge brings in; `allow_paths` applies |
+| Protected | checked on all the merge brings in; `allow_paths` and `protect_paths` apply |
 | Push | to the base branch, never forced; refused means start over |
 | No Claude | usage spent, a pause or no working box: given back with the time, and no merge is claimed until then |
 | After | the rescue branches of the epic's build tasks go, also of cancelled ones. The epic branch stays. |

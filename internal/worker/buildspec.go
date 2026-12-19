@@ -148,6 +148,9 @@ func (r *buildRun) boxRules(b *strings.Builder) {
 	if len(r.pb.AllowPaths) > 0 {
 		fmt.Fprintf(b, "  This project allows changes under: %s.\n", strings.Join(r.pb.AllowPaths, ", "))
 	}
+	if len(r.pb.ProtectPaths) > 0 {
+		fmt.Fprintf(b, "- Never change, add, delete, move or replace anything at or under these paths, which the human protects: %s. The worker refuses work that does.\n", strings.Join(r.pb.ProtectPaths, ", "))
+	}
 	b.WriteString("\nThe box:\n- Tools and versions:\n")
 	ck := r.w.boxChecks[r.pb.ProjectID]
 	for _, t := range append([]BoxTool{{Name: "git"}, {Name: "claude"}}, r.pb.Tools...) {
