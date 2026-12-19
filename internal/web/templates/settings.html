@@ -9,6 +9,7 @@
   <div class="field"><label class="label" for="idle_minutes">Close idle writing sessions after (minutes)</label><input class="input input--num" id="idle_minutes" name="idle_minutes" type="number" min="1" value="{{.IdleMinutes}}"></div>
   <div class="field"><label class="label" for="round_limit">Breakdown round limit</label><input class="input input--num" id="round_limit" name="round_limit" type="number" min="1" value="{{.RoundLimit}}"><span class="hint">Rounds of split and check an epic gets before you decide. Applies to epics approved from now on.</span></div>
   <div class="field"><label class="label" for="time_zone">Time zone</label><input class="input" id="time_zone" name="time_zone" value="{{.TimeZone}}" autocomplete="off" spellcheck="false"><span class="hint">All times are shown in this zone. A name such as Europe/Stockholm or UTC.</span></div>
+  <div class="field"><label class="label" for="test_time">Daily test runs at</label><input class="input input--num" id="test_time" name="test_time" value="{{.TestTime}}" autocomplete="off"><span class="hint">One time for all projects, in the time zone above, like 03:00.</span></div>
   <div class="form-actions"><button class="btn btn--primary">Save</button></div>
 </form>
 </div></div>

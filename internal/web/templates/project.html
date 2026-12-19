@@ -3,6 +3,7 @@
 <div class="page-head">
   <div><h1>{{$p.Name}}</h1><p class="page-head__sub">{{$p.RepoURL}} · {{$p.BaseBranch}}</p></div>
   <div class="page-head__actions">
+    <a class="btn" href="/projects/{{$p.ID}}/tests">Tests and bugfixes</a>
     <a class="btn" href="/projects/{{$p.ID}}/edit">{{icon "pencil"}}Edit project</a>
     <a class="btn btn--primary" href="/projects/{{$p.ID}}/requirements/new">{{icon "plus"}}New requirement</a>
   </div>

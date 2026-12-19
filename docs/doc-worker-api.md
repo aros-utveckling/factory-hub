@@ -10,7 +10,7 @@ How a worker program talks to factory-hub. The worker always calls; the server n
 | Auth | `Authorization: Bearer <token>` on every call. The token is shown once when the human creates the worker or replaces its token. |
 | Body | JSON, UTF-8 |
 | Times | RFC 3339, UTC |
-| Task kinds handed out | `write`, `plan`, `split`, `check`, `build`, `merge` |
+| Task kinds handed out | `write`, `plan`, `split`, `check`, `build`, `merge`, `test`, `triage`, `fix` |
 
 ## Loop
 
@@ -27,7 +27,7 @@ sequenceDiagram
 - Keep one claim open at a time. A new message reaches a waiting claim within about a second.
 - A waiting claim also ends with 204 when the server shuts down. Retry with a short pause until it is back.
 - Renew at about a third of the lease length. Default lease is 15 minutes.
-- Claiming while you hold a run returns that same run.
+- Claiming while you hold a run returns that same run. A worker has two slots: `kinds: ["test"]` alone claims in the test slot, any other claim in the work slot (TQ-12). Run both loops side by side.
 - If a reply is lost, send the same report again. You get the same answer.
 
 ## Endpoints
@@ -49,6 +49,8 @@ sequenceDiagram
 - List `merge` only if you merge. A split or check after a send back reads the epic branch (`start_from`), so it goes only to a claim that lists `merge`.
 - `merge` comes first in the claim order. At most one merge per project runs at a time.
 - A 0.2.0 worker asks only for `write`, `plan`, `split` and `check`, so it never gets `build`.
+- A 0.4.0 worker never asks for `test`, `triage` or `fix`, so it never gets them.
+- `test` goes only to the project's test worker. Test, triage and fix claims and reports: see the tests doc in this folder.
 
 ## Claim (200)
 

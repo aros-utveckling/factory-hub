@@ -16,6 +16,7 @@ type settingsData struct {
 	IdleMinutes  int
 	RoundLimit   int
 	TimeZone     string
+	TestTime     string
 	Problems     []string
 	Saved        bool
 }
@@ -30,6 +31,10 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	data := settingsData{baseData: s.baseData(r), LeaseMinutes: int(l.LeaseLength.Minutes()), AttemptLimit: l.AttemptLimit,
 		IdleMinutes: int(l.SessionIdle.Minutes()), RoundLimit: l.RoundLimit, TimeZone: s.loc.Load().String(), Saved: r.URL.Query().Has("saved")}
+	if data.TestTime, err = s.store.TestTime(); err != nil { // RQ-12
+		serverError(w, err)
+		return
+	}
 	data.Active = "settings"
 	render(w, s.settingsTmpl, "layout", data)
 }
@@ -37,7 +42,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	num := func(k string) int { n, _ := strconv.Atoi(r.PostFormValue(k)); return n }
 	data := settingsData{baseData: s.baseData(r), LeaseMinutes: num("lease_minutes"), AttemptLimit: num("attempt_limit"),
-		IdleMinutes: num("idle_minutes"), RoundLimit: num("round_limit"), TimeZone: r.PostFormValue("time_zone")}
+		IdleMinutes: num("idle_minutes"), RoundLimit: num("round_limit"), TimeZone: r.PostFormValue("time_zone"), TestTime: r.PostFormValue("test_time")}
 	err := s.store.SetLimits(data.LeaseMinutes, data.AttemptLimit, data.IdleMinutes)
 	if err == nil && r.PostForm.Has("round_limit") {
 		err = s.store.SetRoundLimit(data.RoundLimit) // TQ-57
@@ -47,6 +52,9 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		if loc, err = s.store.SetTimeZone(data.TimeZone); err == nil { // TQ-65
 			s.loc.Store(loc)
 		}
+	}
+	if err == nil && r.PostForm.Has("test_time") {
+		err = s.store.SetTestTime(data.TestTime) // RQ-12
 	}
 	var verr *store.ValidationError
 	if errors.As(err, &verr) {

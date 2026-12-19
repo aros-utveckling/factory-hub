@@ -1,0 +1,49 @@
+{{define "content"}}
+{{$p := .Project}}
+<div class="page-head">
+  <div><h1>{{$p.Name}}: tests</h1><p class="page-head__sub"><a href="/projects/{{$p.ID}}">Back to the project</a></p></div>
+  <div class="page-head__actions">
+    {{if .Why}}<span class="muted">{{.Why}}</span>{{else}}<form method="post" action="/projects/{{$p.ID}}/test-runs"><button class="btn btn--primary">Run tests now</button></form>{{end}}
+  </div>
+</div>
+<div class="card">
+  <div class="card__head"><h2>Daily run</h2></div>
+  <div class="card__body">
+    <p>Every day at {{.TestTime}} (set on <a href="/settings">settings</a>), with {{if $p.TestCommand}}<code>{{$p.TestCommand}}</code>{{else}}<span class="muted">no test command</span>{{end}}.</p>
+    {{if .Workers}}<form class="form-inline" method="post" action="/projects/{{$p.ID}}/test-worker"><label class="label" for="worker">Test worker</label>
+      <div class="select"><select id="worker" name="worker"><option value="0">none</option>{{range .Workers}}<option value="{{.ID}}"{{if eq .ID $.TestWorker}} selected{{end}}>{{.Name}}</option>{{end}}</select></div><button class="btn">Set test worker</button></form>
+    {{else}}<p class="muted">Link a worker to this project on the <a href="/workers">workers page</a> to choose a test worker.</p>{{end}}
+    {{range .Open}}<p><a href="/tasks/{{.ID}}">{{.Kind}} task #{{.ID}}</a> {{template "state" .State}} · created {{when .CreatedAt}}</p>{{end}}
+  </div>
+</div>
+<div class="card">
+  <div class="card__head"><h2>Latest test run</h2></div>
+  {{with .Latest}}
+  <div class="card__body">
+    <p>{{when .At}} · commit <code>{{.Commit}}</code> · <a href="/tasks/{{.TaskID}}">task #{{.TaskID}}</a></p>
+    <p>{{.Pass}} pass · {{.Fail}} fail · {{.Blocked}} blocked{{if .NoResults}} · <span class="badge badge--danger">no results</span>{{end}}</p>
+  </div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Test</th><th>Result</th><th>Log</th></tr></thead>
+    <tbody>{{range .Results}}<tr><td data-label="Test" class="num">T{{.Number}}</td><td data-label="Result">{{template "result" .Result}}</td><td data-label="Log">{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{else}}<div class="card__body"><p class="muted">No test run yet.</p></div>{{end}}
+</div>
+<div class="card">
+  <div class="card__head"><h2>Bugfix queue</h2></div>
+  {{if .Queue}}<ul class="list">{{range .Queue}}<li><a class="list-row" href="/tasks/{{.TaskID}}"><span class="list-row__main"><div class="list-row__title">#{{.TaskID}} {{.Title}}</div><div class="list-row__meta">{{range .Tests}}T{{.}} {{end}}</div></span><span class="list-row__end">{{template "state" .State}}</span></a></li>{{end}}</ul>
+  {{else}}<div class="card__body"><p class="muted">No open fix tasks.</p></div>{{end}}
+</div>
+{{if .Held}}<div class="card">
+  <div class="card__head"><h2>Failing tests that need you</h2></div>
+  <ul class="list">{{range .Held}}<li class="list-row"><span class="list-row__main"><div class="list-row__title">T{{.Number}} of <a href="/projects/{{$p.ID}}/requirements/{{.Requirement}}">R{{.Requirement}}</a></div><div class="list-row__meta">{{.Why}} · {{.Fixes}} fix tasks counted</div></span>
+    <span class="list-row__end"><form method="post" action="/projects/{{$p.ID}}/tests/{{.Number}}/allow-fixes"><button class="btn">Allow more fixes</button></form></span></li>{{end}}</ul>
+</div>{{end}}
+<div class="card">
+  <div class="card__head"><h2>Earlier runs</h2></div>
+  {{if .Earlier}}<div class="table-wrap"><table class="table">
+    <thead><tr><th>Time</th><th>Commit</th><th class="num">Pass</th><th class="num">Fail</th><th class="num">Blocked</th></tr></thead>
+    <tbody>{{range .Earlier}}<tr><td data-label="Time"><a href="/tasks/{{.TaskID}}">{{when .At}}</a></td><td data-label="Commit"><code>{{.Commit}}</code></td><td data-label="Pass" class="num">{{.Pass}}</td><td data-label="Fail" class="num">{{.Fail}}</td><td data-label="Blocked" class="num">{{.Blocked}}{{if .NoResults}} <span class="badge badge--danger">no results</span>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<div class="card__body"><p class="muted">None.</p></div>{{end}}
+</div>
+{{end}}

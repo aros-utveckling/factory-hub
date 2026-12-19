@@ -23,6 +23,86 @@ type claimReply struct {
 	Check       *breakdownJSON `json:"check,omitempty"`
 	Build       *buildJSON     `json:"build,omitempty"`
 	Merge       *mergeJSON     `json:"merge,omitempty"`
+	Test        *testRunJSON   `json:"test,omitempty"`
+	Triage      *triageJSON    `json:"triage,omitempty"`
+	Fix         *fixJSON       `json:"fix,omitempty"`
+}
+
+// testRunJSON is a test claim's content (RQ-13): the command, and the
+// numbers of all automatic tests in approved versions. Results go to
+// FACTORY_RESULTS as JUnit XML (WK-52).
+type testRunJSON struct {
+	Command string  `json:"command"`
+	Tests   []int64 `json:"tests"`
+}
+
+// failedTestJSON is a failed test with its requirement and newest result
+// from a test run (RQ-32, TQ-34).
+type failedTestJSON struct {
+	Number         int64  `json:"number"`
+	Title          string `json:"title"`
+	Requirement    int64  `json:"requirement"`
+	ReqTitle       string `json:"requirement_title"`
+	Result         string `json:"result"`
+	Log            string `json:"log"`
+	Commit         string `json:"commit"`
+	At             string `json:"at"`
+	LastPassCommit string `json:"last_pass_commit"`
+	LastPassAt     string `json:"last_pass_at"`
+}
+
+type fixSummaryJSON struct {
+	TaskID int64   `json:"task_id"`
+	State  string  `json:"state"`
+	Title  string  `json:"title"`
+	Brief  string  `json:"brief"`
+	Tests  []int64 `json:"tests"`
+}
+
+type mergedJSON struct {
+	TaskID  int64  `json:"task_id"`
+	Kind    string `json:"kind"`
+	Commit  string `json:"commit"`
+	Summary string `json:"summary"`
+	At      string `json:"at"`
+}
+
+// triageJSON is a triage claim's content (RQ-32).
+type triageJSON struct {
+	Tests     []failedTestJSON `json:"tests"`
+	Merged    []mergedJSON     `json:"merged_since"`
+	Queue     []fixSummaryJSON `json:"bugfix_queue"`
+	Cancelled []fixSummaryJSON `json:"cancelled_fixes"`
+}
+
+// fixJSON is a fix claim's content (TQ-34, TQ-60).
+type fixJSON struct {
+	Title        string            `json:"title"`
+	Brief        string            `json:"brief"`
+	Criteria     string            `json:"criteria"`
+	Tests        []failedTestJSON  `json:"tests"`
+	Requirements []requirementJSON `json:"requirements"`
+	Capabilities []string          `json:"capabilities"`
+	Comments     []commentJSON     `json:"comments"`
+	TestCommand  string            `json:"test_command"`
+	Instruction  string            `json:"instruction"`
+}
+
+func failedTestsToJSON(fs []store.FailedTest) []failedTestJSON {
+	out := []failedTestJSON{}
+	for _, f := range fs {
+		out = append(out, failedTestJSON{Number: f.Number, Title: f.Title, Requirement: f.RequirementNumber, ReqTitle: f.RequirementTitle,
+			Result: f.Result, Log: f.Log, Commit: f.Commit, At: apiTime(f.At), LastPassCommit: f.LastPassCommit, LastPassAt: apiTime(f.LastPassAt)})
+	}
+	return out
+}
+
+func fixSummariesToJSON(fs []store.FixSummary) []fixSummaryJSON {
+	out := []fixSummaryJSON{}
+	for _, f := range fs {
+		out = append(out, fixSummaryJSON{TaskID: f.TaskID, State: f.State, Title: f.Title, Brief: f.Brief, Tests: nonNil(f.Tests)})
+	}
+	return out
 }
 
 // mergeJSON is a merge claim's content (TQ-34, TQ-60): the epic with its
@@ -310,6 +390,25 @@ func claimJSON(c *store.Claim) claimReply {
 				Summaries: nonNil(d.Summaries), SkipReasons: nonNil(d.SkipReasons)})
 		}
 		out.Build = bj
+	}
+	if t := c.Test; t != nil {
+		out.Test = &testRunJSON{Command: t.Command, Tests: nonNil(t.Tests)}
+	}
+	if t := c.Triage; t != nil {
+		tj := &triageJSON{Tests: failedTestsToJSON(t.Tests), Merged: []mergedJSON{}, Queue: fixSummariesToJSON(t.Queue), Cancelled: fixSummariesToJSON(t.Cancelled)}
+		for _, m := range t.Merged {
+			tj.Merged = append(tj.Merged, mergedJSON{TaskID: m.TaskID, Kind: m.Kind, Commit: m.Commit, Summary: m.Summary, At: apiTime(m.At)})
+		}
+		out.Triage = tj
+	}
+	if f := c.Fix; f != nil {
+		fj := &fixJSON{Title: c.Task.Title, Brief: c.Task.Brief, Criteria: c.Task.Criteria, Tests: failedTestsToJSON(f.Tests),
+			Requirements: []requirementJSON{}, Capabilities: nonNil(f.Capabilities), Comments: commentsToJSON(f.Comments),
+			TestCommand: f.TestCommand, Instruction: f.Instruction}
+		for _, r := range f.Requirements {
+			fj.Requirements = append(fj.Requirements, requirementToJSON(r))
+		}
+		out.Fix = fj
 	}
 	if m := c.Merge; m != nil {
 		out.Merge = &mergeJSON{Epic: epicToJSON(m.Epic), Commit: m.Commit, BuildTasks: nonNil(m.BuildTasks), Instruction: m.Instruction}

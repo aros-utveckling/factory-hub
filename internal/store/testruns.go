@@ -161,25 +161,28 @@ func (s *Store) StartTestRun(projectID int64, who string) (int64, error) {
 // set time has passed in the human's time zone (RQ-12). Each project and
 // local date is decided once: a task is created, or the day is skipped
 // with the reason. So a hub that was down at the set time catches up when
-// it starts, a repeated hour in autumn gives one run, and a time that does
+// it starts (but a project's very first check only marks the day), a repeated hour in autumn gives one run, and a time that does
 // not exist in spring runs at the first check after it.
-func (s *Store) CreateDailyTests() error {
+func (s *Store) CreateDailyTests() (int, error) {
 	loc, err := s.TimeZone()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	at, err := s.TestTime()
 	if err != nil {
-		return err
+		return 0, err
 	}
+	// The local wall clock decides: in spring a time that is skipped is
+	// due right at the jump; in autumn a repeated time is due the first
+	// time, and the day is decided then.
 	h, m, _ := parseClock(at)
 	now := s.Now().In(loc)
-	due := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, loc)
-	if now.Before(due) {
-		return nil
+	if now.Hour()*60+now.Minute() < h*60+m {
+		return 0, nil
 	}
 	day := now.Format("2006-01-02")
-	return s.write(func(tx *sql.Tx) error {
+	created := 0
+	err = s.write(func(tx *sql.Tx) error {
 		rows, err := tx.Query(`SELECT id FROM projects WHERE id NOT IN (SELECT project_id FROM test_days WHERE day = ?) ORDER BY id`, day)
 		if err != nil {
 			return err
@@ -199,13 +202,23 @@ func (s *Store) CreateDailyTests() error {
 		}
 		stamp := ts(s.Now())
 		for _, pid := range ids {
-			id, why, err := createTestTask(tx, pid, ServerActor, stamp)
-			if err != nil {
+			// A project's first check, after an upgrade or when it is new,
+			// only marks the day: its runs start at the next set time.
+			var seen bool
+			if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM test_days WHERE project_id = ?)`, pid).Scan(&seen); err != nil {
 				return err
+			}
+			var id int64
+			why := "the first daily run starts at the next set time"
+			if seen {
+				if id, why, err = createTestTask(tx, pid, ServerActor, stamp); err != nil {
+					return err
+				}
 			}
 			var task any
 			if id != 0 {
 				task = id
+				created++
 			}
 			if _, err := tx.Exec(`INSERT INTO test_days(project_id, day, task_id, note, at) VALUES (?, ?, ?, ?, ?)`, pid, day, task, why, stamp); err != nil {
 				return err
@@ -213,6 +226,7 @@ func (s *Store) CreateDailyTests() error {
 		}
 		return nil
 	})
+	return created, err
 }
 
 // nextTestFor picks the oldest ready test task of a project whose test

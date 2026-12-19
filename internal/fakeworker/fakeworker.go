@@ -128,6 +128,16 @@ type Claim struct {
 	Check json.RawMessage `json:"check"`
 	Build json.RawMessage `json:"build"`
 	Merge json.RawMessage `json:"merge"`
+	// Test, Triage and Fix hold those kinds' content as sent.
+	Test   *TestPart       `json:"test"`
+	Triage json.RawMessage `json:"triage"`
+	Fix    json.RawMessage `json:"fix"`
+}
+
+// TestPart is a test claim's content.
+type TestPart struct {
+	Command string  `json:"command"`
+	Tests   []int64 `json:"tests"`
 }
 
 // Test is a test in a claim or a draft. Number 0 means new.
@@ -173,7 +183,46 @@ type Report struct {
 	TestCommand    *string         `json:"test_command,omitempty"`
 	TrySteps       string          `json:"try_steps,omitempty"`
 	// merge
-	Conflicts []Conflict `json:"conflicts,omitempty"`
+	Conflicts  []Conflict `json:"conflicts,omitempty"`
+	WithClaude *bool      `json:"with_claude,omitempty"`
+	// test
+	Results []Result `json:"results,omitempty"`
+	// triage
+	Fixes    []Fix      `json:"fixes,omitempty"`
+	AddTo    []AddTo    `json:"add_to,omitempty"`
+	NotFixed []NotFixed `json:"not_fixed,omitempty"`
+	// fix
+	ChangedTests []NotFixed `json:"changed_tests,omitempty"`
+}
+
+// Result is one test's result in a test report.
+type Result struct {
+	Test   int64  `json:"test"`
+	Result string `json:"result"`
+	Log    string `json:"log,omitempty"`
+}
+
+// Fix is a new fix task in a triage report.
+type Fix struct {
+	Title        string   `json:"title,omitempty"`
+	Brief        string   `json:"brief"`
+	Criteria     string   `json:"criteria"`
+	Priority     int      `json:"priority"`
+	Tests        []int64  `json:"tests"`
+	Capabilities []string `json:"capabilities,omitempty"`
+}
+
+// AddTo adds tests to an unfinished fix task.
+type AddTo struct {
+	Task  int64   `json:"task"`
+	Tests []int64 `json:"tests"`
+}
+
+// NotFixed is a test and a reason: why it gets no fix, or why a fix
+// changed it.
+type NotFixed struct {
+	Test   int64  `json:"test"`
+	Reason string `json:"reason"`
 }
 
 // Conflict is a conflict a merge solved.
