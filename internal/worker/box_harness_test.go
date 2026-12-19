@@ -126,8 +126,8 @@ func (b *boxEnv) boxConfig(extra ...string) worker.Config {
 func (b *boxEnv) epic(branch string, titles ...string) (int64, []int64) {
 	b.t.Helper()
 	now := store.Stamp(b.clk.Now())
-	db := b.st.DB()
-	res, err := db.Exec(`INSERT INTO epics(project_id, number, state, goal, criteria, test_note, priority, branch, created_at)
+	db := b.st // writes take the store's lock: the worker may be claiming
+	res, err := db.ExecLocked(`INSERT INTO epics(project_id, number, state, goal, criteria, test_note, priority, branch, created_at)
 		VALUES (?, 1, 'active', 'Snake game', 'The snake moves', 'unit tests', 3, ?, ?)`, b.pid, branch, now)
 	if err != nil {
 		b.t.Fatal(err)
@@ -139,14 +139,14 @@ func (b *boxEnv) epic(branch string, titles ...string) (int64, []int64) {
 		if i > 0 {
 			state = "waiting"
 		}
-		res, err := db.Exec(`INSERT INTO tasks(kind, project_id, epic_id, title, brief, criteria, state, priority, created_at)
+		res, err := db.ExecLocked(`INSERT INTO tasks(kind, project_id, epic_id, title, brief, criteria, state, priority, created_at)
 			VALUES ('build', ?, ?, ?, ?, 'it works', ?, 3, ?)`, b.pid, eid, title, title+" brief", state, now)
 		if err != nil {
 			b.t.Fatal(err)
 		}
 		id, _ := res.LastInsertId()
 		if i > 0 {
-			if _, err := db.Exec(`INSERT INTO task_dependencies(task_id, depends_on) VALUES (?, ?)`, id, ids[i-1]); err != nil {
+			if _, err := db.ExecLocked(`INSERT INTO task_dependencies(task_id, depends_on) VALUES (?, ?)`, id, ids[i-1]); err != nil {
 				b.t.Fatal(err)
 			}
 		}
@@ -227,14 +227,14 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // addTask adds a ready build task to the epic.
 func (b *boxEnv) addTask(eid int64, title string, caps ...string) int64 {
 	b.t.Helper()
-	res, err := b.st.DB().Exec(`INSERT INTO tasks(kind, project_id, epic_id, title, brief, criteria, state, priority, created_at)
+	res, err := b.st.ExecLocked(`INSERT INTO tasks(kind, project_id, epic_id, title, brief, criteria, state, priority, created_at)
 		VALUES ('build', ?, ?, ?, ?, 'it works', 'ready', 3, ?)`, b.pid, eid, title, title+" brief", store.Stamp(b.clk.Now()))
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	id, _ := res.LastInsertId()
 	for _, c := range caps {
-		if _, err := b.st.DB().Exec(`INSERT INTO task_capabilities(task_id, capability) VALUES (?, ?)`, id, c); err != nil {
+		if _, err := b.st.ExecLocked(`INSERT INTO task_capabilities(task_id, capability) VALUES (?, ?)`, id, c); err != nil {
 			b.t.Fatal(err)
 		}
 	}

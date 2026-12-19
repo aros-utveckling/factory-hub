@@ -11,15 +11,15 @@ import (
 // addTaskFor adds a ready task of a kind that covers the tests.
 func (e *env) addTaskFor(kind string, tests ...int64) int64 {
 	e.t.Helper()
-	db := e.st.DB()
-	res, err := db.Exec(`INSERT INTO tasks(kind, project_id, title, brief, criteria, state, priority, created_at)
+	db := e.st // writes take the store's lock: the worker may be claiming
+	res, err := db.ExecLocked(`INSERT INTO tasks(kind, project_id, title, brief, criteria, state, priority, created_at)
 		VALUES (?, ?, 'Fix the snake', 'The snake does not move', 'T1 passes', 'ready', 3, ?)`, kind, e.pid, store.Stamp(e.clk.Now()))
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	id, _ := res.LastInsertId()
 	for _, n := range tests {
-		if _, err := db.Exec(`INSERT INTO task_tests(task_id, test_id, at) SELECT ?, id, ? FROM tests WHERE project_id = ? AND number = ?`,
+		if _, err := db.ExecLocked(`INSERT INTO task_tests(task_id, test_id, at) SELECT ?, id, ? FROM tests WHERE project_id = ? AND number = ?`,
 			id, store.Stamp(e.clk.Now()), e.pid, n); err != nil {
 			e.t.Fatal(err)
 		}

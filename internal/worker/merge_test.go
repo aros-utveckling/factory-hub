@@ -30,15 +30,15 @@ func (e *env) acceptedEpic(number int, from, file, text string, priority int) ac
 	gitIn(e.t, e.repo, "branch", a.branch, from)
 	a.commit = e.commitOn(a.branch, file, text)
 	now := store.Stamp(e.clk.Now())
-	db := e.st.DB()
-	res, err := db.Exec(`INSERT INTO epics(project_id, number, state, title, goal, criteria, test_note, priority, branch, accepted_commit, created_at)
+	db := e.st // writes take the store's lock: the worker may be claiming
+	res, err := db.ExecLocked(`INSERT INTO epics(project_id, number, state, title, goal, criteria, test_note, priority, branch, accepted_commit, created_at)
 		VALUES (?, ?, 'accepted', 'Saving', 'A game that saves', 'Saving works', 'unit tests', ?, ?, ?, ?)`, e.pid, number, priority, a.branch, a.commit, now)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	a.eid, _ = res.LastInsertId()
 	for _, state := range []string{"done", "cancelled"} {
-		res, err := db.Exec(`INSERT INTO tasks(kind, project_id, epic_id, title, brief, criteria, state, priority, created_at)
+		res, err := db.ExecLocked(`INSERT INTO tasks(kind, project_id, epic_id, title, brief, criteria, state, priority, created_at)
 			VALUES ('build', ?, ?, 'Save', 'Save it', 'it works', ?, 3, ?)`, e.pid, a.eid, state, now)
 		if err != nil {
 			e.t.Fatal(err)
@@ -47,7 +47,7 @@ func (e *env) acceptedEpic(number int, from, file, text string, priority int) ac
 		a.rescueOfBuild = append(a.rescueOfBuild, "factory/t"+itoa(id))
 		gitIn(e.t, e.repo, "branch", "factory/t"+itoa(id), a.commit)
 	}
-	res, err = db.Exec(`INSERT INTO tasks(kind, project_id, epic_id, state, priority, created_at) VALUES ('merge', ?, ?, 'ready', 3, ?)`, e.pid, a.eid, now)
+	res, err = db.ExecLocked(`INSERT INTO tasks(kind, project_id, epic_id, state, priority, created_at) VALUES ('merge', ?, ?, 'ready', 3, ?)`, e.pid, a.eid, now)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestWK46_MovedEpicBranchIsNotMerged(t *testing.T) {
 func TestC41_ProtectedFileStopsTheMerge(t *testing.T) {
 	m := newMergeSetup(t)
 	m.commit = m.commitOn(m.branch, ".github/workflows/ci.yml", "on: push\n")
-	m.st.DB().Exec(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, m.commit, m.eid)
+	m.st.ExecLocked(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, m.commit, m.eid)
 	m.start(m.config())
 	m.waitFor("a failed merge run", 10*time.Second, func() bool {
 		rs := m.runs(m.mergeID)
@@ -230,7 +230,7 @@ func TestC41_ProtectedFileStopsTheMerge(t *testing.T) {
 func TestWK51_AllowPathsLetAMergeThrough(t *testing.T) {
 	m := newMergeSetup(t)
 	m.commit = m.commitOn(m.branch, ".github/workflows/ci.yml", "on: push\n")
-	m.st.DB().Exec(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, m.commit, m.eid)
+	m.st.ExecLocked(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, m.commit, m.eid)
 	settings := filepath.Join(t.TempDir(), "boxes.json")
 	b, _ := json.Marshal(map[string]any{"limits": map[string]any{"memory": "2g"}, "projects": []any{map[string]any{"project_id": m.pid, "repo": m.repo,
 		"image": "localhost/none@sha256:" + strings.Repeat("0", 64), "allow_hosts": []string{}, "allow_paths": []string{".github/workflows"}}}})

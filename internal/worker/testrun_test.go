@@ -22,26 +22,26 @@ func (b *env) withTests(command string, numbers ...int64) {
 
 func (b *env) withTestsIn(pid int64, command string, numbers ...int64) {
 	b.t.Helper()
-	db := b.st.DB()
+	db := b.st // writes take the store's lock
 	now := store.Stamp(b.clk.Now())
-	res, err := db.Exec(`INSERT INTO requirements(project_id, number, created_at) VALUES (?, 1, ?)`, pid, now)
+	res, err := db.ExecLocked(`INSERT INTO requirements(project_id, number, created_at) VALUES (?, 1, ?)`, pid, now)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	rid, _ := res.LastInsertId()
-	res, err = db.Exec(`INSERT INTO requirement_versions(requirement_id, version, state, title, body, priority, created_at, created_by, updated_at, updated_by)
+	res, err = db.ExecLocked(`INSERT INTO requirement_versions(requirement_id, version, state, title, body, priority, created_at, created_by, updated_at, updated_by)
 		VALUES (?, 1, 'approved', 'Snake', 'The snake moves', 3, ?, 'user:1', ?, 'user:1')`, rid, now, now)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	vid, _ := res.LastInsertId()
 	for _, n := range numbers {
-		res, err := db.Exec(`INSERT INTO tests(project_id, requirement_id, number) VALUES (?, ?, ?)`, pid, rid, n)
+		res, err := db.ExecLocked(`INSERT INTO tests(project_id, requirement_id, number) VALUES (?, ?, ?)`, pid, rid, n)
 		if err != nil {
 			b.t.Fatal(err)
 		}
 		tid, _ := res.LastInsertId()
-		if _, err := db.Exec(`INSERT INTO test_versions(version_id, test_id, title, how, expected, automatic) VALUES (?, ?, 'a test', 'run it', 'it passes', 1)`, vid, tid); err != nil {
+		if _, err := db.ExecLocked(`INSERT INTO test_versions(version_id, test_id, title, how, expected, automatic) VALUES (?, ?, 'a test', 'run it', 'it passes', 1)`, vid, tid); err != nil {
 			b.t.Fatal(err)
 		}
 	}

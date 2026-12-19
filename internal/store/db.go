@@ -141,3 +141,12 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // DB exposes the database for tests that check what is stored.
 func (s *Store) DB() *sql.DB { return s.db }
+
+// ExecLocked runs one statement under the store's write lock, for tests
+// that change rows while a worker claims: a write outside the lock can
+// make a claim's transaction fail as busy.
+func (s *Store) ExecLocked(query string, args ...any) (sql.Result, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	return s.db.Exec(query, args...)
+}
