@@ -1,0 +1,43 @@
+# Tests, triage and fixes
+
+Every day the test worker runs the project's whole test command without AI. Failures become `fix` tasks through a `triage` task.
+
+```mermaid
+flowchart LR
+  day[daily time, manual start, or merge with Claude] --> test[test task]
+  test --> results[pass, fail, blocked per test]
+  results -- failing requirement, test not covered or held --> triage[triage task]
+  triage --> fix[fix tasks: bugfix queue]
+  triage --> why[reason why not: Needs you]
+  fix -- pushed to base branch --> next[next daily run]
+```
+
+## Rules worth knowing
+
+| Rule | How |
+|---|---|
+| When | one time for all projects (Settings, default 03:00, in the UI time zone). Each project and local date is decided once. A hub that was down catches up when it starts; a project's very first check only marks the day. |
+| Who | only the project's test worker (Tests page), which must be one of its workers |
+| One open | one `test` and one `triage` task per project; at most one `merge` or `fix` running per project |
+| Results | one per automatic test of the approved versions given at the claim. Fail and blocked need a log. Kept with version, commit, run and worker. |
+| No results | a run where no test passed or failed. After a run with results: no triage, the project is in Needs you (an outage, like a registry that is down). The first run ever, or a second in a row: triage. Never counts for fixes in a row. |
+| Triage | only tests of `failing` requirements, not covered by a waiting, ready, running or failed fix, not held, and not fixed after the run was claimed |
+| Held | a reason why not, or three fixes in a row (`done` or `skipped`) followed by a failing run with results. "Allow more fixes" clears both; so does a pass. |
+| After a fix | no test run starts; the next daily run checks it, or start one by hand |
+
+## Claim content
+
+| Kind | Key | Holds |
+|---|---|---|
+| `test` | `test` | `command`, `tests` (numbers). Claim with `kinds: ["test"]` alone: the test slot. |
+| `triage` | `triage` | `tests` (with `requirement`, `result`, `log`, `commit`, `last_pass_commit`), `merged_since`, `bugfix_queue`, `cancelled_fixes` |
+| `fix` | `fix` | `title`, `brief`, `criteria`, `tests` as triage, `requirements`, `capabilities`, `comments`, `test_command`, `instruction` |
+
+## Report fields
+
+| Kind | Fields |
+|---|---|
+| `test` | `commit` (base branch), `results`: `test`, `result` (`pass`, `fail`, `blocked`), `log` (at most 64 KB) |
+| `triage` | `fixes`: `title`, `brief`, `criteria`, `priority`, `tests`, `capabilities`. `add_to`: `task`, `tests` (an unfinished fix). `not_fixed`: `test`, `reason`. Each test once. |
+| `fix` | as build: `commit` on the base branch or `skip_reason`, `comment_answers`, `task_change`, `test_command`; plus `changed_tests`: `test`, `reason` |
+| `merge` | adds `with_claude`; true, or left out by a 0.4.0 worker, starts a test run |

@@ -154,15 +154,19 @@ func afterTestRun(tx *sql.Tx, task Task, runID int64, now string) error {
 		return err
 	}
 	if !withResults {
-		// A run with no results starts triage only if no earlier run of
-		// the project gave results: then it is not an outage but a test
-		// command that does not work yet.
-		var earlier bool
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM test_results x JOIN runs r ON r.id = x.run_id JOIN tasks t ON t.id = r.task_id
-			WHERE t.project_id = ? AND r.id <> ? AND x.result IN ('pass', 'fail'))`, task.ProjectID, runID).Scan(&earlier); err != nil {
+		// A run with no results after one with results is likely an
+		// outage, such as a package registry that is down: no triage. The
+		// first run ever, or a second one in a row, starts it: then the
+		// test command itself does not work.
+		var prevHadResults bool
+		err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM test_results x WHERE x.result IN ('pass', 'fail') AND x.run_id = (
+			SELECT r.id FROM runs r JOIN tasks t ON t.id = r.task_id
+			WHERE t.project_id = ? AND t.kind = 'test' AND r.outcome = 'success' AND r.id <> ?
+			ORDER BY r.ended_at DESC, r.id DESC LIMIT 1))`, task.ProjectID, runID).Scan(&prevHadResults)
+		if err != nil {
 			return err
 		}
-		if earlier {
+		if prevHadResults {
 			return nil
 		}
 	}

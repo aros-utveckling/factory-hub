@@ -17,7 +17,12 @@ type needsYouData struct {
 	// HumanTests are human tests without a current result on built
 	// requirements (RQ-19).
 	HumanTests []store.HumanTestNeed
-	Projects   map[int64]string
+	// HeldTests failed and get no fix: a reason why not, or no more
+	// fixes (RQ-33, RQ-34). TestRuns are projects whose latest run had no
+	// results or whose run did not finish within 24 hours.
+	HeldTests []store.HeldTest
+	TestRuns  []store.TestRunNeed
+	Projects  map[int64]string
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +31,11 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	if data.Drafts, err = s.store.Drafts(); err == nil {
 		if data.Failed, err = s.store.FailedTasks(); err == nil {
 			if data.Epics, err = s.store.EpicsNeedingYou(); err == nil {
-				data.HumanTests, err = s.store.HumanTestsNeedingYou()
+				if data.HumanTests, err = s.store.HumanTestsNeedingYou(); err == nil {
+					if data.HeldTests, err = s.store.HeldTestsNeedingYou(); err == nil {
+						data.TestRuns, err = s.store.TestRunsNeedingYou()
+					}
+				}
 			}
 		}
 	}

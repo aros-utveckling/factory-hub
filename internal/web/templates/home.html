@@ -19,6 +19,19 @@
   {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No human tests wait for you.</p></div>{{end}}
 </div>
 <div class="card">
+  <div class="card__head"><h2>Failing tests without a fix <span class="count">{{len .HeldTests}}</span></h2></div>
+  {{if .HeldTests}}<ul class="list">{{range .HeldTests}}
+    <li class="list-row"><span class="list-row__main"><div class="list-row__title"><a href="/projects/{{.ProjectID}}/requirements/{{.Requirement}}">T{{.Number}} of R{{.Requirement}}</a></div><div class="list-row__meta">{{.ProjectName}} · {{.Why}} · {{.Fixes}} fix tasks counted</div></span>
+      <span class="list-row__end"><form method="post" action="/projects/{{.ProjectID}}/tests/{{.Number}}/allow-fixes"><input type="hidden" name="return" value="/"><button class="btn">Allow more fixes</button></form></span></li>
+  {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No failing test waits for you.</p></div>{{end}}
+</div>
+<div class="card">
+  <div class="card__head"><h2>Test runs <span class="count">{{len .TestRuns}}</span></h2></div>
+  {{if .TestRuns}}<ul class="list">{{range .TestRuns}}
+    <li><a class="list-row" href="/projects/{{.ProjectID}}/tests"><span class="list-row__main"><div class="list-row__title">{{.ProjectName}}</div><div class="list-row__meta">{{.Why}}</div></span><span class="list-row__end">{{icon "chevron-right"}}</span></a></li>
+  {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No test run waits for you.</p></div>{{end}}
+</div>
+<div class="card">
   <div class="card__head"><h2>Failed tasks <span class="count">{{len .Failed}}</span></h2></div>
   {{if .Failed}}<ul class="list">{{range .Failed}}
     <li><a class="list-row" href="/tasks/{{.ID}}"><span class="list-row__main"><div class="list-row__title">#{{.ID}} {{.Kind}}</div><div class="list-row__meta">{{index $.Projects .ProjectID}} · {{.FailedAttempts}} failed attempts</div></span><span class="list-row__end">{{template "state" "failed"}}{{icon "chevron-right"}}</span></a></li>

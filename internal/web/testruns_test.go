@@ -35,6 +35,7 @@ func newTestedSetup(t *testing.T) planSetup {
 // whether the merge needed Claude.
 func (s planSetup) mergedEpic(goal string, withClaude bool) store.Epic {
 	s.t.Helper()
+	s.clk.Advance(time.Second)
 	e, last := s.builtEpic(goal)
 	s.accept(e, last)
 	rep := merged("m" + itoa(e.ID))

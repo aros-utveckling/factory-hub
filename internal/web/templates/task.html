@@ -5,11 +5,15 @@
     <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a>{{if $t.SessionID}} · <a href="/sessions/{{$t.SessionID}}">writing session</a>{{end}}{{with .Epic}} · <a href="/epics/{{.ID}}">E{{.Number}} {{.Title}}</a>{{end}}{{if $t.Round}} · round {{$t.Round}}{{end}} · {{$t.FailedAttempts}} failed attempts</p></div>
   <div class="page-head__actions">
     {{if eq $t.State "failed"}}<form method="post" action="/tasks/{{$t.ID}}/retry"><button class="btn btn--primary">Retry</button></form>{{end}}
-    {{if and (eq $t.Kind "write" "plan") (or (eq $t.State "waiting") (eq $t.State "ready") (eq $t.State "running") (eq $t.State "failed"))}}<form method="post" action="/tasks/{{$t.ID}}/cancel"><button class="btn btn--danger">Cancel</button></form>{{end}}
+    {{if and (eq $t.Kind "write" "plan" "test" "triage" "fix") (or (eq $t.State "waiting") (eq $t.State "ready") (eq $t.State "running") (eq $t.State "failed"))}}<form method="post" action="/tasks/{{$t.ID}}/cancel"><button class="btn btn--danger">Cancel</button></form>{{end}}
   </div>
 </div>
 {{template "problems" .Problems}}
-{{if eq $t.Kind "build"}}
+{{if eq $t.Kind "triage"}}<div class="card"><div class="card__body">Failed tests to triage: {{range .Tests}}T{{.}} {{end}} · <a href="/projects/{{.Project.ID}}/tests">tests and bugfixes</a></div></div>{{end}}
+{{if eq $t.Kind "test"}}<div class="card"><div class="card__body"><a href="/projects/{{.Project.ID}}/tests">Tests and bugfixes</a>
+  {{range $run, $rs := .Results}}<h3>Run {{$run}}</h3><ul class="list">{{range $rs}}<li class="list-row"><span class="list-row__main"><div class="list-row__title">T{{.Number}} {{template "result" .Result}}</div>{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}</span></li>{{end}}</ul>{{end}}
+</div></div>{{end}}
+{{if eq $t.Kind "build" "fix"}}
 <div class="card">
   <div class="card__head"><h2>{{$t.Title}}</h2></div>
   <div class="card__body">
@@ -20,6 +24,8 @@
       <div class="pre"><strong>Brief before:</strong> {{.OldBrief}}</div><div class="pre"><strong>Criteria before:</strong> {{.OldCriteria}}</div>
     </span></li>{{end}}</ul>{{end}}
     {{if $t.Tests}}<h3>Tests it adds</h3><div class="pre">{{$t.Tests}}</div>{{end}}
+    {{if .Tests}}<h3>Failed tests it fixes</h3><p>{{range .Tests}}T{{.}} {{end}}</p>{{end}}
+    {{with .ChangedTests}}<h3>Tests it changed</h3><ul class="list">{{range .}}<li class="list-row"><span class="list-row__main"><div class="list-row__title">T{{.Test}} (run {{.RunID}})</div><div class="pre">{{.Reason}}</div></span></li>{{end}}</ul>{{end}}
     <p class="muted">Priority {{$t.Priority}}{{if .Detail.DependsOn}} · depends on {{range .Detail.DependsOn}}<a href="/tasks/{{.ID}}">#{{.ID}} {{.Title}}</a> {{template "state" .State}} {{end}}{{end}}{{if .Detail.Capabilities}} · needs {{range .Detail.Capabilities}}<span class="chip">{{.}}</span> {{end}}{{end}}</p>
   </div>
 </div>

@@ -23,6 +23,12 @@ type taskData struct {
 	Changes  []store.TaskChange
 	// CanComment is set for a build or fix task that takes comments (TQ-47).
 	CanComment bool
+	// Tests are the tests a triage or fix task covers (RQ-31, TQ-59);
+	// ChangedTests the tests a fix changed (WK-56); Results a test run's
+	// results by run (RQ-14).
+	Tests        []int64
+	ChangedTests []store.FixTestChange
+	Results      map[int64][]store.RunResult
 }
 
 // handleTask shows a task with its runs and history (TQ-1, TQ-23).
@@ -60,7 +66,23 @@ func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, pr
 			data.Epic = &e
 		}
 	}
-	if err == nil && t.Kind == store.KindBuild {
+	if err == nil && (t.Kind == store.KindTriage || t.Kind == store.KindFix) {
+		data.Tests, err = s.store.TaskTests(id)
+	}
+	if err == nil && t.Kind == store.KindFix {
+		data.ChangedTests, err = s.store.FixTestChanges(id)
+	}
+	if err == nil && t.Kind == store.KindTest {
+		data.Results = map[int64][]store.RunResult{}
+		for _, run := range data.Runs {
+			if run.Outcome == store.OutcomeSuccess {
+				if data.Results[run.ID], err = s.store.RunResults(run.ID); err != nil {
+					break
+				}
+			}
+		}
+	}
+	if err == nil && (t.Kind == store.KindBuild || t.Kind == store.KindFix) {
 		if data.Comments, err = s.store.Comments(id); err == nil {
 			data.Changes, err = s.store.TaskChanges(id)
 		}
