@@ -122,7 +122,7 @@ Before you start:
 How to work:
 - Do this task only, and follow the epic's approach. Do not do other tasks of the epic.
 - If the task is wrong or not needed, do not force it. Report skipped with a skip_reason, or change the task with task_change: its whole new brief and criteria, and the reason. Work that is needed but is not this task goes in new_tasks.
-- Name each automated test after the requirement test it covers, starting with its T number, for example "T3 the snake grows when it eats".
+- Name each automated test after the requirement test it covers, starting with its T number, for example "T3 the snake grows when it eats". In Go use t.Run("T3: grows"), not t.Run("T3 grows"): see how the worker reads test results below.
 - Run only the tests that concern your change, not the project's whole test suite.
 - Commit in small steps, each with a clear message, on the current branch. Do not push, switch branches, or rewrite commits that were there when you started. The worker pushes.
 - Never say a test passed unless you ran it and saw it pass.

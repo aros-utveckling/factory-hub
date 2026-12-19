@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="3" failures="0" errors="0" time="0.003810">
+	<testsuite tests="3" failures="0" time="0.004000" name="example.com/proof" timestamp="2026-12-19T21:34:10+01:00">
+		<properties>
+			<property name="go.version" value="go1.27.5-X:nodwarf5 linux/amd64"></property>
+		</properties>
+		<testcase classname="example.com/proof" name="TestSnake/T3:_grows" time="0.000000"></testcase>
+		<testcase classname="example.com/proof" name="TestSnake/T4_grows" time="0.000000"></testcase>
+		<testcase classname="example.com/proof" name="TestSnake" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>
