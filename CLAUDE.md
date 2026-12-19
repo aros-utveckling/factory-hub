@@ -23,6 +23,7 @@ Two folders. Nothing else holds docs besides this file and `README.md` (both und
 
 - `reqs/` is the source of truth. `req-*` is binding. `vision-*` guides choices when `req-*` is silent.
 - Do not edit `reqs/` unless asked. If code and a req disagree, ask.
+- An approved requirement in the hub wins over `reqs/` if they disagree. The factory never edits `reqs/`: it follows the requirement and names the rule in its report, so the human can update it.
 - `docs/` must be very short. Humans skim. Less is more.
 - Use mermaid, but keep each graph small (about 8 nodes max). Split big ones.
 - Prefer tables and one-line bullets over prose.
