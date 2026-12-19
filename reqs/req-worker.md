@@ -3,7 +3,7 @@
 ## Scope
 
 - In: `factory-worker`, the program that claims tasks from the hub, runs Claude Code and reports back. It lives in this repo as `cmd/factory-worker`.
-- Now: `write`, `plan`, `split` and `check` tasks. Sections and rules marked (later) wait until the hub has those tasks.
+- All task kinds. `build`, `merge` and `fix` runs also follow `req-worker-build.md`.
 - What the hub does is in `req-task-queue.md` and `req-requirements.md`, which also define the shared terms.
 
 ## Terms
@@ -61,11 +61,14 @@ Numbers will be permanent once this file is committed. They are not in order wit
 ### Git
 
 - WK-23: The worker must keep its own clone per project, and bring it up to date before each run. If that fails, it must give back the task with the reason and try again after at most 15 minutes.
-- WK-24 (later): Only `merge` and `fix` runs may push to the base branch, and no run may force-push it. `build` and `merge` runs follow `req-worker-build.md`.
+- WK-24: Only `merge` and `fix` runs may push to the base branch, and no run may force-push it. `build` and `merge` runs follow `req-worker-build.md`, and `fix` runs follow WK-55.
 
-### Test runs (later)
+### Test runs
 
 - WK-25: The worker must run `test` tasks without Claude, in a separate copy of the project, also while an AI task runs or usage is spent.
+- WK-52: The test command must write JUnit XML files to the folder in the environment variable FACTORY_RESULTS. A case belongs to each test whose number, such as T3, is a whole word in its name. With several cases for one test, any failure gives fail; otherwise any error or skip gives blocked; otherwise pass. The worker must treat the files as untrusted and limit their size and number.
+- WK-53: A `test` run must run the test command on the newest commit of the base branch, in a fresh box without Claude or any login, for at most 60 minutes (local setting). When time runs out, finished tests keep their results and the rest are blocked. If the box ran out of memory or disk, the log of each blocked test must say so.
+- WK-54: If the repo can't be fetched or the box can't start, the worker must give back the `test` task, not report tests as blocked.
 
 ## Acceptance checks
 
@@ -96,6 +99,10 @@ Checks use a fake Claude that spends no usage, except C12.
 | C16 | Claude stops on a usage limit that resets in 2 hours | the worker handles it | the task is `ready` with no failed attempt, the session shows when work resumes, no AI task starts before then even if the worker restarts, and nothing extra is billed | 21, 22 |
 | C17 | a `build` task | the worker runs it | the work is on the epic branch before the report, and the base branch is unchanged | 24 |
 | C18 | usage is spent and a `test` task is ready | the worker claims | the test run is done and reported without Claude | 25 |
+| C42 | a command that writes JUnit files: T1 with one passing case, T2 with a passing and a failing case, T3 with a skipped case, T4 with an error, T14 passing but no T1x case for T13, and a file over the size limit | the worker runs the `test` task | T1 pass, T2 fail, T3 and T4 blocked, T13 blocked as missing, T14 pass; the big file is refused and nothing in it counts | 52 |
+| C43 | a run limit of 1 minute and a command that writes T1's result, then hangs; then a command that uses all the box's memory | the run goes on | T1 keeps its result and the rest are blocked with a log saying time ran out; the second time the logs say the box ran out of memory | 53 |
+| C44 | a `build` run is in its box | a `test` task arrives, both loops fetch the same project at once, and then the service is stopped | the test runs in its own box beside the build, both fetches succeed, and within 30 seconds both tasks are given back | 3, 23, 25 |
+| C45 | the repo can't be reached; then the container engine is stopped | a `test` task is claimed each time | both times it is given back with the reason and no result is reported | 54 |
 
 ## Open questions
 

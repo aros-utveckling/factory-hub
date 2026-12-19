@@ -28,7 +28,8 @@
 | Requirement | Something the project must do or be. |
 | Test | A description of how to check a requirement. The app stores it and never runs it. |
 | Automatic test | A test that the project's own code performs, with no AI and no human. Epics build that code. |
-| Test command | The command that runs all of a project's automatic tests and gives a result per test number. |
+| Test command | The command that runs all of a project's automatic tests and writes their results as in WK-52. |
+| Run with no results | A `test` run in which no test got pass or fail. |
 | Test worker | The one worker that runs a project's tests. |
 | Test approach | The project's text on how it is tested, for example unit tests only, or running the whole program in a harness. |
 | Writing session | A conversation in the web UI between the human and one allocated worker, to write requirements for one project. |
@@ -96,21 +97,25 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 - RQ-11: The server must never run a test itself.
 - RQ-30: The human, or a `build` or `fix` report, must be able to set a project's test command. Changes must be shown with who and when.
-- RQ-12: The server must create one `test` task per project every day at a time the human sets (default 03:00). The human must also be able to start one. None must be created while the project has no test command or test worker, or already has a `test` task that is not `done` or `cancelled`.
+- RQ-12: The server must create one `test` task per project every day at one time the human sets for all projects (default 03:00). The human must also be able to start one. None must be created while the project has no test command or test worker, or already has a `test` task that is not `done` or `cancelled`.
 - RQ-13: The human must choose each project's test worker. Only that worker must get the project's `test` tasks. The claim must return the test command and the numbers of all automatic tests in `approved` versions.
 - RQ-36: A `test` task must need no AI, so it must run also when the worker has no Claude usage left.
 - RQ-14: A successful `test` report must hold the base branch commit and, for each of those tests, pass, fail or blocked, with a log for the last two. A test that is missing, could not start or did not finish is blocked, also when the project does not build. A failing test is a result, not a failed run.
 - RQ-29: A requirement that is `uncovered` or `in work` must never be shown as a problem or cause triage, whatever its tests give. Any number of requirements may wait like that before any code exists.
 - RQ-35: Failing tests must never hold up epics or `build` tasks.
+- RQ-38: When a `merge` that needed Claude is `done`, the server must create a `test` task at once, unless RQ-12 forbids one.
 - RQ-15: Only the human must be able to record results for tests performed by the human: pass or fail, with a note.
 - RQ-16: Every result must be kept with its requirement version, commit, time and who, and the app must offer no way to edit or delete it.
 
 ### Bugfix queue
 
-- RQ-31: When a `test` task is `done`, the server must create one `triage` task if a `failing` requirement has a failed or blocked automatic test that no unfinished `fix` task covers.
-- RQ-32: A `triage` claim must return those tests with requirement, result and log, the last commit where each passed, the commits merged since, and the bugfix queue.
+- RQ-31: When a `test` task is `done`, the server must create one `triage` task if a `failing` requirement has a failed or blocked automatic test that no `fix` task covers that is `waiting`, `ready`, `running` or `failed`. These must not cause triage or be in a triage claim:
+  - a run with no results, unless no earlier run of the project gave results;
+  - a test stopped by RQ-34, or with a reason why not (RQ-33), until it passes or the human allows more fixes. One "allow" action clears both;
+  - a test covered by a `fix` task that became `done` or `skipped` after the run was claimed.
+- RQ-32: A `triage` claim must return those tests with requirement, result and log, the last commit where each passed, the commits merged since, the bugfix queue, and the `fix` tasks for those tests that the human cancelled since they last passed.
 - RQ-33: A `triage` report must cover each of those tests with a new `fix` task, an unfinished one, or a reason why not. One `fix` task may cover many tests. Otherwise all of it must be refused, with the reason, and the task stays `running`.
-- RQ-34: If a test still fails in the test run after its third `fix` task in a row, it must get no more `fix` tasks until the human allows it or the test passes.
+- RQ-34: If a test still fails in the test run after its third `fix` task in a row, it must get no more `fix` tasks until the human allows it or the test passes. Blocked counts as fail. `done` and `skipped` fix tasks count; `cancelled` and `failed` ones do not. A run with no results, or one that RQ-31 ignores for the test, does not count.
 - RQ-17: A `failing` requirement must not start planning by itself.
 
 ### Pages
@@ -118,7 +123,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - RQ-18: A project must open on its requirements, each with priority, versions, progress, epics and current results.
 - RQ-28: A writing session must show the conversation next to the project's drafts, each draft compared with its `approved` version, with approve, edit and discard. New replies must appear without reloading the page.
 - RQ-37: The UI must show each project's latest test run (time, commit, pass, fail and blocked counts), earlier runs, and the bugfix queue.
-- RQ-19: The UI must have one "Needs you" list across all projects: `proposed` epics, epics in `review`, epics that reached the round limit (TQ-57), requirement drafts, human tests without a current result on `built` requirements, failed tests with a reason why not (RQ-33) or no more fixes (RQ-34), projects whose daily test run did not finish within 24 hours, and `failed` tasks.
+- RQ-19: The UI must have one "Needs you" list across all projects: `proposed` epics, epics in `review`, epics that reached the round limit (TQ-57), requirement drafts, human tests without a current result on `built` requirements, failed tests with a reason why not (RQ-33) or no more fixes (RQ-34), projects whose latest run had no results, projects whose daily test run did not finish within 24 hours, and `failed` tasks.
 
 ## Acceptance checks
 
@@ -157,6 +162,12 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | B31 | a test that still fails after three `fix` tasks in a row | the next test run fails it; then the human allows more | no `fix` task can be created for it and it is in "Needs you"; after that it can | 34 |
 | B32 | a project with failing tests, a `proposed` epic and `ready` `build` tasks | the human approves the epic, and workers claim | both go on as if the tests had passed | 35 |
 | B33 | a project with several test runs and `fix` tasks | the human opens its test page | all that RQ-37 lists is shown | 37 |
+| B34 | an accepted epic whose merge needs Claude, and one that merges cleanly | both `merge` tasks are `done`; then a third needs Claude while a `test` task is `ready` | the first creates a `test` task at once, the second none, the third none | 38 |
+| B35 | a project whose runs gave results, then a run with no results; then a second one | the runs are `done` | the first creates no `triage` task and the project is in "Needs you"; the second creates one; neither counts for RQ-34 | 19, 31, 34 |
+| B36 | a new project whose first run has no results | the run is `done` | one `triage` task is created | 31 |
+| B37 | a test stopped by RQ-34, and one with a reason why not | it fails two nights in a row; then the human allows more | neither night creates a `triage` task; after the allow, the next failing run creates one | 31, 34 |
+| B38 | T3's run was claimed, then a `fix` task covering T3 became `done` | the run reports T3 failed | no `triage` task is created for T3 and its count is unchanged | 31, 34 |
+| B39 | T3 with one `skipped`, one `cancelled` and one `failed` fix; and T4 with three `done` fixes, then a run with no results | the next runs fail both | T3's count is 1 and the `failed` fix still covers it; T4 gets no more fixes only after a run with results fails it; the next triage claim for T3 shows the cancelled fix | 32, 34 |
 
 ## Open questions
 

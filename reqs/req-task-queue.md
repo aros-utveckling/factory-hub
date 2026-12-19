@@ -112,7 +112,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - TQ-29: An epic must move to `review` when every `build` task in it is `done`, `skipped` or `cancelled` and no `split` or `check` task is open.
 - TQ-18: No epic's work must be merged into the base branch before the human accepts that epic. Besides accepted epics, only `fix` tasks may change the base branch.
 - TQ-51: Accepting an epic must create one `merge` task for it.
-- TQ-41: At most one `merge` task per project must be `running` at a time.
+- TQ-41: At most one `merge` or `fix` task per project must be `running` at a time.
 - TQ-30: Cancelling an epic must cancel every task in it that is `waiting`, `ready`, `running` or `failed`.
 
 ### Tasks
@@ -259,6 +259,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | A59 | two `build` tasks of an epic that each set how to try it | the human opens the epic | only the newest text is shown | 63 |
 | A60 | an epic whose first breakdown took two rounds with findings, accepted tasks and a send back with feedback | the new `split` and `check` tasks are claimed, and the check finds nothing blocking | both claims hold the feedback and the epic branch; the round is 1 with nothing to answer or judge; only the new tasks are created; the old rounds are still shown | 64 |
 | A61 | a task that changed state at 18:30 UTC in December | the human opens it, then sets the time zone to UTC | it shows 19:30, then 18:30, both without fractions | 65 |
+| A62 | a `running` `merge` task, and a `ready` `fix` task in the same project | a worker claims the fix; then the merge is `done` and it claims again | the first gets no `fix` task; the second gets it | 41 |
 
 ## Open questions
 

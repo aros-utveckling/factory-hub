@@ -2,8 +2,8 @@
 
 ## Scope
 
-- In: how the worker runs `build` and `merge` tasks, where Claude writes code and runs commands.
-- `req-worker.md` applies here too, except WK-16 (read-only) and its git rule WK-24, which this file replaces. WK numbers are shared between the two files.
+- In: how the worker runs `build`, `merge` and `fix` tasks, where Claude writes code and runs commands.
+- `req-worker.md` applies here too, except WK-16 (read-only). Its git rule WK-24 points here. WK numbers are shared between the two files.
 
 ## Terms
 
@@ -24,7 +24,7 @@
 - WK-32: The box must reach only what Claude itself needs and the project's allowlist. It must not reach the hub, the host or the local network. Neither the hub nor the repo can change the allowlist.
 - WK-33: The box must have limits on memory, processor, disk and number of processes, set in the local settings.
 - WK-34: Nothing started in a box may live on after the run, also when the worker is killed. The workspace must be deleted when the run is over and its work is safe.
-- WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits may leave the box, as data.
+- WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits and test results (WK-52) may leave the box, as data.
 - WK-49: When the worker checks out a repo on the host, for read-only runs, work from a box may be in it. Git filters, hooks, submodules and symbolic links must be off.
 - WK-36: The box must give Claude only its login. Settings, history or memory from the host must not go in, and nothing from the box may come back, apart from a renewed login.
 - WK-37: The box's image, with a fixed Claude Code version, must be chosen in the local settings per project. At start the worker must check that each box starts and has the tools for the capabilities it claims, and not claim `build` tasks it can't do.
@@ -47,6 +47,12 @@
 - WK-48: A `merge` run must never force-push the base branch.
 - WK-50: A merge that needs no Claude must be done also when usage is spent. One that needs Claude must then be given back.
 - WK-51: A merge must check WK-43 again for everything it brings into the base branch.
+
+### Fixing
+
+- WK-55: A `fix` run must follow the rules for `build` runs, but start from the newest commit of the base branch and push there, never forced.
+- WK-56: A `fix` run must not weaken, skip or delete a test to make it pass. It may change a test only if the test disagrees with its requirement, and must say so in the report.
+- WK-57: If a `fix` report sets a new project test command, the worker must first run exactly that command on the committed work as in WK-53, and it must give a result for every test the fix covers. Otherwise the fix's own test command must give pass for every test it covers. If not, the output must go back to Claude.
 
 ## Acceptance checks
 
@@ -72,6 +78,9 @@ Checks use a real box and a fake Claude, except C25.
 | C39 | a base branch holding a symbolic link to a file outside the repo, and a `.gitattributes` that names a filter set on the host | a `plan` run starts | the filter does not run and the link can't be followed | 49 |
 | C40 | usage is spent; one accepted epic merges cleanly and one has a conflict | the worker claims both | the first is merged; the second is given back with the time, and Claude is not started | 50 |
 | C41 | an epic branch that got a CI workflow file by another way than a `build` run | its `merge` task runs | nothing reaches the base branch, and the reason names the file | 51 |
+| C46 | a `fix` task, and the base branch moves during the run | the run finishes | it started from the base branch, the fix is on top of the new commit, tested again, and pushed without force | 24, 55 |
+| C47 | a `fix` prompt and claim | the worker builds the prompt | it explains WK-52 and WK-56, and the report form has a place to name changed tests with a reason | 52, 56 |
+| C48 | a fix that sets a new test command that writes no results for its tests; then one whose own command fails a covered test; then both corrected | the worker checks each | the first two go back to Claude with the output and nothing is pushed; the corrected ones are pushed | 57 |
 
 ## Open questions
 
