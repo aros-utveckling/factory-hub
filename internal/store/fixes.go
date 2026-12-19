@@ -102,9 +102,9 @@ func fixEnds(q querier, testID int64, since string) ([]string, error) {
 
 // fixCount is RQ-34's count for a test: the done or skipped fix tasks
 // covering it since it last passed or the human allowed more. stopped is
-// true once a run with results that was claimed after the third of them
-// ended still failed or blocked the test. A run with no results, or one
-// claimed before that fix ended, does not count.
+// true once a run that counts (runCounts), claimed after the third of
+// them ended, still failed or blocked the test. A run claimed before that
+// fix ended does not count.
 func fixCount(q querier, testID int64) (int, bool, error) {
 	since, err := fixCountStart(q, testID)
 	if err != nil {
@@ -114,12 +114,49 @@ func fixCount(q querier, testID int64) (int, bool, error) {
 	if err != nil || len(ends) < FixLimit {
 		return len(ends), false, err
 	}
-	var stopped bool
-	err = q.QueryRow(`SELECT EXISTS (SELECT 1 FROM test_results x JOIN runs r ON r.id = x.run_id
-		WHERE x.test_id = ? AND x.result IN ('fail', 'blocked') AND r.started_at > ?
-		AND EXISTS (SELECT 1 FROM test_results y WHERE y.run_id = r.id AND y.result IN ('pass', 'fail')))`,
-		testID, ends[FixLimit-1]).Scan(&stopped)
-	return len(ends), stopped, err
+	rows, err := q.Query(`SELECT x.run_id FROM test_results x JOIN runs r ON r.id = x.run_id
+		WHERE x.test_id = ? AND x.result IN ('fail', 'blocked') AND r.started_at > ? ORDER BY r.ended_at, r.id`,
+		testID, ends[FixLimit-1])
+	if err != nil {
+		return 0, false, err
+	}
+	var runs []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, false, err
+		}
+		runs = append(runs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+	for _, id := range runs {
+		counts, err := runCounts(q, id)
+		if err != nil || counts {
+			return len(ends), counts, err
+		}
+	}
+	return len(ends), false, nil
+}
+
+// runCounts says whether a finished test run may start triage and counts
+// for RQ-34 (RQ-31): it has results, or the project's run before it had
+// none, or there was none. A run with no results after one with results
+// is likely an outage, such as a package registry that is down; a second
+// one in a row, or the first run ever, means the test command itself
+// does not work.
+func runCounts(q querier, runID int64) (bool, error) {
+	var counts bool
+	err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM test_results WHERE run_id = ?1 AND result IN ('pass', 'fail'))
+		OR NOT EXISTS (SELECT 1 FROM test_results x WHERE x.result IN ('pass', 'fail') AND x.run_id = (
+			SELECT p.id FROM runs p JOIN tasks pt ON pt.id = p.task_id, runs r JOIN tasks rt ON rt.id = r.task_id
+			WHERE r.id = ?1 AND pt.project_id = rt.project_id AND pt.kind = 'test' AND p.outcome = 'success'
+				AND (p.ended_at < r.ended_at OR (p.ended_at = r.ended_at AND p.id < r.id))
+			ORDER BY p.ended_at DESC, p.id DESC LIMIT 1))`, runID).Scan(&counts)
+	return counts, err
 }
 
 // afterTestRun creates one triage task if the run's results call for it
@@ -139,7 +176,6 @@ func afterTestRun(tx *sql.Tx, task Task, runID int64, now string) error {
 		return err
 	}
 	var results []res
-	withResults := false
 	for rows.Next() {
 		var r res
 		if err := rows.Scan(&r.testID, &r.number, &r.version, &r.result); err != nil {
@@ -147,28 +183,13 @@ func afterTestRun(tx *sql.Tx, task Task, runID int64, now string) error {
 			return err
 		}
 		results = append(results, r)
-		withResults = withResults || r.result != ResultBlocked
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if !withResults {
-		// A run with no results after one with results is likely an
-		// outage, such as a package registry that is down: no triage. The
-		// first run ever, or a second one in a row, starts it: then the
-		// test command itself does not work.
-		var prevHadResults bool
-		err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM test_results x WHERE x.result IN ('pass', 'fail') AND x.run_id = (
-			SELECT r.id FROM runs r JOIN tasks t ON t.id = r.task_id
-			WHERE t.project_id = ? AND t.kind = 'test' AND r.outcome = 'success' AND r.id <> ?
-			ORDER BY r.ended_at DESC, r.id DESC LIMIT 1))`, task.ProjectID, runID).Scan(&prevHadResults)
-		if err != nil {
-			return err
-		}
-		if prevHadResults {
-			return nil
-		}
+	if counts, err := runCounts(tx, runID); err != nil || !counts {
+		return err
 	}
 	reqs, err := loadRequirements(tx, task.ProjectID, 0)
 	if err != nil {

@@ -115,7 +115,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
   - a test covered by a `fix` task that became `done` or `skipped` after the run was claimed.
 - RQ-32: A `triage` claim must return those tests with requirement, result and log, the last commit where each passed, the commits merged since, the bugfix queue, and the `fix` tasks for those tests that the human cancelled since they last passed.
 - RQ-33: A `triage` report must cover each of those tests with a new `fix` task, an unfinished one, or a reason why not. One `fix` task may cover many tests. Otherwise all of it must be refused, with the reason, and the task stays `running`.
-- RQ-34: If a test still fails in the test run after its third `fix` task in a row, it must get no more `fix` tasks until the human allows it or the test passes. Blocked counts as fail. `done` and `skipped` fix tasks count; `cancelled` and `failed` ones do not. A run with no results, or one that RQ-31 ignores for the test, does not count.
+- RQ-34: If a test still fails in the test run after its third `fix` task in a row, it must get no more `fix` tasks until the human allows it or the test passes. Blocked counts as fail. `done` and `skipped` fix tasks count; `cancelled` and `failed` ones do not. A run that RQ-31 ignores for the test does not count, such as a run with no results after one with results.
 - RQ-17: A `failing` requirement must not start planning by itself.
 
 ### Pages
@@ -163,11 +163,11 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | B32 | a project with failing tests, a `proposed` epic and `ready` `build` tasks | the human approves the epic, and workers claim | both go on as if the tests had passed | 35 |
 | B33 | a project with several test runs and `fix` tasks | the human opens its test page | all that RQ-37 lists is shown | 37 |
 | B34 | an accepted epic whose merge needs Claude, and one that merges cleanly | both `merge` tasks are `done`; then a third needs Claude while a `test` task is `ready` | the first creates a `test` task at once, the second none, the third none | 38 |
-| B35 | a project whose runs gave results, then a run with no results; then a second one | the runs are `done` | the first creates no `triage` task and the project is in "Needs you"; the second creates one; neither counts for RQ-34 | 19, 31, 34 |
+| B35 | a project whose runs gave results, then a run with no results; then more such runs | the runs are `done` | the first creates no `triage` task, does not count for RQ-34 and puts the project in "Needs you"; the second creates one and counts, so after three fixes the test is stopped and in "Needs you" | 19, 31, 34 |
 | B36 | a new project whose first run has no results | the run is `done` | one `triage` task is created | 31 |
 | B37 | a test stopped by RQ-34, and one with a reason why not | it fails two nights in a row; then the human allows more | neither night creates a `triage` task; after the allow, the next failing run creates one | 31, 34 |
 | B38 | T3's run was claimed, then a `fix` task covering T3 became `done` | the run reports T3 failed | no `triage` task is created for T3 and its count is unchanged | 31, 34 |
-| B39 | T3 with one `skipped`, one `cancelled` and one `failed` fix; and T4 with three `done` fixes, then a run with no results | the next runs fail both | T3's count is 1 and the `failed` fix still covers it; T4 gets no more fixes only after a run with results fails it; the next triage claim for T3 shows the cancelled fix | 32, 34 |
+| B39 | T3 with one `skipped`, one `cancelled` and one `failed` fix; and T4 with three `done` fixes, then a run with no results after one with results | the next runs fail both | T3's count is 1 and the `failed` fix still covers it; T4 gets no more fixes only after the next run fails it; the next triage claim for T3 shows the cancelled fix | 32, 34 |
 
 ## Open questions
 

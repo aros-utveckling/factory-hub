@@ -20,9 +20,9 @@ flowchart LR
 | Who | only the project's test worker (Tests page), which must be one of its workers |
 | One open | one `test` and one `triage` task per project; at most one `merge` or `fix` running per project |
 | Results | one per automatic test of the approved versions given at the claim. Fail and blocked need a log. Kept with version, commit, run and worker. |
-| No results | a run where no test passed or failed. After a run with results: no triage, the project is in Needs you (an outage, like a registry that is down). The first run ever, or a second in a row: triage. Never counts for fixes in a row. |
+| No results | a run where no test passed or failed. After a run with results: no triage, the project is in Needs you (an outage, like a registry that is down). The first run ever, or a second in a row: triage, and it counts for fixes in a row. |
 | Triage | only tests of `failing` requirements, not covered by a waiting, ready, running or failed fix, not held, and not fixed after the run was claimed |
-| Held | a reason why not, or three fixes in a row (`done` or `skipped`) followed by a failing run with results. "Allow more fixes" clears both; so does a pass. |
+| Held | a reason why not, or three fixes in a row (`done` or `skipped`) followed by a failing run that may start triage. "Allow more fixes" clears both; so does a pass. |
 | After a fix | no test run starts; the next daily run checks it, or start one by hand |
 
 ## Claim content

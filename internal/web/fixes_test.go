@@ -291,6 +291,41 @@ func TestB35_RunWithNoResults(t *testing.T) {
 	}
 }
 
+// B35 (counting): a test command that never gives results gets at most
+// three fix tasks; each run with no results after one with none counts,
+// so the test stops and is in "Needs you".
+func TestB35_NoResultsEverStopsAfterThreeFixes(t *testing.T) {
+	s := builtReqs(t, 1)
+	s.runTests(results(1, "blocked")...) // the first run ever: triage
+	for i := 1; i <= 3; i++ {
+		s.fixOnce(fixedAt("f"+itoa(int64(i))), 1)
+		s.runTests(results(1, "blocked")...)
+	}
+	if n, stopped, _ := s.st.FixCount(s.pid, 1); n != 3 || !stopped {
+		t.Fatalf("count %d, stopped %v; want 3, true", n, stopped)
+	}
+	if n := len(s.openOf(store.KindTriage)); n != 0 {
+		t.Fatalf("a stopped test made %d triage tasks", n)
+	}
+	s.runTests(results(1, "blocked")...)
+	if n := len(s.openOf(store.KindTriage)); n != 0 {
+		t.Fatalf("the next night made %d triage tasks", n)
+	}
+	ts, _ := s.st.Tasks(s.pid)
+	fixes := 0
+	for _, task := range ts {
+		if task.Kind == store.KindFix {
+			fixes++
+		}
+	}
+	if fixes != 3 {
+		t.Fatalf("%d fix tasks; want 3", fixes)
+	}
+	if home := s.get("/").Body.String(); !strings.Contains(home, "after 3 fix tasks") {
+		t.Fatal("the stopped test is not in Needs you")
+	}
+}
+
 // B37 (with change A): a stopped test and one with a reason why not cause
 // no triage two nights in a row; after the human allows more, they do.
 func TestB37_HeldTestsCauseNoTriage(t *testing.T) {
