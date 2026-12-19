@@ -126,7 +126,8 @@ func TestB10_DailyRunOnlyWithCommandAndWorker(t *testing.T) {
 // second one, and a run still open at 03:00 the next day blocks a new one.
 func TestRQ12_DailyRunCatchesUpOncePerDay(t *testing.T) {
 	s := newTestedSetup(t)
-	s.srv.Sweep() // the hub has seen the project before
+	// The hub has seen the project before.
+	s.srv.Sweep()
 	s.setClock(time.Date(2026, 12, 2, 7, 30, 0, 0, time.UTC)) // down from 02:00 to 07:30 UTC
 	s.srv.Sweep()
 	s.srv.Sweep()

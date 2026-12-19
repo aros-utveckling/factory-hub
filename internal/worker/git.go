@@ -36,12 +36,18 @@ func checkRepoURL(v string) error {
 // submodule runs, and symbolic links are written as plain files holding
 // the link's target, so they can't be followed.
 func (w *Worker) updateClone(ctx context.Context, c *Claim) (string, error) {
+	return w.updateCloneAt(ctx, c, filepath.Join(w.cfg.Dir, "repos", strconv.FormatInt(c.Project.ID, 10)))
+}
+
+// updateCloneAt is updateClone for the clone in dir. The test loop has a
+// clone of its own, so it never waits for, or changes, the work loop's
+// (WK-25).
+func (w *Worker) updateCloneAt(ctx context.Context, c *Claim, dir string) (string, error) {
 	p := c.Project
 	if err := checkRepoURL(p.RepoURL); err != nil {
 		return "", err
 	}
 	base := c.readBranch()
-	dir := filepath.Join(w.cfg.Dir, "repos", strconv.FormatInt(p.ID, 10))
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		os.RemoveAll(dir)
 		if err := w.git(ctx, "", "clone", "--no-checkout", "--no-recurse-submodules", "--", p.RepoURL, dir); err != nil {

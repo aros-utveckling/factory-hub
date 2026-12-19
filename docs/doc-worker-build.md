@@ -17,7 +17,8 @@ To remove a box token, see the worker doc.
 ## Box settings file
 
 ```json
-{"limits": {"memory": "6g", "cpus": 4, "processes": 1024, "workspace": "2g", "home": "1g", "tmp": "1g", "shm": "1g", "bundle_mb": 50, "save_every": "5m", "test_limit": "10m"},
+{"limits": {"memory": "6g", "cpus": 4, "processes": 1024, "workspace": "2g", "home": "1g", "tmp": "1g", "shm": "1g", "bundle_mb": 50, "save_every": "5m", "test_limit": "10m",
+            "test_memory": "4g", "test_cpus": 4, "test_run_limit": "60m"},
  "projects": [{"project_id": 1, "repo": "git@github.com:org/snake.git",
    "image": "localhost/factory-box-snake@sha256:<64 hex>",
    "allow_hosts": ["registry.npmjs.org"], "allow_paths": [],
@@ -26,6 +27,7 @@ To remove a box token, see the worker doc.
 ```
 
 - Limits shown are the defaults. `save_every` at most 5m, `test_limit` at most 10m.
+- `test_memory`, `test_cpus` and `test_run_limit` (at most 6h) are for `test` tasks. A whole snake run took 2.2 GB and 21 s with 4 processors; with 2, its timing tests failed.
 - A project's box applies only when both `project_id` and `repo` match the claim.
 - `image` must be fixed by digest.
 - `allow_paths`: protected paths the human allows work to change, like `.github/workflows`.
@@ -95,3 +97,20 @@ flowchart LR
 | Path in `FACTORY_WORKER_DIR` | Holds |
 |---|---|
 | `b/<run>/` | bundles in and out, the proxy sockets; removed when the run ends |
+| `b/<run>-test/` | a `test` run's bundle and proxy socket |
+| `repos/<project>-test/` | the test loop's own clone |
+
+## A test run
+
+A second loop claims `kinds: ["test"]` only, beside the work loop and also during a pause. It needs a box that passed the start check.
+
+| Step | Rule |
+|---|---|
+| Fetch | its own clone, `repos/<project>-test`, so it never waits for the work loop |
+| Box | fresh, no Claude or login, the project's hosts only, `test_memory` and `test_cpus`, lower priority |
+| Command | the project's test command on the newest base commit, with `CI=1` and `FACTORY_RESULTS` (a folder in `/tmp`), for at most `test_run_limit` |
+| Files | box-init sends at most 200 regular `.xml` files, 1 MB each, 8 MB in all; the worker checks again and reads them as JUnit (no entities, UTF-8, 64 deep, 20 000 cases) |
+| Result | a case belongs to each `T<n>` that is a whole word in its name. Any failure: fail. Else error or skip: blocked. Else pass. No case: blocked as missing. |
+| Logs | failure and error messages, cut to 60 KB, control characters removed. Blocked logs say if time, memory or disk ran out. |
+| Give back | repo fetch, base branch or box start failed: given back, tried again after 15 minutes |
+| Stop | the box is removed and the task given back at once |

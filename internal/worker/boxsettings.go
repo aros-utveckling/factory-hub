@@ -45,8 +45,14 @@ type BoxLimits struct {
 	BundleMB  int     `json:"bundle_mb"` // largest work bundle the worker takes from a box
 	SaveEvery string  `json:"save_every"`
 	TestLimit string  `json:"test_limit"`
+	// The box of a test run (WK-53) has its own memory and processors, as
+	// it runs beside a build box. A full snake run peaked at 2.2 GB with
+	// 4 processors; with 2, timing tests failed.
+	TestMemory   string  `json:"test_memory"`
+	TestCPUs     float64 `json:"test_cpus"`
+	TestRunLimit string  `json:"test_run_limit"`
 
-	saveEvery, testLimit time.Duration
+	saveEvery, testLimit, testRunLimit time.Duration
 }
 
 // ProjectBox is one project's box. The project ID and the repo must
@@ -125,7 +131,7 @@ func (s *BoxSettings) check() error {
 	for _, d := range []struct {
 		v         *string
 		def, name string
-	}{{&l.Memory, "6g", "memory"}, {&l.Workspace, "2g", "workspace"}, {&l.Home, "1g", "home"}, {&l.Tmp, "1g", "tmp"}, {&l.Shm, "1g", "shm"}} {
+	}{{&l.Memory, "6g", "memory"}, {&l.TestMemory, "4g", "test_memory"}, {&l.Workspace, "2g", "workspace"}, {&l.Home, "1g", "home"}, {&l.Tmp, "1g", "tmp"}, {&l.Shm, "1g", "shm"}} {
 		if err := defSize(d.v, d.def, d.name); err != nil {
 			return err
 		}
@@ -133,13 +139,16 @@ func (s *BoxSettings) check() error {
 	if l.CPUs == 0 {
 		l.CPUs = 4
 	}
+	if l.TestCPUs == 0 {
+		l.TestCPUs = 4
+	}
 	if l.Processes == 0 {
 		l.Processes = 1024
 	}
 	if l.BundleMB == 0 {
 		l.BundleMB = 50
 	}
-	if l.CPUs < 0.5 || l.Processes < 64 || l.BundleMB < 1 {
+	if l.CPUs < 0.5 || l.TestCPUs < 0.5 || l.Processes < 64 || l.BundleMB < 1 {
 		return fmt.Errorf("limits: cpus must be at least 0.5, processes at least 64 and bundle_mb at least 1")
 	}
 	var err error
@@ -148,6 +157,9 @@ func (s *BoxSettings) check() error {
 	}
 	if l.testLimit, err = durationOr(l.TestLimit, 10*time.Minute); err != nil || l.testLimit > 10*time.Minute || l.testLimit < time.Second {
 		return fmt.Errorf("limits.test_limit %q must be a duration of at most 10m", l.TestLimit)
+	}
+	if l.testRunLimit, err = durationOr(l.TestRunLimit, time.Hour); err != nil || l.testRunLimit > 6*time.Hour || l.testRunLimit < time.Second {
+		return fmt.Errorf("limits.test_run_limit %q must be a duration of at most 6h", l.TestRunLimit)
 	}
 	seen := map[int64]bool{}
 	for i := range s.Projects {

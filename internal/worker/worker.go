@@ -92,6 +92,13 @@ func (w *Worker) Run(ctx context.Context) error {
 		w.logf("claude reports no account email, so the account could not be checked against %s", EnvAccount)
 	}
 	w.checkBoxes(ctx)
+	var tests sync.WaitGroup
+	if w.canTest() {
+		tests.Add(1)
+		go func() { defer tests.Done(); w.testLoop(ctx) }()
+	} else if w.boxes != nil {
+		w.logf("no working box, so no test tasks")
+	}
 
 	var backoff time.Duration
 	for ctx.Err() == nil {
@@ -151,6 +158,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		w.handle(ctx, c)
 		w.dropLease(c.RunID)
 	}
+	tests.Wait()
 	w.logf("stopped")
 	return nil
 }

@@ -25,6 +25,7 @@ import (
 const (
 	boxClaude  = "run"
 	boxTest    = "test"
+	boxTestRun = "testrun" // a test task's run of the whole suite (WK-53)
 	boxChecker = "check"
 )
 
@@ -83,6 +84,10 @@ func (w *Worker) removeBoxes(ctx context.Context) {
 // runDir holds in/ (read-only), out/ (Claude's box only) and sock/.
 func (w *Worker) boxArgs(name, kind string, pb *ProjectBox, runDir, sockDir string, limit time.Duration) []string {
 	l := w.boxes.Limits
+	memory, cpus := l.Memory, l.CPUs
+	if kind == boxTestRun {
+		memory, cpus = l.TestMemory, l.TestCPUs
+	}
 	// --log-driver none: podman keeps no copy of what the box prints, which
 	// can hold work output; the worker reads it over stdout itself.
 	a := []string{"run", "--rm", "-i", "--init", "--pull", "never", "--log-driver", "none", "--name", name, "--label", w.boxLabel(),
@@ -90,8 +95,8 @@ func (w *Worker) boxArgs(name, kind string, pb *ProjectBox, runDir, sockDir stri
 		"--read-only",
 		"--tmpfs", "/tmp:rw,size=" + l.Tmp + ",exec", "--tmpfs", "/work:rw,size=" + l.Workspace + ",exec,U",
 		"--tmpfs", boxHome + ":rw,size=" + l.Home + ",U",
-		"--shm-size", l.Shm, "--memory", l.Memory, "--memory-swap", l.Memory,
-		"--cpus", strconv.FormatFloat(l.CPUs, 'f', -1, 64), "--pids-limit", strconv.Itoa(l.Processes),
+		"--shm-size", l.Shm, "--memory", memory, "--memory-swap", memory,
+		"--cpus", strconv.FormatFloat(cpus, 'f', -1, 64), "--pids-limit", strconv.Itoa(l.Processes),
 		"--timeout", strconv.Itoa(int(limit.Seconds()) + 60),
 		"--env", "HOME=" + boxHome, "--workdir", "/work",
 		"-v", w.cfg.Self + ":" + boxBin + ":ro"}

@@ -75,6 +75,10 @@ type boxEvent struct {
 	TimedOut bool   `json:"timed_out,omitempty"`
 	Output   string `json:"output,omitempty"`
 	Name     string `json:"name,omitempty"`
+	// A test run's result files and what stopped it (WK-52, WK-53).
+	Data     string `json:"data,omitempty"`
+	OOM      bool   `json:"oom,omitempty"`
+	DiskFull bool   `json:"disk_full,omitempty"`
 }
 
 const boxEventType = "factory_box"
@@ -98,6 +102,8 @@ func BoxInit(args []string) {
 		os.Exit(b.run(st, dec))
 	case "test":
 		os.Exit(b.test(st))
+	case "testrun":
+		os.Exit(b.testRun(st))
 	case "check":
 		os.Exit(b.check(st))
 	}
