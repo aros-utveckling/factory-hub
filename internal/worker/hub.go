@@ -91,13 +91,15 @@ type Claim struct {
 		Outcome string `json:"outcome"`
 		Summary string `json:"summary"`
 	} `json:"earlier_runs"`
-	Write *WriteClaim     `json:"write"`
-	Plan  *PlanClaim      `json:"plan"`
-	Split *BreakdownClaim `json:"split"`
-	Check *BreakdownClaim `json:"check"`
-	Build *BuildClaim     `json:"build"`
-	Merge *MergeClaim     `json:"merge"`
-	Test  *TestClaim      `json:"test"`
+	Write  *WriteClaim     `json:"write"`
+	Plan   *PlanClaim      `json:"plan"`
+	Split  *BreakdownClaim `json:"split"`
+	Check  *BreakdownClaim `json:"check"`
+	Build  *BuildClaim     `json:"build"`
+	Merge  *MergeClaim     `json:"merge"`
+	Test   *TestClaim      `json:"test"`
+	Triage *TriageClaim    `json:"triage"`
+	Fix    *FixClaim       `json:"fix"`
 }
 
 // readBranch is the branch a run reads: for split and check the one the

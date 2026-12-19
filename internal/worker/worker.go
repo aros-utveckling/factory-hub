@@ -217,7 +217,7 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	stopLease := w.keepLease(runCtx, lose, c.RunID, c.LeaseEnd)
 	defer stopLease()
 
-	if c.Kind == "build" {
+	if c.Kind == "build" || c.Kind == "fix" {
 		w.handleBuild(runCtx, c)
 		return
 	}
@@ -485,7 +485,7 @@ func (w *Worker) resumePending(ctx context.Context) {
 	if problems == nil {
 		return
 	}
-	if p.Kind == "build" {
+	if p.Kind == "build" || p.Kind == "fix" {
 		// The box with Claude's session is gone; the work is on the rescue
 		// branch, so the next run continues from it.
 		w.remove(pendingFile)
@@ -703,6 +703,12 @@ type report struct {
 	NewTasks       []NewTask       `json:"new_tasks,omitempty"`
 	TestCommand    *string         `json:"test_command,omitempty"`
 	TrySteps       string          `json:"try_steps,omitempty"`
+	// triage
+	Fixes    []FixOut   `json:"fixes,omitempty"`
+	AddTo    []AddTo    `json:"add_to,omitempty"`
+	NotFixed []NotFixed `json:"not_fixed,omitempty"`
+	// fix
+	ChangedTests []ChangedTest `json:"changed_tests,omitempty"`
 }
 
 func failureReport(summary string) json.RawMessage {

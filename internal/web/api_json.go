@@ -73,6 +73,8 @@ type triageJSON struct {
 	Merged    []mergedJSON     `json:"merged_since"`
 	Queue     []fixSummaryJSON `json:"bugfix_queue"`
 	Cancelled []fixSummaryJSON `json:"cancelled_fixes"`
+	// Capabilities is the list a fix's capabilities come from.
+	Capabilities []string `json:"capabilities"`
 }
 
 // fixJSON is a fix claim's content (TQ-34, TQ-60).
@@ -395,7 +397,7 @@ func claimJSON(c *store.Claim) claimReply {
 		out.Test = &testRunJSON{Command: t.Command, Tests: nonNil(t.Tests)}
 	}
 	if t := c.Triage; t != nil {
-		tj := &triageJSON{Tests: failedTestsToJSON(t.Tests), Merged: []mergedJSON{}, Queue: fixSummariesToJSON(t.Queue), Cancelled: fixSummariesToJSON(t.Cancelled)}
+		tj := &triageJSON{Tests: failedTestsToJSON(t.Tests), Merged: []mergedJSON{}, Queue: fixSummariesToJSON(t.Queue), Cancelled: fixSummariesToJSON(t.Cancelled), Capabilities: nonNil(t.Capabilities)}
 		for _, m := range t.Merged {
 			tj.Merged = append(tj.Merged, mergedJSON{TaskID: m.TaskID, Kind: m.Kind, Commit: m.Commit, Summary: m.Summary, At: apiTime(m.At)})
 		}

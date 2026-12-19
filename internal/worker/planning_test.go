@@ -240,7 +240,7 @@ func TestC14_WithinThePacePlanningIsClaimed(t *testing.T) {
 	e.start(e.config())
 	e.waitFor("the epic", 5*time.Second, func() bool { return len(e.epics()) == 1 })
 	w, _ := e.st.Worker(e.wid)
-	if w.ClaimKinds != "write,plan,split,check,merge" || w.KindsReason != "" {
+	if w.ClaimKinds != "write,triage,plan,split,check,merge" || w.KindsReason != "" {
 		t.Fatalf("claim kinds %q, reason %q", w.ClaimKinds, w.KindsReason)
 	}
 }

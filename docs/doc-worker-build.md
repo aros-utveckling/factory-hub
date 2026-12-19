@@ -114,3 +114,16 @@ A second loop claims `kinds: ["test"]` only, beside the work loop and also durin
 | Logs | failure and error messages, cut to 60 KB, control characters removed. Blocked logs say if time, memory or disk ran out. |
 | Give back | repo fetch, base branch or box start failed: given back, tried again after 15 minutes |
 | Stop | the box is removed and the task given back at once |
+
+## A fix
+
+A `fix` runs like a build, on the base branch instead of an epic branch.
+
+| Step | Rule |
+|---|---|
+| Start | the newest base commit; a rescue branch `factory/t<task>` continues |
+| Prompt | the failed tests with logs, their requirements, comments. It explains `FACTORY_RESULTS` and whole-word T numbers, and that a test may not be weakened, skipped or deleted; a changed test goes in `changed_tests` with the reason. |
+| New project command | if the report sets `project_test_command`, it runs first in a test box for up to `test_run_limit`, and must give a result for every covered test |
+| Own command | `test_command` runs in a test box with `FACTORY_RESULTS`, for up to `test_limit`. Every covered test must pass and the command must succeed. |
+| Push | to the base branch, never forced. If it moved: rebase in the box, test again, at most 3 times. |
+| Merge report | `with_claude`: false for a merge from git objects, true when Claude merged |

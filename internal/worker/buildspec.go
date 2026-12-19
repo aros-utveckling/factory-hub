@@ -17,6 +17,7 @@ type buildAnswer struct {
 	CommentAnswers     []CommentAnswer `json:"comment_answers"`
 	TaskChange         *TaskChange     `json:"task_change"`
 	NewTasks           []NewTask       `json:"new_tasks"`
+	ChangedTests       []ChangedTest   `json:"changed_tests"` // fix only
 }
 
 // CommentAnswer answers a human's comment (TQ-49).
@@ -44,7 +45,7 @@ const buildSchema = `{"type":"object","additionalProperties":false,"required":["
 	`"skip_reason":{"type":"string","description":"Why the task is not needed. Only with outcome skipped."},` +
 	`"test_command":{"type":"string","description":"One shell command, run from the repository root, that tests your change. Required with outcome done unless no_test_reason is given."},` +
 	`"no_test_reason":{"type":"string","description":"Why no command can test this change."},` +
-	`"project_test_command":{"type":"string","description":"The command that runs the project's whole test suite, if the project has none yet."},` +
+	`"project_test_command":{"type":"string","description":"The command that runs the project's whole test suite, if the project has none yet. It must write JUnit XML to $FACTORY_RESULTS."},` +
 	`"try_steps":{"type":"string","description":"How a human can try the epic so far."},` +
 	`"comment_answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["comment","answer"],"properties":{"comment":{"type":"integer"},"answer":{"type":"string"}}}},` +
 	`"task_change":{"type":"object","additionalProperties":false,"required":["brief","criteria","reason"],"properties":{"brief":{"type":"string"},"criteria":{"type":"string"},"reason":{"type":"string"}},"description":"Only if the task is wrong: its whole new brief and acceptance criteria, and why."},` +
@@ -55,7 +56,7 @@ const buildSchema = `{"type":"object","additionalProperties":false,"required":["
 	`"capabilities":{"type":"array","items":{"type":"string"}}}}}}}`
 
 // check checks the answer's form before anything else (WK-14).
-func (a *buildAnswer) check() []string {
+func (a *buildAnswer) check(fix bool) []string {
 	var p []string
 	a.Summary = strings.TrimSpace(a.Summary)
 	a.SkipReason = strings.TrimSpace(a.SkipReason)
@@ -66,7 +67,9 @@ func (a *buildAnswer) check() []string {
 	}
 	switch a.Outcome {
 	case "done":
-		if a.TestCommand == "" && a.NoTestReason == "" {
+		if fix && a.TestCommand == "" {
+			p = append(p, "with outcome done, give test_command: it must run the covered tests and write their results to $FACTORY_RESULTS")
+		} else if a.TestCommand == "" && a.NoTestReason == "" {
 			p = append(p, "with outcome done, give test_command, or no_test_reason if no command can test the change")
 		}
 	case "skipped":
@@ -76,6 +79,13 @@ func (a *buildAnswer) check() []string {
 	case "failed":
 	default:
 		p = append(p, "outcome must be done, skipped or failed")
+	}
+	for i := range a.ChangedTests {
+		c := &a.ChangedTests[i]
+		c.Reason = strings.TrimSpace(c.Reason)
+		if c.Reason == "" {
+			p = append(p, fmt.Sprintf("changed test T%d: give the reason it disagreed with its requirement", c.Test))
+		}
 	}
 	for i, c := range a.CommentAnswers {
 		if strings.TrimSpace(c.Answer) == "" {
@@ -122,10 +132,12 @@ How to work:
 When you report done:
 - All work must be committed. Uncommitted files go back to you.
 - Give test_command: one shell command, run from the repository root, that tests your change. The worker runs it itself on your committed work, in a fresh box without you, without your uncommitted files and without a login, for at most %s. That box starts empty: nothing you installed is there, so the command must install what the tests need itself, for example npm install && npm test. If it fails you get its output. If no command can test the change, leave test_command out and say why in no_test_reason.
-- If the project has no test command yet (see the prompt), you may give one in project_test_command.
+- If the project has no test command yet (see the prompt), you may give one in project_test_command. It must write the results as below.
 - In try_steps, say how a human can try the epic so far, if you know.
 
-Put your whole answer in the structured output.`, r.w.boxes.Limits.testLimit)
+%s
+
+Put your whole answer in the structured output.`, r.w.boxes.Limits.testLimit, resultsRule)
 	return b.String()
 }
 

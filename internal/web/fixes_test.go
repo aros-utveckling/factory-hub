@@ -453,3 +453,20 @@ func TestTQ43_CancelTriageAndFix(t *testing.T) {
 		t.Fatalf("fix is %s", st)
 	}
 }
+
+// RQ-32: a triage claim names the capabilities a fix may need, so Claude
+// does not make one up.
+func TestRQ32_TriageClaimHasTheCapabilityList(t *testing.T) {
+	s := builtReqs(t, 1)
+	if err := s.st.AddCapability("godot"); err != nil {
+		t.Fatal(err)
+	}
+	s.runTests(results(1, "fail")...)
+	c := s.claimKind(store.KindTriage)
+	var tc struct {
+		Capabilities []string `json:"capabilities"`
+	}
+	if err := json.Unmarshal(c.Triage, &tc); err != nil || len(tc.Capabilities) != 1 || tc.Capabilities[0] != "godot" {
+		t.Fatalf("capabilities in the claim: %v %v", tc.Capabilities, err)
+	}
+}

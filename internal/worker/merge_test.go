@@ -81,6 +81,16 @@ func setUpMerge(e *env) *mergeSetup {
 	return m
 }
 
+// withClaude is what the last run of a task reported in with_claude.
+func (e *env) withClaude(task int64) string {
+	e.t.Helper()
+	var v string
+	if err := e.st.DB().QueryRow(`SELECT COALESCE(CAST(with_claude AS TEXT), 'none') FROM runs WHERE task_id = ? ORDER BY id DESC LIMIT 1`, task).Scan(&v); err != nil {
+		e.t.Fatal(err)
+	}
+	return v
+}
+
 // tip is a branch's commit in the project's repo, or "".
 func (e *env) tip(branch string) string {
 	out, err := exec.Command("git", "-C", e.repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch).Output()
@@ -160,6 +170,9 @@ func TestWK46_CleanMergeWithoutClaudeOrBox(t *testing.T) {
 	runs := m.runs(m.mergeID)
 	if last := runs[len(runs)-1]; last.Commit != merge {
 		t.Fatalf("the report's commit is %q, want %s", last.Commit, merge)
+	}
+	if wc := m.withClaude(m.mergeID); wc != "0" {
+		t.Errorf("RQ-38: with_claude is %q, want false", wc)
 	}
 	if ep, _ := m.st.Epic(m.eid); ep.State != store.EpicDone {
 		t.Fatalf("epic is %s", ep.State)
@@ -349,6 +362,9 @@ func TestWK47_ClaudeMergesAConflictInABox(t *testing.T) {
 	}
 	if e, _ := b.st.Epic(m.eid); e.State != store.EpicDone {
 		t.Fatalf("epic is %s", e.State)
+	}
+	if wc := b.withClaude(m.mergeID); wc != "1" {
+		t.Errorf("RQ-38: with_claude is %q, want true", wc)
 	}
 	b.waitFor("the rescue branches to go", 20*time.Second, func() bool {
 		return b.tip(m.rescueOfBuild[0]) == "" && b.tip(m.rescueOfBuild[1]) == "" && b.tip("factory/t"+itoa(m.mergeID)) == ""

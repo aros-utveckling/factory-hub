@@ -266,6 +266,9 @@ type TriageContext struct {
 	Merged    []MergedCommit
 	Queue     []FixSummary
 	Cancelled []FixSummary // cancelled fixes of these tests since they last passed
+	// Capabilities are the hub's capabilities, the only ones a fix may
+	// need.
+	Capabilities []string
 }
 
 // failedTests loads the tests of a task (task_tests) with their newest
@@ -348,6 +351,9 @@ func taskTestNumbers(q querier, taskID int64) ([]int64, error) {
 func (s *Store) triageContext(task Task) (*TriageContext, error) {
 	tc := &TriageContext{}
 	var err error
+	if tc.Capabilities, err = s.Capabilities(); err != nil {
+		return nil, err
+	}
 	if tc.Tests, err = failedTests(s.db, task.ID); err != nil {
 		return nil, err
 	}

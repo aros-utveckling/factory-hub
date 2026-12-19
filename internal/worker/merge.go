@@ -31,6 +31,9 @@ type mergeReport struct {
 	Summary   string     `json:"summary"`
 	Commit    string     `json:"commit,omitempty"`
 	Conflicts []Conflict `json:"conflicts"`
+	// WithClaude says whether Claude merged; true starts a test run
+	// (RQ-38). Only on success.
+	WithClaude *bool `json:"with_claude,omitempty"`
 }
 
 // mergeTries is how often a merge starts over because the base branch
@@ -142,7 +145,7 @@ func (r *mergeRun) attempt(ctx context.Context) (*mergeReport, bool, error) {
 	}
 	if merge := r.mergedAlready(ctx); merge != "" {
 		r.logf("the accepted commit is already merged as %s", short(merge))
-		return &mergeReport{Outcome: "success", Summary: fmt.Sprintf("Epic E%d was already merged into %s.", m.Epic.Number, r.base), Commit: merge}, false, nil
+		return &mergeReport{Outcome: "success", Summary: fmt.Sprintf("Epic E%d was already merged into %s.", m.Epic.Number, r.base), Commit: merge, WithClaude: boolPtr(false)}, false, nil
 	}
 	if r.parent, err = w.gitOut(ctx, r.repo, "merge-base", r.tip, m.Commit); err != nil {
 		return nil, false, err
@@ -169,7 +172,7 @@ func (r *mergeRun) attempt(ctx context.Context) (*mergeReport, bool, error) {
 	if err != nil || moved {
 		return nil, moved, err
 	}
-	return &mergeReport{Outcome: "success", Commit: merge,
+	return &mergeReport{Outcome: "success", Commit: merge, WithClaude: boolPtr(false),
 		Summary: fmt.Sprintf("Merged epic E%d into %s without a checkout: the base branch had not moved since the epic branch last had all of it.", m.Epic.Number, r.base)}, false, nil
 }
 
@@ -299,6 +302,8 @@ func (r *mergeRun) withClaude(ctx context.Context) (*mergeReport, bool, error) {
 	b.mergeWork(ctx)
 	return nil, false, nil
 }
+
+func boolPtr(v bool) *bool { return &v }
 
 func lowerFirst(s string) string {
 	if s == "" {
@@ -470,7 +475,7 @@ func (r *buildRun) mergeAnswer(ctx context.Context, p *pending, res claudeResult
 	if a.Conflicts == nil {
 		a.Conflicts = []Conflict{}
 	}
-	b, _ := json.Marshal(mergeReport{Outcome: "success", Summary: a.Summary + "\n\n" + tested, Commit: commit, Conflicts: a.Conflicts})
+	b, _ := json.Marshal(mergeReport{Outcome: "success", Summary: a.Summary + "\n\n" + tested, Commit: commit, Conflicts: a.Conflicts, WithClaude: boolPtr(true)})
 	p.Report = b
 	r.w.save(pendingFile, p)
 	return r.w.send(ctx, p), ""

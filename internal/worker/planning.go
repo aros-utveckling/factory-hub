@@ -238,7 +238,7 @@ How to work:
 - Write the technical approach first: structure, main choices and how the work is tested.
 - Then draft build tasks. Each must fit in one worker run of at most 60 minutes; aim well under that. Each must leave the project building and its tests passing.
 - Give each task a key (D1, D2, ...), a title, a brief, acceptance criteria a test can check, the tests it adds, a priority from 1 to 5, the keys of the tasks it depends on, and the capabilities it needs, from the capability list only.
-- Every automatic test of the epic's requirements must be built by a named task. Put the test's T number in that task's tests, and require that the test's name in the code contains it, for example TestT12_SavesTheGame.
+- Every automatic test of the epic's requirements must be built by a named task. Put the test's T number in that task's tests, and require that the test's name in the code contains it as a whole word, for example "T12 saves the game". In TestT12_SavesTheGame it is not a whole word, so the test would not be found.
 - Use dependencies for order. Do not split small work for its own sake: one task is fine for a small epic.
 - Answer every finding you were given: what changed, or why nothing.
 - Write in the language of the requirements.
@@ -277,14 +277,15 @@ type kindSpec struct {
 }
 
 var kinds = map[string]kindSpec{
-	"write": {writeRole, answerSchema, writePrompt, buildWrite},
-	"plan":  {planRole, planSchema, planPrompt, buildPlan},
-	"split": {splitRole, splitSchema, splitPrompt, buildSplit},
-	"check": {checkRole, checkSchema, checkPrompt, buildCheck},
+	"write":  {writeRole, answerSchema, writePrompt, buildWrite},
+	"plan":   {planRole, planSchema, planPrompt, buildPlan},
+	"split":  {splitRole, splitSchema, splitPrompt, buildSplit},
+	"check":  {checkRole, checkSchema, checkPrompt, buildCheck},
+	"triage": {triageRole, triageSchema, triagePrompt, buildTriage},
 }
 
 // AIKinds are the kinds this worker can run, in the order it asks.
-var AIKinds = []string{"write", "plan", "split", "check"}
+var AIKinds = []string{"write", "triage", "plan", "split", "check"}
 
 func projectHead(c *Claim) string {
 	p := c.Project
@@ -605,6 +606,10 @@ func (c *Claim) complete() bool {
 		return c.Build != nil
 	case "merge":
 		return c.Merge != nil && c.Merge.Commit != "" && c.Merge.Epic.Branch != ""
+	case "triage":
+		return c.Triage != nil
+	case "fix":
+		return c.Fix != nil
 	}
 	return false
 }
@@ -631,7 +636,7 @@ func (w *Worker) claimAsk() claimAsk {
 			return claimAsk{Kinds: kinds}
 		}
 		caps := append([]string{}, w.boxCaps...)
-		return claimAsk{Kinds: append(kinds, "build"), Capabilities: caps}
+		return claimAsk{Kinds: append(kinds, "build", "fix"), Capabilities: caps}
 	}
 	if !until.Equal(w.holdUntil) {
 		w.logf("holding back until %s: %s; claiming only write tasks, and merges that need no Claude", stamp(until), why)

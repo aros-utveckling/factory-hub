@@ -30,7 +30,7 @@ flowchart LR
 | Kind | Key | Holds |
 |---|---|---|
 | `test` | `test` | `command`, `tests` (numbers). Claim with `kinds: ["test"]` alone: the test slot. |
-| `triage` | `triage` | `tests` (with `requirement`, `result`, `log`, `commit`, `last_pass_commit`), `merged_since`, `bugfix_queue`, `cancelled_fixes` |
+| `triage` | `triage` | `tests` (with `requirement`, `result`, `log`, `commit`, `last_pass_commit`), `merged_since`, `bugfix_queue`, `cancelled_fixes`, `capabilities` (the list a fix's capabilities come from) |
 | `fix` | `fix` | `title`, `brief`, `criteria`, `tests` as triage, `requirements`, `capabilities`, `comments`, `test_command`, `instruction` |
 
 ## Report fields

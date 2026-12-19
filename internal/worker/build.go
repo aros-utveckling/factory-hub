@@ -76,6 +76,7 @@ type buildRun struct {
 	pushedKey string // its tree and parent
 	deadline  time.Time
 	tests     int
+	suites    int
 }
 
 func (r *buildRun) logf(format string, args ...any) {
@@ -90,7 +91,14 @@ func (w *Worker) handleBuild(ctx context.Context, c *Claim) {
 		w.giveBack(c.RunID, why+", so it can't build", w.clk.Now().Add(time.Hour))
 		return
 	}
-	r := w.newBuildRun(c, pb, c.Build.Epic.Branch)
+	branch := ""
+	if c.Build != nil {
+		branch = c.Build.Epic.Branch
+	} else {
+		// WK-55: a fix starts from the newest base commit and goes there.
+		branch = c.readBranch()
+	}
+	r := w.newBuildRun(c, pb, branch)
 	defer r.cleanup()
 	if reason := r.setup(ctx); reason != "" {
 		if w.ended(ctx, c.RunID) {
@@ -493,6 +501,8 @@ func (r *buildRun) buildArgs(session string, resume bool) []string {
 	schema, role := buildSchema, ""
 	if r.merge != nil {
 		schema, role = mergeSchema, r.mergeRole()
+	} else if r.c.Fix != nil {
+		schema, role = fixSchema, r.fixRole()
 	} else {
 		role = r.role()
 	}
@@ -538,8 +548,13 @@ func (r *buildRun) sandboxSettings() string {
 // work runs Claude until its answer is accepted, or the run ends.
 func (r *buildRun) work(ctx context.Context) {
 	w := r.w
-	p := &pending{RunID: r.c.RunID, ProjectID: r.c.Project.ID, ProjectName: r.c.Project.Name, Kind: "build", Session: newUUID()}
-	prompt := buildPrompt(r.c, r.resumed)
+	p := &pending{RunID: r.c.RunID, ProjectID: r.c.Project.ID, ProjectName: r.c.Project.Name, Kind: r.c.Kind, Session: newUUID()}
+	var prompt string
+	if r.c.Fix != nil {
+		prompt = fixPrompt(r.c, r.resumed)
+	} else {
+		prompt = buildPrompt(r.c, r.resumed)
+	}
 	resume := false
 	comments := 0
 	for {
@@ -593,10 +608,16 @@ func (r *buildRun) answer(ctx context.Context, p *pending, res claudeResult) ([]
 	if err := json.Unmarshal(res.Output, &a); err != nil {
 		return []string{"the answer does not fit the form: " + err.Error()}, ""
 	}
-	if problems := a.check(); len(problems) > 0 {
+	if problems := a.check(r.c.Fix != nil); len(problems) > 0 {
 		return problems, ""
 	}
 	rep := a.report()
+	if r.c.Fix != nil {
+		rep.NewTasks, rep.TrySteps, rep.ChangedTests = nil, "", a.ChangedTests
+		if rep.ChangedTests == nil {
+			rep.ChangedTests = []ChangedTest{}
+		}
+	}
 	switch a.Outcome {
 	case "failed":
 		return nil, a.Summary
@@ -678,7 +699,13 @@ func (r *buildRun) checkWork(ctx context.Context, a *buildAnswer, round int) (st
 			". Nothing was pushed. Undo these changes with a new commit, and report again."}, nil
 	}
 	tested := "No test command: " + a.NoTestReason
-	if a.TestCommand != "" {
+	if r.c.Fix != nil {
+		line, problems, err := r.checkFixTests(ctx, head, a)
+		if err != nil || len(problems) > 0 {
+			return "", "", problems, err
+		}
+		tested = line
+	} else if a.TestCommand != "" {
 		ok, out, err := r.runTest(ctx, head, a.TestCommand)
 		if err != nil {
 			return "", "", nil, err
@@ -697,7 +724,7 @@ func (r *buildRun) checkWork(ctx context.Context, a *buildAnswer, round int) (st
 	if tip := tips[r.epic]; tip != "" && tip != r.start {
 		if _, err := w.gitOut(ctx, r.repo, "merge-base", "--is-ancestor", tip, head); err != nil {
 			if round >= 3 {
-				return "", "", nil, errors.New("the epic branch kept moving")
+				return "", "", nil, errors.New("the branch " + r.epic + " kept moving")
 			}
 			n := strconv.Itoa(round + 1)
 			if err := w.safeGit(ctx, r.repo, "update-ref", r.refs+"/epic", tip); err != nil {
@@ -706,13 +733,13 @@ func (r *buildRun) checkWork(ctx context.Context, a *buildAnswer, round int) (st
 			if err := r.bundle(ctx, "epic-"+n+".bundle", r.refs+"/epic"); err != nil {
 				return "", "", nil, err
 			}
-			r.logf("the epic branch moved to %s; putting the work on top", short(tip))
+			r.logf("%s moved to %s; putting the work on top", r.epic, short(tip))
 			e, err := r.op(ctx, boxOp{Op: "rebase", Bundle: boxIn + "/epic-" + n + ".bundle", Onto: tip}, nil)
 			if err != nil {
 				return "", "", nil, err
 			}
 			if !e.OK {
-				return "", "", []string{"The epic branch moved during your run. Its new commit " + tip + " is in /in/epic-" + n + ".bundle. Run `git fetch /in/epic-" + n + ".bundle " + r.refs + "/epic` and `git rebase " + tip +
+				return "", "", []string{"The branch " + r.epic + " moved during your run. Its new commit " + tip + " is in /in/epic-" + n + ".bundle. Run `git fetch /in/epic-" + n + ".bundle " + r.refs + "/epic` and `git rebase " + tip +
 					"`, solve the conflicts, run the tests for your change again, and report again. Git said:\n" + clip(e.Output+e.Error, 2000)}, nil
 			}
 			r.start = tip

@@ -15,7 +15,7 @@ import (
 // withTests adds an approved requirement whose automatic tests have the
 // given numbers, makes the worker the project's test worker and sets the
 // test command.
-func (b *boxEnv) withTests(command string, numbers ...int64) {
+func (b *env) withTests(command string, numbers ...int64) {
 	b.t.Helper()
 	db := b.st.DB()
 	now := store.Stamp(b.clk.Now())
