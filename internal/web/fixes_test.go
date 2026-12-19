@@ -26,8 +26,10 @@ func builtReqs(t *testing.T, n int) planSetup {
 func (s planSetup) runTests(rs ...fakeworker.Result) *fakeworker.Claim {
 	s.t.Helper()
 	s.clk.Advance(time.Second)
-	if _, err := s.st.StartTestRun(s.pid, "user:1"); err != nil {
-		s.t.Fatal(err)
+	if len(s.openTests()) == 0 { // a merge with Claude may have started one
+		if _, err := s.st.StartTestRun(s.pid, "user:1"); err != nil {
+			s.t.Fatal(err)
+		}
 	}
 	c := s.claimTest(s.wk)
 	s.accepted(c, tested(rs...))

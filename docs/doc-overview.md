@@ -27,13 +27,14 @@ flowchart LR
 
 | Route | Shows |
 |---|---|
-| `/` | Needs you: proposed epics, epics in review, epics at the round limit, requirement drafts, human tests to do, failed tasks |
+| `/` | Needs you: proposed epics, epics in review, epics at the round limit, requirement drafts, human tests to do, failing tests without a fix (allow more), test runs with no results or open over 24 hours, failed tasks |
 | `/projects`, `/projects/{id}` | projects; a project's requirements, epics, planning form, session, tasks, test command with who and when |
 | `/epics/{id}` | proposal, breakdown versions and findings, tasks by state, build work and how to try it, the merge; approve, reject, edit, pause, cancel, go ahead, accept, send back |
 | `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
+| `/projects/{id}/tests` | test worker, run now, latest run with results and logs, earlier runs, bugfix queue, held tests |
 | `/sessions/{id}` | conversation and drafts, updated every 2 s |
 | `/tasks/{id}` | runs with skip reasons, earlier briefs, comments with answers, history; comment, retry, cancel |
-| `/workers`, `/settings` | workers, the kinds each takes and why, tokens, capabilities; lease length, attempt limit, idle time, round limit, time zone |
+| `/workers`, `/settings` | workers, the kinds each takes and why, tokens, capabilities; lease length, attempt limit, idle time, round limit, time zone, daily test time |
 
 Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Worker calls: see the worker API doc in this folder. Running a worker: see the worker doc.
 
@@ -47,12 +48,13 @@ Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Work
 | Work | `writing_sessions`, `messages`, `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
 | Build | `task_comments`, `comment_answers`, `task_changes`, `test_command_events` |
 | Epics | `epics`, `epic_requirements`, `epic_dependencies`, `epic_events`, `plan_requirements`, `plan_reasons`, `run_versions`, `merge_conflicts` |
+| Tests | `test_days`, `task_tests`, `triage_reasons`, `fix_allowances`, `fix_test_changes` |
 | Breakdowns | `breakdowns`, `breakdown_drafts`, `draft_dependencies`, `draft_capabilities`, `findings`, `finding_answers`, `finding_verdicts` |
 
-Rules held by unique indexes: one open session per project and per worker, one unfinished write task per session, one open plan task per project, one open split or check per epic, one open merge per epic, one running merge per project, one open lease per task, one open lease per worker and slot.
+Rules held by unique indexes: one open session per project and per worker, one unfinished write task per session, one open plan task per project, one open split or check per epic, one open merge per epic, one running merge or fix per project, one open test and one open triage task per project, one open lease per task, one open lease per worker and slot.
 
 ## Leases
 
 - A claim starts a run with a lease. A renewal restarts it at full length.
-- A 10-second sweeper, and every worker call, expires late leases as failed attempts.
+- A 10-second sweeper, and every worker call, expires late leases as failed attempts. The sweeper also creates the daily test runs.
 - On start-up every open lease gets at least one full lease length.
