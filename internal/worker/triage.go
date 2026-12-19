@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // FailedTest is a failed or blocked test with its newest result from a
@@ -77,7 +78,7 @@ type triageAnswer struct {
 const triageSchema = `{"type":"object","additionalProperties":false,"required":["summary","fixes","add_to","not_fixed"],"properties":{` +
 	`"summary":{"type":"string","description":"One line for the log."},` +
 	`"fixes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["title","brief","criteria","priority","tests"],"properties":{` +
-	`"title":{"type":"string","maxLength":80},"brief":{"type":"string","description":"What fails, the likely cause and where to look."},` +
+	`"title":{"type":"string","maxLength":60,"description":"A short name, at most 60 characters."},"brief":{"type":"string","description":"What fails, the likely cause and where to look."},` +
 	`"criteria":{"type":"string","description":"Acceptance criteria: at least that the covered tests pass."},` +
 	`"priority":{"type":"integer","minimum":1,"maximum":5},` +
 	`"tests":{"type":"array","items":{"type":"integer"},"description":"Numbers of the failed tests this fix covers."},` +
@@ -93,7 +94,7 @@ func triageRole(project string) string {
 How to work:
 - Read each test's log, its requirement, and the commits merged since it last passed. Read the code to find the likely cause.
 - Group tests that fail for the same cause into one fix task. Few, focused fix tasks are best.
-- Give each fix task a title, a brief (what fails, the likely cause, where to look), acceptance criteria (at least: the covered tests pass), a priority from 1 (lowest) to 5 (highest), the numbers of the tests it covers, and the capabilities it needs from the capability list only, if any.
+- Give each fix task a title of at most 60 characters, a brief (what fails, the likely cause, where to look), acceptance criteria (at least: the covered tests pass), a priority from 1 (lowest) to 5 (highest), the numbers of the tests it covers, and the capabilities it needs from the capability list only, if any.
 - If an unfinished fix task in the bugfix queue has the same cause, add the test to it with add_to instead of a new task.
 - The human cancelled the fix tasks listed as cancelled. Do not make the same fix again: try another way, or say why not.
 - A test is "blocked" when it could not run or gave no result: an error, a skip, time or memory that ran out, or no result at all. A test with no result usually has a name without its T number as a whole word, such as TestT3_Moves: a fix must rename it, for example to "T3 the snake moves".
@@ -159,6 +160,9 @@ func buildTriage(output json.RawMessage) (report, []string) {
 		l := fmt.Sprintf("fix %d", i+1)
 		if strings.TrimSpace(f.Title) == "" || strings.TrimSpace(f.Brief) == "" || strings.TrimSpace(f.Criteria) == "" {
 			p = append(p, l+": title, brief and criteria are all required")
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(f.Title)); n > 60 {
+			p = append(p, fmt.Sprintf("%s: the title has %d characters; at most 60", l, n))
 		}
 		if f.Priority < 1 || f.Priority > 5 {
 			p = append(p, l+": priority must be 1 to 5")

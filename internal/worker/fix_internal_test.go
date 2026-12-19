@@ -72,3 +72,33 @@ func TestWK29_TriageKeepsThePace(t *testing.T) {
 		t.Error("write was held back")
 	}
 }
+
+// The triage form allows titles of at most 60 characters, as the hub
+// does; a longer one goes back to Claude before it reaches the hub.
+func TestTriageTitleLimitIs60(t *testing.T) {
+	var schema struct {
+		Properties map[string]struct {
+			Items struct {
+				Properties map[string]struct {
+					MaxLength int `json:"maxLength"`
+				} `json:"properties"`
+			} `json:"items"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal([]byte(triageSchema), &schema); err != nil {
+		t.Fatal(err)
+	}
+	if n := schema.Properties["fixes"].Items.Properties["title"].MaxLength; n != 60 {
+		t.Fatalf("the form allows %d characters", n)
+	}
+	answer := func(title string) json.RawMessage {
+		b, _ := json.Marshal(triageAnswer{Summary: "s", Fixes: []FixOut{{Title: title, Brief: "b", Criteria: "c", Priority: 3, Tests: []int64{1}}}})
+		return b
+	}
+	if _, p := buildTriage(answer(strings.Repeat("é", 60))); p != nil {
+		t.Fatalf("60 characters refused: %v", p)
+	}
+	if _, p := buildTriage(answer(strings.Repeat("é", 61))); len(p) != 1 || !strings.Contains(p[0], "at most 60") {
+		t.Fatalf("61 characters: %v", p)
+	}
+}

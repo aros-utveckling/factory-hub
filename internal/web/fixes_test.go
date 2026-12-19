@@ -201,14 +201,19 @@ func TestB30_TriageCoversEveryTest(t *testing.T) {
 	}
 }
 
-// A55: a triage report's fix needs a failed test and a brief.
+// A55: a triage report's fix needs a failed test and a brief, and a title
+// of at most 60 characters.
 func TestA55_FixNeedsATestAndABrief(t *testing.T) {
 	s := builtReqs(t, 1)
 	s.runTests(results(1, "fail")...)
 	c := s.claimKind("triage")
 	s.refused(c, triaged([]fakeworker.Fix{{Brief: "Fix it", Criteria: "passes", Priority: 3}}, fakeworker.NotFixed{Test: 1, Reason: "x"}))
 	s.refused(c, triaged([]fakeworker.Fix{{Criteria: "passes", Priority: 3, Tests: []int64{1}}}))
-	s.accepted(c, triaged([]fakeworker.Fix{fixFor(1)}))
+	long := fixFor(1)
+	long.Title = strings.Repeat("é", 61) // the hub and the worker's form both allow 60
+	s.refused(c, triaged([]fakeworker.Fix{long}))
+	long.Title = strings.Repeat("é", 60)
+	s.accepted(c, triaged([]fakeworker.Fix{long}))
 }
 
 // B31 and B39 (T4): three done fixes in a row, then a failing run with
