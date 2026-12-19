@@ -110,7 +110,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 ### Bugfix queue
 
 - RQ-31: When a `test` task is `done`, the server must create one `triage` task if a `failing` requirement has a failed or blocked automatic test that no `fix` task covers that is `waiting`, `ready`, `running` or `failed`. These must not cause triage or be in a triage claim:
-  - a run with no results, unless no earlier run of the project gave results;
+  - a run with no results when the run before it had results. So the first such run starts triage only if no earlier run gave results, and a second one in a row does;
   - a test stopped by RQ-34, or with a reason why not (RQ-33), until it passes or the human allows more fixes. One "allow" action clears both;
   - a test covered by a `fix` task that became `done` or `skipped` after the run was claimed.
 - RQ-32: A `triage` claim must return those tests with requirement, result and log, the last commit where each passed, the commits merged since, the bugfix queue, and the `fix` tasks for those tests that the human cancelled since they last passed.
