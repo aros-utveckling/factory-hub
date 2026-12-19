@@ -1,8 +1,11 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -106,5 +109,44 @@ func TestSettings(t *testing.T) {
 	}
 	if v, _, _ := s.GetSetting("theme"); v != "light" {
 		t.Fatalf("GetSetting after overwrite = %q", v)
+	}
+}
+
+// Sign-ins write under the store's lock: many of them beside write
+// transactions that read before they write, as a worker's claim does,
+// make none of those transactions fail as busy.
+func TestUpsertUserBesideWrites(t *testing.T) {
+	s := openTestStore(t)
+	if _, err := s.UpsertUser(1, "a@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 400)
+	var wg sync.WaitGroup
+	for i := 0; i < 200; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			_, err := s.UpsertUser(int64(i%5+1), "a@example.com")
+			errs <- err
+		}(i)
+		go func() {
+			defer wg.Done()
+			errs <- s.write(func(tx *sql.Tx) error {
+				var n int
+				if err := tx.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
+					return err
+				}
+				time.Sleep(time.Millisecond)
+				_, err := tx.Exec(`UPDATE users SET last_login_at = last_login_at WHERE id = 1`)
+				return err
+			})
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

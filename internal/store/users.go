@@ -25,10 +25,15 @@ type User struct {
 // here that lets a caller plant an email against an ID that isn't theirs.
 func (s *Store) UpsertUser(id int64, email string) (User, error) {
 	ts := now()
-	_, err := s.db.Exec(
-		`INSERT INTO users(id, email, created_at, last_login_at) VALUES (?, ?, ?, ?)
+	// Under the write lock like every other write: a write beside it can
+	// make another transaction, such as a worker's claim, fail as busy.
+	err := s.write(func(tx *sql.Tx) error {
+		_, err := tx.Exec(
+			`INSERT INTO users(id, email, created_at, last_login_at) VALUES (?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET email = excluded.email, last_login_at = excluded.last_login_at`,
-		id, email, ts, ts)
+			id, email, ts, ts)
+		return err
+	})
 	if err != nil {
 		return User{}, err
 	}
