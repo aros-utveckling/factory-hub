@@ -94,6 +94,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	w.checkBoxes(ctx)
 	var tests sync.WaitGroup
 	if w.canTest() {
+		w.checkMemory("/proc/meminfo")
 		tests.Add(1)
 		go func() { defer tests.Done(); w.testLoop(ctx) }()
 	} else if w.boxes != nil {

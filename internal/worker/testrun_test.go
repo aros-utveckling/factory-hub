@@ -261,6 +261,9 @@ printf '<testsuite><testcase name="T1 passes"/></testsuite>' > "$FACTORY_RESULTS
 	if len(b.boxCalls()) != 0 || len(b.calls()) > 1 {
 		t.Errorf("Claude ran: %d box calls, %d host calls", len(b.boxCalls()), len(b.calls()))
 	}
+	if !b.logHas("a build box (memory 2g) and a test box (test_memory 4g) may together use 6.0 GiB") {
+		t.Error("the start log does not say what the two boxes may use")
+	}
 }
 
 // TQ-61 in the worker: a project whose box is broken gives its test task

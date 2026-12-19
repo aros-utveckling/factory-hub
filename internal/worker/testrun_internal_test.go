@@ -1,8 +1,10 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -97,5 +99,40 @@ func TestWK52_ReaderLimits(t *testing.T) {
 func TestWK52_CutLogRemovesControlCharacters(t *testing.T) {
 	if got := cutLog("a\x01b\x1b[31mc\td\ne\u2028"); got != "ab[31mc\td\ne" {
 		t.Errorf("%q", got)
+	}
+}
+
+// At start the worker warns if a build box and a test box may together
+// use more memory than the machine has.
+func TestBoxMemoryWarning(t *testing.T) {
+	dir := t.TempDir()
+	meminfo := func(kb int64) string {
+		p := filepath.Join(dir, fmt.Sprint(kb))
+		os.WriteFile(p, []byte(fmt.Sprintf("MemFree:  100 kB\nMemTotal:       %d kB\n", kb)), 0o644)
+		return p
+	}
+	s := &BoxSettings{}
+	if err := s.check(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		kb   int64
+		want string
+	}{
+		{8 << 20, "WARNING: a build box (memory 6g) and a test box (test_memory 4g) may together use 10.0 GiB, more than this machine's 8.0 GiB"},
+		{32286936, "may together use 10.0 GiB of this machine's 30.8 GiB"},
+	} {
+		var buf bytes.Buffer
+		w := &Worker{boxes: s, log: log.New(&buf, "", 0)}
+		w.checkMemory(meminfo(c.kb))
+		if !strings.Contains(buf.String(), c.want) {
+			t.Errorf("got %q, want %q", buf.String(), c.want)
+		}
+		if c.kb > 10<<20 && strings.Contains(buf.String(), "WARNING") {
+			t.Errorf("warned with enough memory: %s", buf.String())
+		}
+	}
+	if sizeBytes("512m") != 512<<20 || sizeBytes("2g") != 2<<30 || sizeBytes("64k") != 64<<10 {
+		t.Error("sizeBytes")
 	}
 }

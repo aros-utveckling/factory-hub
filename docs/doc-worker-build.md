@@ -27,7 +27,7 @@ To remove a box token, see the worker doc.
 ```
 
 - Limits shown are the defaults. `save_every` at most 5m, `test_limit` at most 10m.
-- `test_memory`, `test_cpus` and `test_run_limit` (at most 6h) are for `test` tasks. A whole snake run took 2.2 GB and 21 s with 4 processors; with 2, its timing tests failed.
+- `test_memory`, `test_cpus` and `test_run_limit` (at most 6h) are for `test` tasks. A whole snake run took 2.2 GB and 21 s with 4 processors; with 2, its timing tests failed. A build box and a test box can run at once: at start the worker logs `memory` + `test_memory` against the machine's memory, with a WARNING if it is more.
 - A project's box applies only when both `project_id` and `repo` match the claim.
 - `image` must be fixed by digest.
 - `allow_paths`: protected paths the human allows work to change, like `.github/workflows`.
