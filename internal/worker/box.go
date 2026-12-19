@@ -129,7 +129,8 @@ type box struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	lines  chan map[string]json.RawMessage
-	exited chan struct{}
+	exited chan struct{} // closed when the output has ended
+	waited chan struct{} // closed when err is set
 	err    error
 	stderr tailBuf
 }
@@ -143,7 +144,7 @@ func (w *Worker) startBox(name string, args []string, st boxStart) (*box, error)
 	} else {
 		argv = append(argv, args...)
 	}
-	b := &box{w: w, name: name, lines: make(chan map[string]json.RawMessage, 64), exited: make(chan struct{})}
+	b := &box{w: w, name: name, lines: make(chan map[string]json.RawMessage, 64), exited: make(chan struct{}), waited: make(chan struct{})}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = podmanEnv()
 	cmd.Stderr = &b.stderr
@@ -166,6 +167,7 @@ func (w *Worker) startBox(name string, args []string, st boxStart) (*box, error)
 		}
 		started <- nil
 		b.err = cmd.Wait()
+		close(b.waited)
 	}()
 	err = <-started
 	pw.Close()
@@ -242,6 +244,7 @@ func (b *box) wait(ctx context.Context, event string) (boxEvent, error) {
 
 func (b *box) ended() error {
 	<-b.exited
+	<-b.waited
 	msg := lastLines(b.stderr.String(), 3)
 	if msg == "" {
 		msg = "no message"

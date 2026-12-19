@@ -330,9 +330,17 @@ func (e *env) waitFor(what string, d time.Duration, cond func() bool) {
 func (e *env) advanceUntil(what string, step, limit time.Duration, cond func() bool) time.Duration {
 	e.t.Helper()
 	var moved time.Duration
+	var over time.Time // when the fake limit was reached; the worker gets 10 real seconds more, as under -race
 	for !cond() {
 		if moved > limit {
-			e.t.Fatalf("%s did not happen within %s\nworker log:\n%s", what, limit, e.log.String())
+			if over.IsZero() {
+				over = time.Now()
+			}
+			if time.Since(over) > 10*time.Second {
+				e.t.Fatalf("%s did not happen within %s\nworker log:\n%s", what, limit, e.log.String())
+			}
+			time.Sleep(50 * time.Millisecond)
+			continue
 		}
 		e.clk.Advance(step)
 		moved += step
