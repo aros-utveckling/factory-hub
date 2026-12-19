@@ -21,7 +21,7 @@ func TestC47_FixPromptExplainsResultsAndTestChanges(t *testing.T) {
 	w := &Worker{boxes: s, boxChecks: map[int64]*boxCheck{}}
 	r := &buildRun{w: w, c: c, pb: &s.Projects[0]}
 	role, prompt := r.fixRole(), fixPrompt(c, false)
-	for _, want := range []string{"FACTORY_RESULTS", "JUnit XML", "whole word", "TestT3_Grows", "Never weaken, skip or delete a test", "changed_tests", "project_test_command", "1h0m0s"} {
+	for _, want := range []string{"FACTORY_RESULTS", "JUnit XML", "whole word", "TestT3_Grows", "Never weaken, skip or delete a test", "to make an unreliable test reliable", "without changing what it checks", "changed_tests", "project_test_command", "1h0m0s"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("the fix role misses %q", want)
 		}

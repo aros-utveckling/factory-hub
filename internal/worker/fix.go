@@ -45,7 +45,7 @@ const fixSchema = `{"type":"object","additionalProperties":false,"required":["ou
 	`"skip_reason":{"type":"string","description":"Why no fix is needed. Only with outcome skipped."},` +
 	`"test_command":{"type":"string","description":"Required with outcome done: one shell command, run from the repository root, that runs the covered tests and writes JUnit XML to $FACTORY_RESULTS. Each covered test must pass."},` +
 	`"project_test_command":{"type":"string","description":"Only if the project's whole test command must change: the whole new command. It must write JUnit XML to $FACTORY_RESULTS."},` +
-	`"changed_tests":{"type":"array","description":"Each test you changed, and why it disagreed with its requirement. Empty if you changed none.","items":{"type":"object","additionalProperties":false,"required":["test","reason"],"properties":{"test":{"type":"integer"},"reason":{"type":"string"}}}},` +
+	`"changed_tests":{"type":"array","description":"Each test you changed, and why: how it disagreed with its requirement, or what made it unreliable and why it still checks the same. Empty if you changed none.","items":{"type":"object","additionalProperties":false,"required":["test","reason"],"properties":{"test":{"type":"integer"},"reason":{"type":"string"}}}},` +
 	`"comment_answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["comment","answer"],"properties":{"comment":{"type":"integer"},"answer":{"type":"string"}}}},` +
 	`"task_change":{"type":"object","additionalProperties":false,"required":["brief","criteria","reason"],"properties":{"brief":{"type":"string"},"criteria":{"type":"string"},"reason":{"type":"string"}},"description":"Only if the task is wrong: its whole new brief and acceptance criteria, and why."}}}`
 
@@ -61,7 +61,7 @@ Before you start:
 
 How to work:
 - Find the cause from the logs and the code, and fix the code so the covered tests pass. Do not do other work.
-- Never weaken, skip or delete a test to make it pass (WK-56). Change a test only if it disagrees with its requirement, and then list it in changed_tests with the reason.
+- Never weaken, skip or delete a test to make it pass (WK-56). Change a test only if it disagrees with its requirement, or to make an unreliable test reliable, such as one that depends on timing, order or chance, without changing what it checks. List each changed test in changed_tests with the reason.
 - A test with no result often lacks its T number as a whole word in its name. Renaming it is allowed and is not a change of the test: do not list a rename in changed_tests.
 - If the fix is not needed, for example the tests pass already, report skipped with a skip_reason.
 - Commit in small steps, each with a clear message, on the current branch. Do not push, switch branches, or rewrite commits that were there when you started. The worker pushes to the base branch.

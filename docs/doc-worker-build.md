@@ -123,7 +123,7 @@ A `fix` runs like a build, on the base branch instead of an epic branch.
 | Step | Rule |
 |---|---|
 | Start | the newest base commit; a rescue branch `factory/t<task>` continues |
-| Prompt | the failed tests, their requirements, comments. It explains `FACTORY_RESULTS` and whole-word T numbers, and that a test may not be weakened, skipped or deleted; a changed test goes in `changed_tests` with the reason. |
+| Prompt | the failed tests, their requirements, comments. It explains `FACTORY_RESULTS` and whole-word T numbers, and that a test may not be weakened, skipped or deleted. A test may change only if it disagrees with its requirement, or to make an unreliable test reliable without changing what it checks; it goes in `changed_tests` with the reason. |
 | New project command | if the report sets `project_test_command`, it runs first in a test box for up to `test_run_limit`, and must give a result for every covered test |
 | Own command | `test_command` runs in a test box with `FACTORY_RESULTS`, for up to `test_limit`. Every covered test must pass and the command must succeed. |
 | Push | to the base branch, never forced. If it moved: rebase in the box, test again, at most 3 times. |
