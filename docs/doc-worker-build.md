@@ -112,7 +112,7 @@ A second loop claims `kinds: ["test"]` only, beside the work loop and also durin
 | Files | box-init sends at most 200 regular `.xml` files, 1 MB each, 8 MB in all; the worker checks again and reads them as JUnit (no entities, UTF-8, 64 deep, 20 000 cases) |
 | Result | a case belongs to each `T<n>` that is a whole word in its name. Any failure: fail. Else error or skip: blocked. Else pass. No case: blocked as missing. |
 | Logs | failure and error messages, cut to 60 KB, control characters removed. Blocked logs say if time, memory or disk ran out. |
-| Give back | repo fetch, base branch or box start failed: given back, tried again after 15 minutes |
+| Give back | repo fetch, base branch or box start failed: given back with a time 15 minutes on (1 hour for a box that failed its start check). The hub holds that task until then; the loop goes on with other projects at once. |
 | Stop | the box is removed and the task given back at once |
 
 ## A fix

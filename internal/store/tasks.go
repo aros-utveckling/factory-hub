@@ -356,7 +356,7 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 		var taskID int64
 		var kind string
 		if slot == "test" {
-			taskID, err = nextTestFor(tx, workerID)
+			taskID, err = nextTestFor(tx, workerID, ts(now))
 			kind = KindTest
 		} else {
 			taskID, kind, err = nextTaskFor(tx, workerID, req.kinds(), req.Capabilities)

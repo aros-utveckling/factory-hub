@@ -57,24 +57,22 @@ func (w *Worker) testLoop(ctx context.Context) {
 			continue
 		}
 		w.setLeaseEnd(c.RunID, c.LeaseEnd)
-		wait := w.handleTest(ctx, c)
+		// No wait after a give back: the hub holds that task back until
+		// its time, and hands out other projects' test tasks meanwhile.
+		w.handleTest(ctx, c)
 		w.dropLease(c.RunID)
-		// The hub hands a given back task out again at once; the loop
-		// waits itself, as the work loop does.
-		if !wait.IsZero() {
-			w.sleepUntil(ctx, wait)
-		}
 	}
 }
 
 // handleTest runs one test task: the test command on the newest commit
 // of the base branch, in a fresh box without Claude (WK-53). If the repo
 // can't be fetched or the box can't start, the task is given back
-// (WK-54). It returns until when the loop should wait, after a give back.
-func (w *Worker) handleTest(ctx context.Context, c *Claim) time.Time {
+// (WK-54), with the time the hub may hand it out again.
+func (w *Worker) handleTest(ctx context.Context, c *Claim) {
 	w.logf("claimed run %d: test task %d in project %q", c.RunID, c.TaskID, c.Project.Name)
 	if c.Kind != "test" || c.Test == nil {
-		return w.testGiveBack(c.RunID, "this worker cannot do "+c.Kind+" tasks in its test slot", time.Hour)
+		w.testGiveBack(c.RunID, "this worker cannot do "+c.Kind+" tasks in its test slot", time.Hour)
+		return
 	}
 	runCtx, lose := context.WithCancelCause(ctx)
 	defer lose(nil)
@@ -83,22 +81,25 @@ func (w *Worker) handleTest(ctx context.Context, c *Claim) time.Time {
 
 	pb, why := w.workingBox(c)
 	if pb == nil {
-		return w.testGiveBack(c.RunID, why+", so it can't run the tests", time.Hour)
+		w.testGiveBack(c.RunID, why+", so it can't run the tests", time.Hour)
+		return
 	}
 	repo, err := w.updateCloneAt(runCtx, c, filepath.Join(w.cfg.Dir, "repos", strconv.FormatInt(c.Project.ID, 10)+"-test"))
 	if err != nil {
 		if w.ended(runCtx, c.RunID) {
-			return time.Time{}
+			return
 		}
 		w.logf("run %d: repo update for project %q failed: %s", c.RunID, c.Project.Name, cleanErr(err))
-		return w.testGiveBack(c.RunID, "could not update the project's repo: "+cleanErr(err), 15*time.Minute)
+		w.testGiveBack(c.RunID, "could not update the project's repo: "+cleanErr(err), 15*time.Minute)
+		return
 	}
 	commit, err := w.gitOut(runCtx, repo, "rev-parse", "--verify", "refs/remotes/origin/"+c.readBranch()+"^{commit}")
 	if err != nil {
 		if w.ended(runCtx, c.RunID) {
-			return time.Time{}
+			return
 		}
-		return w.testGiveBack(c.RunID, "could not find the base branch: "+cleanErr(err), 15*time.Minute)
+		w.testGiveBack(c.RunID, "could not find the base branch: "+cleanErr(err), 15*time.Minute)
+		return
 	}
 	run := &suiteRun{w: w, pb: pb, repo: repo, runID: c.RunID, dir: filepath.Join(w.cfg.Dir, "b", strconv.FormatInt(c.RunID, 10)+"-test")}
 	defer run.cleanup()
@@ -107,10 +108,11 @@ func (w *Worker) handleTest(ctx context.Context, c *Claim) time.Time {
 	files, end, err := run.run(runCtx, commit, c.Test.Command, limit)
 	if err != nil {
 		if w.ended(runCtx, c.RunID) {
-			return time.Time{}
+			return
 		}
 		w.logf("run %d: %v", c.RunID, err)
-		return w.testGiveBack(c.RunID, "the test box could not run: "+cleanErr(err), 15*time.Minute)
+		w.testGiveBack(c.RunID, "the test box could not run: "+cleanErr(err), 15*time.Minute)
+		return
 	}
 	results := testResults(c.Test.Tests, files, end)
 	counts := map[string]int{}
@@ -123,14 +125,12 @@ func (w *Worker) handleTest(ctx context.Context, c *Claim) time.Time {
 	}
 	w.logf("run %d: %s", c.RunID, summary)
 	body, _ := json.Marshal(testReport{Outcome: "success", Summary: summary, Commit: commit, Results: results})
-	return w.sendTestReport(runCtx, c.RunID, body)
+	w.sendTestReport(runCtx, c.RunID, body)
 }
 
 // testGiveBack gives a test task back, to be tried again after wait.
-func (w *Worker) testGiveBack(runID int64, reason string, wait time.Duration) time.Time {
-	at := w.clk.Now().Add(wait)
-	w.giveBack(runID, reason, at)
-	return at
+func (w *Worker) testGiveBack(runID int64, reason string, wait time.Duration) {
+	w.giveBack(runID, reason, w.clk.Now().Add(wait))
 }
 
 type testReport struct {
@@ -143,25 +143,25 @@ type testReport struct {
 // sendTestReport sends the report, trying again while the hub can't be
 // reached. A test report is not saved to disk: after a restart the task
 // is run again.
-func (w *Worker) sendTestReport(ctx context.Context, runID int64, body json.RawMessage) time.Time {
+func (w *Worker) sendTestReport(ctx context.Context, runID int64, body json.RawMessage) {
 	var backoff time.Duration
 	for {
 		err := w.hub.report(ctx, runID, body)
 		if err == nil {
 			w.logf("run %d: test report accepted", runID)
-			return time.Time{}
+			return
 		}
 		var r *refusal
 		if errors.As(err, &r) {
 			w.logf("run %d: the hub refused the test report: %v", runID, r)
 			if r.Status == 400 {
-				return w.testGiveBack(runID, "the hub refused the test report: "+r.Error(), time.Hour)
+				w.testGiveBack(runID, "the hub refused the test report: "+r.Error(), time.Hour)
 			}
-			return time.Time{}
+			return
 		}
 		if ctx.Err() != nil {
 			w.ended(ctx, runID)
-			return time.Time{}
+			return
 		}
 		backoff = min(max(2*backoff, time.Second), w.cfg.MaxBackoff)
 		w.logf("run %d: sending the test report failed: %v; trying again in %s", runID, err, backoff)

@@ -17,9 +17,14 @@ import (
 // test command.
 func (b *env) withTests(command string, numbers ...int64) {
 	b.t.Helper()
+	b.withTestsIn(b.pid, command, numbers...)
+}
+
+func (b *env) withTestsIn(pid int64, command string, numbers ...int64) {
+	b.t.Helper()
 	db := b.st.DB()
 	now := store.Stamp(b.clk.Now())
-	res, err := db.Exec(`INSERT INTO requirements(project_id, number, created_at) VALUES (?, 1, ?)`, b.pid, now)
+	res, err := db.Exec(`INSERT INTO requirements(project_id, number, created_at) VALUES (?, 1, ?)`, pid, now)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -31,7 +36,7 @@ func (b *env) withTests(command string, numbers ...int64) {
 	}
 	vid, _ := res.LastInsertId()
 	for _, n := range numbers {
-		res, err := db.Exec(`INSERT INTO tests(project_id, requirement_id, number) VALUES (?, ?, ?)`, b.pid, rid, n)
+		res, err := db.Exec(`INSERT INTO tests(project_id, requirement_id, number) VALUES (?, ?, ?)`, pid, rid, n)
 		if err != nil {
 			b.t.Fatal(err)
 		}
@@ -40,10 +45,10 @@ func (b *env) withTests(command string, numbers ...int64) {
 			b.t.Fatal(err)
 		}
 	}
-	if err := b.st.SetTestCommand(b.pid, command, "user:1"); err != nil {
+	if err := b.st.SetTestCommand(pid, command, "user:1"); err != nil {
 		b.t.Fatal(err)
 	}
-	if err := b.st.SetTestWorker(b.pid, b.wid); err != nil {
+	if err := b.st.SetTestWorker(pid, b.wid); err != nil {
 		b.t.Fatal(err)
 	}
 }
@@ -256,4 +261,47 @@ printf '<testsuite><testcase name="T1 passes"/></testsuite>' > "$FACTORY_RESULTS
 	if len(b.boxCalls()) != 0 || len(b.calls()) > 1 {
 		t.Errorf("Claude ran: %d box calls, %d host calls", len(b.boxCalls()), len(b.calls()))
 	}
+}
+
+// TQ-61 in the worker: a project whose box is broken gives its test task
+// back with a time; the test loop goes on with the other project at once
+// and does not sleep for all projects. After that time the hub hands the
+// broken project's task out again.
+func TestTQ61_BrokenBoxHoldsUpOnlyItsProject(t *testing.T) {
+	b := newBoxEnv(t)
+	b.mainCommit("t1.sh", `#!/bin/sh
+printf '<testsuite><testcase name="T1 passes"/></testsuite>' > "$FACTORY_RESULTS/t1.xml"
+`)
+	b.withTests("sh t1.sh", 1)
+	repo2 := gitRepo(t, map[string]string{"README.md": "the other project\n"})
+	p2, err := b.st.CreateProject(store.Project{Name: "broken", RepoURL: repo2, BaseBranch: "main", TestApproach: "unit tests"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.st.SetWorkerAccess(b.wid, nil, []int64{b.pid, p2}); err != nil {
+		t.Fatal(err)
+	}
+	b.withTestsIn(p2, "true", 1)
+	b.more = append(b.more, map[string]any{"project_id": p2, "repo": repo2, "image": boxImage, "allow_hosts": []string{},
+		"claude": "/opt/fake/missing", "test_mount": b.fake})
+	b.writeSettings()
+	b.start(b.boxConfig())
+	b.waitFor("the box checks", 60*time.Second, func() bool { return b.logHas("is ready") && b.logHas("can't be used") })
+
+	broken, err := b.st.StartTestRun(p2, "user:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.clk.Advance(time.Second)
+	gaveBack := b.clk.Now()
+	wantResults(t, b.results(b.startTests(), 2*time.Minute), map[int64]string{1: "pass"})
+	rs := b.runs(broken)
+	if len(rs) != 1 || rs[0].Outcome != "given_back" || !strings.Contains(rs[0].GiveBackReason, "start check") {
+		t.Fatalf("the broken project's runs: %+v", rs)
+	}
+	if at, err := time.Parse(time.RFC3339, rs[0].AvailableAt); err != nil || at.Sub(gaveBack) < 59*time.Minute {
+		t.Fatalf("given back until %q", rs[0].AvailableAt)
+	}
+	b.clk.Advance(61 * time.Minute)
+	b.waitFor("the broken project's task again", 60*time.Second, func() bool { rs := b.runs(broken); return len(rs) == 2 && rs[1].Outcome != "" })
 }

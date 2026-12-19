@@ -109,7 +109,7 @@ Hand back a task you cannot finish now, for example when your Claude usage runs 
 | Field | Rule |
 |---|---|
 | `reason` | required; shown to the human |
-| `available_at` | optional, RFC 3339; when you can work again. Shown to the human. |
+| `available_at` | optional, RFC 3339; when you can work again. Shown to the human. A `test` task is not handed out again before then. |
 
 - If you are allocated to a session, your next claim gets the same task again. Wait until `available_at` before you claim.
 - Sending the same give back again gets the same answer. A different one on the same run gets 409 `already_reported`.

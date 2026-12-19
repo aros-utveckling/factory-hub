@@ -262,3 +262,55 @@ func (s planSetup) setClock(t time.Time) {
 	}
 	s.clk.Advance(d)
 }
+
+// TQ-61 for test tasks: a test task given back with a time is not handed
+// out again before then, and the other project's test task is meanwhile.
+// One given back without a time is handed out again at once.
+func TestTQ61_GivenBackTestWaitsForItsTime(t *testing.T) {
+	s := newTestedSetup(t)
+	other, err := s.st.CreateProject(store.Project{Name: "other", RepoURL: "/tmp/other", BaseBranch: "main", TestApproach: "unit tests"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.SetWorkerAccess(s.wid, nil, []int64{s.pid, other}); err != nil {
+		t.Fatal(err)
+	}
+	s.st.SetTestCommand(other, "npm test", "user:1")
+	s.st.SetTestWorker(other, s.wid)
+	first, err := s.st.StartTestRun(s.pid, "user:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.clk.Advance(time.Second)
+	second, err := s.st.StartTestRun(other, "user:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.claimTest(s.wk)
+	if c.TaskID != first {
+		t.Fatalf("got task %d, want the older %d", c.TaskID, first)
+	}
+	at := s.clk.Now().Add(time.Hour).Format(time.RFC3339)
+	if r, err := s.wk.GiveBack(c.RunID, fakeworker.GiveBack{Reason: "the box failed its check", AvailableAt: at}); err != nil || r.Status != http.StatusOK {
+		t.Fatalf("give back: %v %v", r, err)
+	}
+	c = s.claimTest(s.wk)
+	if c.TaskID != second {
+		t.Fatalf("got task %d, want the other project's %d", c.TaskID, second)
+	}
+	s.accepted(c, tested())
+	if c, _, _ := s.wk.ClaimKinds(0, testKinds, "", ""); c != nil {
+		t.Fatalf("task %d was handed out before its time", c.TaskID)
+	}
+	s.clk.Advance(time.Hour)
+	c = s.claimTest(s.wk)
+	if c.TaskID != first {
+		t.Fatalf("after its time: got task %d, want %d", c.TaskID, first)
+	}
+	if r, err := s.wk.GiveBack(c.RunID, fakeworker.GiveBack{Reason: "the worker stops"}); err != nil || r.Status != http.StatusOK {
+		t.Fatalf("give back: %v %v", r, err)
+	}
+	if c := s.claimTest(s.wk); c.TaskID != first {
+		t.Fatalf("a give back without a time: got task %d", c.TaskID)
+	}
+}

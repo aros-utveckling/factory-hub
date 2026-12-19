@@ -40,6 +40,7 @@ type boxEnv struct {
 	fake     string // mounted at /opt/fake: the fake Claude, its script and log
 	settings string
 	box      map[string]any
+	more     []map[string]any // other projects' boxes
 	limits   map[string]any
 }
 
@@ -79,7 +80,11 @@ func copyFile(t *testing.T, from, to string, mode os.FileMode) {
 
 func (b *boxEnv) writeSettings() {
 	b.t.Helper()
-	data, _ := json.Marshal(map[string]any{"limits": b.limits, "projects": []any{b.box}})
+	projects := []any{b.box}
+	for _, m := range b.more {
+		projects = append(projects, m)
+	}
+	data, _ := json.Marshal(map[string]any{"limits": b.limits, "projects": projects})
 	if err := os.WriteFile(b.settings, data, 0o600); err != nil {
 		b.t.Fatal(err)
 	}

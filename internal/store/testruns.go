@@ -231,12 +231,15 @@ func (s *Store) CreateDailyTests() (int, error) {
 
 // nextTestFor picks the oldest ready test task of a project whose test
 // worker this is, or 0 (RQ-13).
-func nextTestFor(tx *sql.Tx, workerID int64) (int64, error) {
+func nextTestFor(tx *sql.Tx, workerID int64, now string) (int64, error) {
 	var id int64
+	// A test task given back with a time to try again waits until then
+	// (TQ-61); other projects' test tasks go first meanwhile.
 	err := tx.QueryRow(`SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id
 		WHERE t.kind = 'test' AND t.state = 'ready' AND p.test_worker_id = ?
 		AND p.id IN (SELECT project_id FROM worker_projects WHERE worker_id = ?)
-		ORDER BY t.created_at, t.id LIMIT 1`, workerID, workerID).Scan(&id)
+		AND COALESCE((SELECT r.available_at FROM runs r WHERE r.task_id = t.id ORDER BY r.id DESC LIMIT 1), '') <= ?
+		ORDER BY t.created_at, t.id LIMIT 1`, workerID, workerID, now).Scan(&id)
 	if err == sql.ErrNoRows {
 		return 0, nil
 	}
