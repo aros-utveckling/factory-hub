@@ -2,6 +2,7 @@ package worker_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,5 +45,25 @@ func TestR14_HealthCheckBuildNumberAndWholeVersion(t *testing.T) {
 	r = e.waitReported(e.startRelease("0.6.1", e.head()))
 	if r.Outcome != "failure" || e.running() != "0.6.0" {
 		t.Fatalf("0.6.10 was taken for 0.6.1: %+v, running %q", r, e.running())
+	}
+}
+
+// RL-17: a release never deploys a commit that lacks the version running
+// now: that would put older code live under a newer version.
+func TestR14_ReleaseOfAnOlderCommitRefuses(t *testing.T) {
+	e := newReleaseEnv(t, goodCheck)
+	old := e.head()
+	newer := e.commitOn("main", "later.txt", "merged after the old commit\n")
+	gitIn(t, e.repo, "tag", "-f", "-a", "0.5.1", "-m", "Release 0.5.1", newer)
+	e.start(e.config(worker.EnvRecipes, e.recipes))
+	r := e.waitReported(e.startRelease("0.6.0", old))
+	if r.Outcome != "failure" || !strings.Contains(r.Summary, "does not contain 0.5.1") || e.running() != "0.5.1" {
+		t.Fatalf("release of an older commit %+v, running %q", r, e.running())
+	}
+	if out, _ := exec.Command("git", "-C", e.repo, "tag", "--list", "0.6.*").Output(); len(out) != 0 {
+		t.Errorf("a tag was made: %s", out)
+	}
+	if r = e.waitReported(e.startRelease("0.6.1", newer)); r.Outcome != "success" || r.Previous != "0.5.1" {
+		t.Fatalf("release of the newer commit %+v", r)
 	}
 }

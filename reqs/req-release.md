@@ -33,7 +33,7 @@
 - RL-6: A `release` task must use the worker's work slot and come first in the claim order. A worker allocated to an open writing session must also get it, when it holds no run.
 - RL-7: Only a worker with a local recipe for the task's project must be able to claim it. The claim must name the projects the worker has recipes for.
 - RL-8: The hub must send only the project, the commit, the version, and whether it is going back. Nothing else from the hub may reach a step.
-- RL-9: Before any step, the worker must check, in its own fresh fetch from the project's repo: the version is `X.Y.Z` with whole numbers; for a new release, that no tag of that name exists, and the commit is on the base branch; for going back, RL-17. If one fails, the worker must report failure and run no step.
+- RL-9: Before any step, the worker must check, in its own fresh fetch from the project's repo: the version is `X.Y.Z` with whole numbers; for a new release, that no tag of that name exists, the commit is on the base branch, and the commit contains the commit of the version that runs now (RL-12), so a release never deploys older code; for going back, RL-17. If one fails, the worker must report failure and run no step.
 - RL-10: If a `release` run loses its lease, the task must become `failed`, not `ready`. The hub must still keep the late report.
 
 ### Recipes

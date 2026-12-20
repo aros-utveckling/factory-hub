@@ -203,6 +203,9 @@ func (w *Worker) checkRelease(ctx context.Context, repo string, c *Claim, st *re
 	if !lessVersion(running, st.Version) {
 		return fmt.Sprintf("%s is not newer than %s, which runs now", st.Version, running)
 	}
+	if _, err := w.gitOut(ctx, repo, "merge-base", "--is-ancestor", sha, st.Commit); err != nil {
+		return fmt.Sprintf("the commit %s does not contain %s (%s), which runs now: releasing it would deploy older code", short(st.Commit), running, short(sha))
+	}
 	st.Previous, st.PreviousCommit = running, sha
 	return ""
 }
