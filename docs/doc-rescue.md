@@ -14,6 +14,7 @@ Everything else happens in the hub. Run these on the laptop. The Release page sh
 | Go back more than one release | same as above with the older tag, then `install-worker.sh <tag>` |
 | Database broken | `cd ~/src/home-server && ./deploy/factory-hub-backup.sh --restore ~/backups/factory-hub/<time> -y` |
 | Backup now | `cd ~/src/home-server && ./deploy/factory-hub-backup.sh -y` |
+| Keep copies before changing settings (never overwrites: `<file>.<UTC time>`) | `~/src/factory-hub/deploy/release/keep.sh ~/.config/factory-worker/boxes.json ~/.config/factory-worker/env ~/.config/factory-worker/recipes.json` |
 | Image not built | `gh run list --repo aros-utveckling/factory-hub --workflow release.yml --branch <version>` |
 | gh registry login missing | `gh auth refresh -h github.com -s read:packages` |
 | Which version runs | `ssh 10.13.50.10 curl -fsS http://127.0.0.1:8430/healthz` |

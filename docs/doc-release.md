@@ -63,7 +63,7 @@ flowchart LR
 
 - Build: clean copy of the tag, `go build`, `CGO_ENABLED=0 GOTOOLCHAIN=local -mod=readonly`, no network.
 - Refused, with the files named, when a `never` file changed since the running version, or the worker was built without a version.
-- Folder `~/.local/lib/factory-worker/`: `current/`, `previous/`, `failed/`, `result.json`.
+- Folder `~/.local/lib/factory-worker/`: `current/`, `previous/`, `failed/`, `result.json`. A replaced `previous/` or `failed/` is never deleted: it moves to `kept/<UTC time>-<slot>-<version>`; if that name exists, nothing changes.
 - factory-swap and the recipes are never changed by the factory.
 
 ## Never and ask lists

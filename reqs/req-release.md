@@ -56,7 +56,7 @@
 - RL-20: After a successful release of a recipe that updates the worker, the worker must update itself to the same version, when no other run is going. Test runs must wait.
 - RL-21: The worker must build its new self on the host from a clean copy of the tag, with `go build` (not make), `CGO_ENABLED=0`, `GOTOOLCHAIN=local`, `-mod=readonly` and no module downloads. Nothing new must leave the box for it.
 - RL-22: The worker must refuse to update itself if a `never` file of its own project changed since the version it runs, or if it runs a build without a version. It must name the files, and the human then updates by hand.
-- RL-23: The swap program must keep the old worker and start the new one. The new one counts as good only when it has reached the hub with the new version and every box that was ready before is ready again, within 5 minutes. Otherwise the swap program must put the old one back, and the old one must report why.
+- RL-23: The swap program must keep the old worker and start the new one. The new one counts as good only when it has reached the hub with the new version and every box that was ready before is ready again, within 5 minutes. Otherwise the swap program must put the old one back, and the old one must report why. Neither the swap program nor the install script may delete or overwrite a worker it replaces: it keeps it under a name with the time and version, and stops, changing nothing, if that name exists.
 - RL-24: The factory must never change the swap program or the recipes. The worker update must never replace the swap program.
 
 ### History and pages

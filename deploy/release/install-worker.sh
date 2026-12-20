@@ -6,6 +6,9 @@
 #   install-worker.sh <version> [--swap]
 #
 # Stops the worker, keeps the running one as "previous", starts again.
+# Nothing is deleted: the old previous and failed workers, and the old
+# factory-swap, move to <dir>/kept/<UTC time>-<slot>-<version>. If such a
+# name exists, it stops before the worker is stopped.
 # Put back the one before:  factory-swap --restore  (then start again).
 set -euo pipefail
 version="$1"; swap="${2:-}"
@@ -25,13 +28,36 @@ if [[ "$swap" == --swap ]]; then
   (cd "$work" && go build -trimpath -ldflags "-X main.Version=$version" -o "$work/factory-swap" ./cmd/factory-swap)
 fi
 
+now="$(date -u +%Y%m%dT%H%M%SZ)"
+ver() { "$1" --version 2>/dev/null | awk '{print $2}' | tr -cd '0-9.' || true; }
+moves=()
+for slot in previous failed; do
+  [[ -e "$dir/$slot" ]] || continue
+  v="$(ver "$dir/$slot/factory-worker")"
+  moves+=("$dir/$slot" "$dir/kept/$now-$slot-${v:-unknown}")
+done
+if [[ "$swap" == --swap && -e "$HOME/.local/bin/factory-swap" ]]; then
+  v="$(ver "$HOME/.local/bin/factory-swap")"
+  moves+=("$HOME/.local/bin/factory-swap" "$dir/kept/$now-factory-swap-${v:-unknown}")
+fi
+for ((i = 1; i < ${#moves[@]}; i += 2)); do
+  [[ ! -e "${moves[i]}" ]] || { echo "${moves[i]} exists; nothing changed, try again"; exit 1; }
+done
+
 systemctl --user stop factory-worker
-mkdir -p "$dir"
-rm -rf "$dir/next" "$dir/failed"
+mkdir -p "$dir/kept"
+for ((i = 0; i < ${#moves[@]}; i += 2)); do
+  if [[ "${moves[i]}" == "$HOME/.local/bin/factory-swap" ]]; then
+    cp -p "${moves[i]}" "${moves[i+1]}"
+  else
+    mv "${moves[i]}" "${moves[i+1]}"
+  fi
+  echo "kept ${moves[i]} as ${moves[i+1]}"
+done
+rm -rf "$dir/next"
 mkdir "$dir/next"
 cp "$work/factory-worker" "$dir/next/"
 if [[ -d "$dir/current" ]]; then
-  rm -rf "$dir/previous"
   mv "$dir/current" "$dir/previous"
 elif [[ -x "$HOME/.local/bin/factory-worker" ]]; then
   mkdir "$dir/previous"; cp "$HOME/.local/bin/factory-worker" "$dir/previous/"

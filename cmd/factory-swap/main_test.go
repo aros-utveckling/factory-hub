@@ -173,3 +173,42 @@ func TestR6_BackRefusesAnotherVersion(t *testing.T) {
 		t.Errorf("current %s, previous %s", slotVersion(dir, "current"), slotVersion(dir, "previous"))
 	}
 }
+
+// A worker that is replaced is never deleted: it goes to kept/ under a
+// name with the time and its version; a name that exists stops the swap.
+func TestReplacedWorkersAreKept(t *testing.T) {
+	dir := setup(t, map[string]string{
+		"current":  oldWorker(updateTo070),
+		"previous": newWorker("0.5.1", "exit 0"),
+		"next":     newWorker("0.7.0", `printf 0.7.0 > "$FACTORY_SWAP_TRIAL"; sleep 2; exit 4`),
+	})
+	if code, r := swapRun(t, dir, 10*time.Second); code != 4 || !r.OK {
+		t.Fatalf("code %d, result %+v", code, r)
+	}
+	kept, _ := filepath.Glob(filepath.Join(dir, "kept", "*-previous-0.5.1"))
+	if len(kept) != 1 || slotVersion(dir, "previous") != "0.6.0" {
+		t.Fatalf("kept %v, previous %s", kept, slotVersion(dir, "previous"))
+	}
+	if err := restore(dir, "test", "back"); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := filepath.Glob(filepath.Join(dir, "kept", "*-failed-*")); len(kept) != 0 {
+		t.Fatalf("no failed slot existed, but kept %v", kept)
+	}
+	os.MkdirAll(filepath.Join(dir, "previous"), 0o700)
+	os.WriteFile(filepath.Join(dir, "previous", program), []byte(newWorker("0.5.1", "exit 0")), 0o700)
+	os.MkdirAll(filepath.Join(dir, "failed"), 0o700)
+	os.WriteFile(filepath.Join(dir, "failed", program), []byte(newWorker("0.7.0", "exit 0")), 0o700)
+	// The name for this second exists already: the restore stops.
+	clash := filepath.Join(dir, "kept", time.Now().UTC().Format("20060102T150405Z")+"-failed-0.7.0")
+	os.MkdirAll(clash, 0o700)
+	if err := restore(dir, "test", "back"); err == nil || !strings.Contains(err.Error(), "exists") {
+		if !strings.HasPrefix(filepath.Base(clash), time.Now().UTC().Format("20060102T150405Z")) {
+			t.Skip("the second changed during the test")
+		}
+		t.Fatalf("restore over a kept name: %v", err)
+	}
+	if slotVersion(dir, "failed") != "0.7.0" || slotVersion(dir, "previous") != "0.5.1" || slotVersion(dir, "current") != "0.6.0" {
+		t.Errorf("slots changed: current %s, previous %s, failed %s", slotVersion(dir, "current"), slotVersion(dir, "previous"), slotVersion(dir, "failed"))
+	}
+}
