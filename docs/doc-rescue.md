@@ -19,6 +19,8 @@ Everything else happens in the hub. Run these on the laptop. The Release page sh
 | Which version runs | `ssh 10.13.50.10 curl -fsS http://127.0.0.1:8430/healthz` |
 | Change recipes, never/ask lists, box images | edit `~/.config/factory-worker/recipes.json` or `boxes.json`, then `systemctl --user restart factory-worker` |
 | Update factory-swap | `install-worker.sh <version> --swap` |
+| 0.6.0 worker does not start: back to 0.5.1 with the old settings | `systemctl --user stop factory-worker && cd ~/.config && cp factory-worker/boxes.json.bak factory-worker/boxes.json && cp factory-worker/env.bak factory-worker/env && cp systemd/user/factory-worker.service.bak systemd/user/factory-worker.service && systemctl --user daemon-reload && systemctl --user start factory-worker` |
+| then the hub back to 0.5.1 | `cd ~/src/home-server && FACTORY_HUB_TAG=0.5.1 ./deploy/factory-hub.sh -y` |
 
 ## Stays local, could move later
 

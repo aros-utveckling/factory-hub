@@ -20,6 +20,7 @@ if docker manifest inspect "$image:$version" >/dev/null 2>&1; then
   exit 0
 fi
 run="$(gh run list --repo aros-utveckling/factory-hub --workflow release.yml --branch "$version" --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null || true)"
+[[ "$run" == "null null" ]] && run=""
 echo "image $image:$version is not there yet (build: ${run:-not started})"
 case "$run" in
   "completed failure"*|"completed cancelled"*) echo "the image build failed: see the Actions page"; exit 2 ;;

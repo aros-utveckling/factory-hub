@@ -4,7 +4,7 @@
       "project_id": 2,
       "repo": "git@github.com:aros-utveckling/factory-hub.git",
       "dir": "/home/emkai/src/home-server",
-      "pass_env": ["HOME", "PATH", "USER", "SSH_AUTH_SOCK", "XDG_RUNTIME_DIR", "DOCKER_HOST"],
+      "pass_env": ["XDG_RUNTIME_DIR"],
       "update_worker": true,
       "go": "/usr/bin/go",
       "rescue": "/home/emkai/src/factory-hub/deploy/release/install-worker.sh {version}",

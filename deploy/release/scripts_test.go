@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,7 @@ func TestWaitImageExitCodes(t *testing.T) {
 	}{
 		{"there", "0", "", 0},
 		{"building", "1", "in_progress ", 1},
+		{"no build yet", "1", "null null", 1},
 		{"build failed", "1", "completed failure", 2},
 		{"build cancelled", "1", "completed cancelled", 2},
 	} {
@@ -49,6 +51,9 @@ esac
 			}
 			if code != c.want {
 				t.Fatalf("exit %d, want %d:\n%s", code, c.want, out)
+			}
+			if c.run == "null null" && !strings.Contains(string(out), "build: not started") {
+				t.Errorf("output %s", out)
 			}
 		})
 	}
