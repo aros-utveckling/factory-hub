@@ -18,6 +18,9 @@ type MergeClaim struct {
 	Commit      string    `json:"commit"`
 	BuildTasks  []int64   `json:"build_tasks"`
 	Instruction string    `json:"instruction"`
+	// AskApproved is the commit whose ask files the human approved
+	// (RL-31).
+	AskApproved string `json:"ask_approved_commit"`
 }
 
 // Conflict is one conflict a merge solved, and how (WK-47).
@@ -149,13 +152,20 @@ func (r *mergeRun) attempt(ctx context.Context) (*mergeReport, bool, error) {
 		return nil, false, err
 	}
 	// WK-51: what the merge brings into the base branch.
-	bad, err := w.protectedChanges(ctx, r.repo, r.pb, r.parent, m.Commit)
+	bad, err := w.protectedChanges(ctx, r.repo, r.pb, r.parent, m.Commit, true)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(bad) > 0 {
 		return r.failure("Nothing reached the base branch: the epic changes protected files, which may run outside a box or are protected by the human: %s. The human must change them, or allow them in the worker's box settings.",
 			quoteAll(bad)), false, nil
+	}
+	// RL-31: ask files need the human's tick for exactly this commit.
+	if ask, err := w.askOK(ctx, r.repo, r.pb, r.parent, m.Commit, m.Commit, m.AskApproved); err != nil {
+		return nil, false, err
+	} else if len(ask) > 0 {
+		return r.failure("Nothing reached the base branch: the epic changes ask files that the human has not approved for commit %s: %s. Send the epic back and accept it again with the tick.",
+			m.Commit, quoteAll(ask)), false, nil
 	}
 	if r.parent != r.tip {
 		return r.withClaude(ctx)
@@ -514,6 +524,15 @@ func (r *buildRun) checkMerge(ctx context.Context, a *mergeAnswer, round int) (s
 		r.logf("the merge changes protected files, not pushed: %s", quoteAll(bad))
 		return "", "", []string{"The merge brings changes to protected files into the base branch, which this project does not allow: " + quoteAll(bad) +
 			". Nothing was pushed. Undo these changes with a new commit, and report again."}, nil
+	}
+	ask, err := w.askOK(ctx, r.repo, r.pb, r.start, head, m.Commit, m.AskApproved)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if len(ask) > 0 {
+		r.logf("the merge changes ask files beyond what the human approved, not pushed: %s", quoteAll(ask))
+		return "", "", []string{"The merge changes ask files in a way the human did not approve: " + quoteAll(ask) +
+			". Each must be exactly as in the accepted commit " + m.Commit + ". Nothing was pushed. Put them back as in that commit with a new commit, and report again."}, nil
 	}
 	tested := "No test command: " + a.NoTestReason
 	if a.TestCommand != "" {

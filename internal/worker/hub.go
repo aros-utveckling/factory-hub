@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/aros-utveckling/factory-hub/internal/version"
 )
 
 // hub is the worker's client for the hub's worker API
@@ -98,8 +100,9 @@ type Claim struct {
 	Build  *BuildClaim     `json:"build"`
 	Merge  *MergeClaim     `json:"merge"`
 	Test   *TestClaim      `json:"test"`
-	Triage *TriageClaim    `json:"triage"`
-	Fix    *FixClaim       `json:"fix"`
+	Triage  *TriageClaim    `json:"triage"`
+	Fix     *FixClaim       `json:"fix"`
+	Release *ReleaseClaim   `json:"release"`
 }
 
 // readBranch is the branch a run reads: for split and check the one the
@@ -148,11 +151,16 @@ type claimAsk struct {
 	// Capabilities, when not nil, are the worker's capabilities its boxes
 	// have; the hub hands out no task that needs another (WK-37).
 	Capabilities []string
+	// Recipes are the projects this worker has a release recipe for (RL-7).
+	Recipes []int64
 }
 
 // claim waits up to wait seconds for work. It returns nil for "no task".
 func (h *hub) claim(ctx context.Context, wait int, ask claimAsk) (*Claim, error) {
-	body := map[string]any{"wait_seconds": wait, "kinds": ask.Kinds}
+	body := map[string]any{"wait_seconds": wait, "kinds": ask.Kinds, "version": version.Version}
+	if ask.Recipes != nil {
+		body["recipes"] = ask.Recipes
+	}
 	if ask.Reason != "" {
 		body["reason"] = ask.Reason
 	}

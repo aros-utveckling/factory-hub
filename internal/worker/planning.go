@@ -59,6 +59,8 @@ type PlanClaim struct {
 		Goal     string `json:"goal"`
 		Feedback string `json:"feedback"`
 	} `json:"rejected_epics"`
+	// Note is why a plan started from a fix was started (RL-32).
+	Note string `json:"note"`
 }
 
 // BreakdownClaim is a split or check claim's content (TQ-34).
@@ -336,6 +338,9 @@ func orNone(s []string) string {
 func planPrompt(c *Claim) string {
 	var b strings.Builder
 	b.WriteString(projectHead(c))
+	if c.Plan != nil && strings.TrimSpace(c.Plan.Note) != "" {
+		b.WriteString("# Why this plan was started\n\n" + strings.TrimSpace(c.Plan.Note) + "\n\n")
+	}
 	b.WriteString("# Requirements to plan\n\n")
 	if c.Plan != nil {
 		for _, r := range c.Plan.ToPlan {
@@ -610,6 +615,8 @@ func (c *Claim) complete() bool {
 		return c.Triage != nil
 	case "fix":
 		return c.Fix != nil
+	case "release":
+		return c.Release != nil
 	}
 	return false
 }
@@ -619,6 +626,19 @@ func (c *Claim) complete() bool {
 // WK-19, WK-29), so the worker asks only for them and tells the hub why
 // and until when. It logs when it starts and stops holding back.
 func (w *Worker) claimAsk() claimAsk {
+	ask := w.usageAsk()
+	// RL-5, RL-6: a release needs no Claude, so it is asked for always.
+	if ids := w.recipes.projectIDs(); len(ids) > 0 {
+		ask.Kinds = append([]string{"release"}, ask.Kinds...)
+		ask.Recipes = ids
+	}
+	return ask
+}
+
+// workAsk is the claim of the work loop.
+func (w *Worker) workAsk() claimAsk { return w.claimAsk() }
+
+func (w *Worker) usageAsk() claimAsk {
 	var us usageState
 	w.load(usageFile, &us)
 	now := w.clk.Now()

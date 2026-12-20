@@ -18,7 +18,11 @@ CREATE TABLE releases (
     outcome     TEXT NOT NULL DEFAULT '',
     summary     TEXT NOT NULL DEFAULT '',
     rescue      TEXT NOT NULL DEFAULT '',
-    reported_at TEXT NOT NULL DEFAULT ''
+    reported_at TEXT NOT NULL DEFAULT '',
+    -- RL-17, RL-26: the release that ran before, as the worker found it;
+    -- going back deploys it.
+    previous        TEXT NOT NULL DEFAULT '',
+    previous_commit TEXT NOT NULL DEFAULT ''
 );
 
 -- RL-25: each step's result, in order.

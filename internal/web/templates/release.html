@@ -42,7 +42,8 @@
         <thead><tr><th>Step</th><th>Result</th><th>Log</th></tr></thead>
         <tbody>{{range .Steps}}<tr><td data-label="Step">{{.Name}}</td><td data-label="Result">{{template "step" .Outcome}}</td><td data-label="Log">{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}{{if and .Rescue (eq .Outcome "fail")}}<input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command">{{end}}</td></tr>{{end}}</tbody>
       </table></div>{{end}}
-      {{if and $g.GoBackTo (eq $g.GoBackTo.ID .ID) (not $g.Open)}}<form method="post" action="/projects/{{$p.ID}}/release/{{.ID}}/go-back"><button class="btn btn--danger">Go back to this version</button></form>{{end}}
+      {{if and $g.GoBackTo (eq $g.GoBackTo.ID .ID) (not $g.Open)}}<form method="post" action="/projects/{{$p.ID}}/release/{{.ID}}/go-back"><button class="btn btn--danger">Go back to {{$g.GoBackTo.Version}}</button></form>
+      <p class="muted">Deploys {{$g.GoBackTo.Version}} again, without a new tag{{if .Steps}}; the worker goes back first if its recipe updates it{{end}}. Only once in a row: anything further needs the terminal.</p>{{end}}
     </div>{{end}}</div>
   {{else}}<div class="card__body"><p class="muted">No release from the hub yet.</p></div>{{end}}
 </div>

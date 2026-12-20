@@ -70,8 +70,14 @@ type ProjectBox struct {
 	// AllowPaths are protected paths the human allows work to change
 	// (WK-43), as listed by protectedPath.
 	AllowPaths []string `json:"allow_paths"`
-	// ProtectPaths are files and folders, from the repo root, that work
-	// must never change, even when AllowPaths covers them (WK-43).
+	// NeverPaths are files and folders, from the repo root, that work
+	// must never change, even when AllowPaths covers them (WK-43, RL-28).
+	NeverPaths []string `json:"never_paths"`
+	// AskPaths may change on an epic branch, and reach the base branch
+	// only with the human's approval of that commit (RL-28 to RL-31). A
+	// path on both lists counts as never.
+	AskPaths []string `json:"ask_paths"`
+	// ProtectPaths is the old single list; it counts as never (RL-28).
 	ProtectPaths []string `json:"protect_paths"`
 	// Tools are checked at start and named in the role prompt with the
 	// version their check prints (WK-37).
@@ -191,13 +197,20 @@ func (s *BoxSettings) check() error {
 				return fmt.Errorf("%s: allow_paths has an empty entry", at)
 			}
 		}
-		for j, a := range p.ProtectPaths {
-			c := path.Clean(strings.TrimSpace(a))
-			if strings.TrimSpace(a) == "" || c == "." || strings.HasPrefix(c, "/") || c == ".." || strings.HasPrefix(c, "../") {
-				return fmt.Errorf("%s: protect_paths %q must be a path inside the repo, like internal/worker", at, a)
+		for _, l := range []struct {
+			name  string
+			paths []string
+		}{{"never_paths", p.NeverPaths}, {"ask_paths", p.AskPaths}, {"protect_paths", p.ProtectPaths}} {
+			for j, a := range l.paths {
+				c := path.Clean(strings.TrimSpace(a))
+				if strings.TrimSpace(a) == "" || c == "." || strings.HasPrefix(c, "/") || c == ".." || strings.HasPrefix(c, "../") {
+					return fmt.Errorf("%s: %s %q must be a path inside the repo, like internal/worker", at, l.name, a)
+				}
+				l.paths[j] = c
 			}
-			p.ProtectPaths[j] = c
 		}
+		p.NeverPaths = append(p.NeverPaths, p.ProtectPaths...)
+		p.ProtectPaths = nil
 		for _, t := range p.Tools {
 			if t.Name == "" || t.Check == "" {
 				return fmt.Errorf("%s: every tool needs name and check", at)

@@ -13,20 +13,20 @@ import (
 // C49 (WK-43): protect_paths wins over allow_paths; a name that only
 // starts the same as a protected path is not refused.
 func TestC49_ProtectPathsWinOverAllowPaths(t *testing.T) {
-	pb := &ProjectBox{ProtectPaths: []string{"deploy", "internal/worker", "vendor", "go.work", "Dockerfile"},
+	pb := &ProjectBox{NeverPaths: []string{"deploy", "internal/worker", "vendor", "go.work", "Dockerfile"},
 		AllowPaths: []string{"deploy", ".github/workflows"}}
 	for _, f := range []string{"deploy/x.sh", "deploy", "internal/worker/new.go", "internal/worker", "vendor/x/y.go", "go.work", "Dockerfile", ".husky/pre-commit"} {
-		if !pb.refused(f) {
+		if !pb.refused(f, false) {
 			t.Errorf("%s is not refused", f)
 		}
 	}
 	for _, f := range []string{"deploy-notes.md", "internal/workerx/a.go", "internal/work", "vendorx", "go.work.bak", "Dockerfile.old", ".github/workflows/ci.yml", "src/a.go"} {
-		if pb.refused(f) {
+		if pb.refused(f, false) {
 			t.Errorf("%s is refused", f)
 		}
 	}
 	var none *ProjectBox
-	if !none.refused(".github/workflows/ci.yml") || none.refused("deploy/x.sh") {
+	if !none.refused(".github/workflows/ci.yml", false) || none.refused("deploy/x.sh", false) {
 		t.Error("without a box only the built-in protected files count")
 	}
 }
@@ -36,7 +36,7 @@ func TestC49_ProtectPathsWinOverAllowPaths(t *testing.T) {
 // submodule put in place of a protected folder are all refused. Look-alike
 // names pass.
 func TestC49_ProtectPathsInGit(t *testing.T) {
-	pb := &ProjectBox{ProtectPaths: []string{"deploy", "internal/worker", "vendor", "go.work", "go.work.sum"}, AllowPaths: []string{"deploy"}}
+	pb := &ProjectBox{NeverPaths: []string{"deploy", "internal/worker", "vendor", "go.work", "go.work.sum"}, AllowPaths: []string{"deploy"}}
 	sub := t.TempDir()
 	git(t, sub, "init", "-q")
 	write(t, sub, "s.txt", "s")
@@ -82,7 +82,7 @@ func TestC49_ProtectPathsInGit(t *testing.T) {
 			c.change(dir)
 			git(t, dir, "add", "-A")
 			git(t, dir, "commit", "-qm", "change")
-			got, err := (&Worker{}).protectedChanges(context.Background(), dir, pb, from, "HEAD")
+			got, err := (&Worker{}).protectedChanges(context.Background(), dir, pb, from, "HEAD", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestProtectPathsSettings(t *testing.T) {
 	if err := s.check(); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Projects[0].ProtectPaths; !slices.Equal(got, []string{"deploy", "CLAUDE.md", "reqs"}) {
+	if got := s.Projects[0].NeverPaths; !slices.Equal(got, []string{"deploy", "CLAUDE.md", "reqs"}) {
 		t.Errorf("cleaned to %q", got)
 	}
 	for _, bad := range []string{"", " ", ".", "/etc", "..", "../x"} {
@@ -116,10 +116,10 @@ func TestProtectPathsSettings(t *testing.T) {
 
 // The role prompt of build, fix and merge runs names the protected paths.
 func TestProtectPathsInRole(t *testing.T) {
-	r := &buildRun{w: &Worker{boxes: &BoxSettings{}}, pb: &ProjectBox{ProtectPaths: []string{"reqs", "internal/worker"}}}
+	r := &buildRun{w: &Worker{boxes: &BoxSettings{}}, c: &Claim{}, pb: &ProjectBox{NeverPaths: []string{"reqs", "internal/worker"}}}
 	var b strings.Builder
 	r.boxRules(&b)
-	if !strings.Contains(b.String(), "which the human protects: reqs, internal/worker") {
+	if !strings.Contains(b.String(), "at or under these paths: reqs, internal/worker") {
 		t.Errorf("the role does not name them:\n%s", b.String())
 	}
 }

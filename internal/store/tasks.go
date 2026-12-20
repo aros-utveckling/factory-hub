@@ -697,6 +697,9 @@ type Report struct {
 	// command (RL-27).
 	Steps  []ReleaseStep `json:"steps,omitempty"`
 	Rescue string        `json:"rescue,omitempty"`
+	// release: the release that ran before, for going back (RL-17).
+	Previous       string `json:"previous,omitempty"`
+	PreviousCommit string `json:"previous_commit,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -1012,7 +1015,7 @@ func checkReport(kind string, rep *Report) []string {
 	}
 	if kind == KindRelease {
 		p = append(p, checkReleaseFields(rep)...)
-	} else if len(rep.Steps) > 0 || rep.Rescue != "" {
+	} else if len(rep.Steps) > 0 || rep.Rescue != "" || rep.Previous != "" {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a release report", kind))
 	}
 	if kind == KindBuild && rep.Outcome == OutcomeSuccess {

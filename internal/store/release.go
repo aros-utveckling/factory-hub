@@ -33,7 +33,11 @@ type Release struct {
 	Summary    string
 	Rescue     string // the failed step's rescue command (RL-27)
 	ReportedAt string
-	TaskState  string
+	// Previous and PreviousCommit are the release that ran before, as the
+	// worker reported it (RL-17).
+	Previous       string
+	PreviousCommit string
+	TaskState      string
 	Steps      []ReleaseStep
 }
 
@@ -66,7 +70,7 @@ type ReleasePage struct {
 	Warnings  []string       // RL-3
 	Open      *Release       // an unfinished release, if any (RL-4)
 	Releases  []Release      // all, newest first
-	GoBackTo  *Release       // RL-17, RL-26: the release just before Last
+	GoBackTo  *Release       // RL-17, RL-26: the release before Last, with Last's ID
 }
 
 // ReleaseOf returns the release of a release task.
@@ -80,7 +84,7 @@ func (s *Store) ReleaseOf(taskID int64) (*Release, error) {
 
 func (s *Store) releases(where string, args ...any) ([]Release, error) {
 	rows, err := s.db.Query(`SELECT r.id, r.project_id, r.task_id, r.version, r.commit_sha, r.going_back, r.warnings,
-		r.created_by, r.created_at, r.outcome, r.summary, r.rescue, r.reported_at, t.state
+		r.created_by, r.created_at, r.outcome, r.summary, r.rescue, r.reported_at, r.previous, r.previous_commit, t.state
 		FROM releases r JOIN tasks t ON t.id = r.task_id `+where+` ORDER BY r.id DESC`, args...)
 	if err != nil {
 		return nil, err
@@ -89,7 +93,7 @@ func (s *Store) releases(where string, args ...any) ([]Release, error) {
 	for rows.Next() {
 		var r Release
 		if err := rows.Scan(&r.ID, &r.ProjectID, &r.TaskID, &r.Version, &r.Commit, &r.GoingBack, &r.Warnings,
-			&r.CreatedBy, &r.CreatedAt, &r.Outcome, &r.Summary, &r.Rescue, &r.ReportedAt, &r.TaskState); err != nil {
+			&r.CreatedBy, &r.CreatedAt, &r.Outcome, &r.Summary, &r.Rescue, &r.ReportedAt, &r.Previous, &r.PreviousCommit, &r.TaskState); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -142,8 +146,8 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 			since = r.CreatedAt
 		}
 	}
-	if p.Last != nil && !p.Last.GoingBack {
-		p.GoBackTo = goBackTarget(all, p.Last)
+	if l := p.Last; l != nil && !l.GoingBack && l.Previous != "" && l.PreviousCommit != "" {
+		p.GoBackTo = &Release{ID: l.ID, ProjectID: projectID, Version: l.Previous, Commit: l.PreviousCommit}
 	}
 	// RL-1: what reached the base branch since the last release, by time.
 	rows, err := s.db.Query(`SELECT t.id, t.kind, r.commit_sha, r.summary, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
@@ -196,17 +200,6 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("The newest test run has %d failed and %d blocked tests.", p.TestRun.Fail, p.TestRun.Blocked))
 	}
 	return p, nil
-}
-
-// goBackTarget is the successful new release just before last (RL-17).
-func goBackTarget(all []Release, last *Release) *Release {
-	for i := range all {
-		r := &all[i]
-		if r.ID < last.ID && r.Outcome == OutcomeSuccess && !r.GoingBack && lessVersion(r.Version, last.Version) {
-			return r
-		}
-	}
-	return nil
 }
 
 func short(sha string) string {
@@ -266,7 +259,8 @@ func (s *Store) StartRelease(projectID int64, version, commit string, warnings [
 }
 
 // GoBack creates a release task that deploys the release just before the
-// one that runs, without a new tag (RL-17, RL-26).
+// one that runs, without a new tag (RL-17, RL-26). releaseID is the
+// release that runs.
 func (s *Store) GoBack(projectID, releaseID int64, who string) (int64, error) {
 	page, err := s.Release(projectID)
 	if err != nil {
@@ -340,6 +334,9 @@ func checkReleaseFields(rep *Report) []string {
 		st.Rescue = clipText(st.Rescue, 1000)
 	}
 	rep.Rescue = clipText(strings.TrimSpace(rep.Rescue), 1000)
+	if rep.Previous != "" && (!versionRe.MatchString(rep.Previous) || !shaRe.MatchString(rep.PreviousCommit)) {
+		p = append(p, "previous must be X.Y.Z with its full commit ID")
+	}
 	return p
 }
 
@@ -361,8 +358,8 @@ func saveReleaseResult(tx *sql.Tx, taskID int64, rep *Report, now string) error 
 	if reported != "" {
 		return nil
 	}
-	if _, err := tx.Exec(`UPDATE releases SET outcome = ?, summary = ?, rescue = ?, reported_at = ? WHERE id = ?`,
-		rep.Outcome, rep.Summary, rep.Rescue, now, id); err != nil {
+	if _, err := tx.Exec(`UPDATE releases SET outcome = ?, summary = ?, rescue = ?, reported_at = ?, previous = ?, previous_commit = ? WHERE id = ?`,
+		rep.Outcome, rep.Summary, rep.Rescue, now, rep.Previous, rep.PreviousCommit, id); err != nil {
 		return err
 	}
 	for i, st := range rep.Steps {

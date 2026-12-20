@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/clock"
@@ -57,11 +58,19 @@ type Worker struct {
 	boxes     *BoxSettings
 	boxChecks map[int64]*boxCheck
 	boxCaps   []string
+
+	// recipes are the release recipes (RL-11). swapRequested ends Run so
+	// factory-swap can swap workers; holdTests and testBusy keep test runs
+	// from going on meanwhile (RL-20).
+	recipes       *Recipes
+	swapRequested bool
+	holdTests     atomic.Bool
+	testBusy      atomic.Bool
 }
 
 // New returns a worker that logs to logger.
 func New(cfg Config, clk clock.Clock, logger *log.Logger) *Worker {
-	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger, ctx: context.Background(), boxes: cfg.Boxes}
+	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger, ctx: context.Background(), boxes: cfg.Boxes, recipes: cfg.Recipes}
 }
 
 // Run runs a worker that logs to stderr until ctx ends.
@@ -92,17 +101,23 @@ func (w *Worker) Run(ctx context.Context) error {
 		w.logf("claude reports no account email, so the account could not be checked against %s", EnvAccount)
 	}
 	w.checkBoxes(ctx)
+	// RL-15, RL-23: a release kept across a restart or a swap goes first.
+	if err := w.resumeRelease(ctx); err != nil {
+		return err
+	}
 	var tests sync.WaitGroup
+	testCtx, stopTests := context.WithCancel(ctx)
+	defer stopTests()
 	if w.canTest() {
 		w.checkMemory("/proc/meminfo")
 		tests.Add(1)
-		go func() { defer tests.Done(); w.testLoop(ctx) }()
+		go func() { defer tests.Done(); w.testLoop(testCtx) }()
 	} else if w.boxes != nil {
 		w.logf("no working box, so no test tasks")
 	}
 
 	var backoff time.Duration
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && !w.swapRequested {
 		w.resumePending(ctx)
 		if ctx.Err() != nil {
 			break
@@ -144,7 +159,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			continue
 		}
-		if paused && c.Kind != "merge" {
+		if paused && c.Kind != "merge" && c.Kind != "release" {
 			// A pause that began after a finished task: give back the next
 			// task once, so the session shows why and until when.
 			if pz, still := w.paused(); still {
@@ -159,7 +174,12 @@ func (w *Worker) Run(ctx context.Context) error {
 		w.handle(ctx, c)
 		w.dropLease(c.RunID)
 	}
+	stopTests()
 	tests.Wait()
+	if w.swapRequested {
+		w.logf("stopped so factory-swap can swap workers")
+		return ErrSwap
+	}
 	w.logf("stopped")
 	return nil
 }
@@ -171,8 +191,15 @@ const mergePoll = time.Minute
 // is done also in a pause (WK-50), then waits a while or until the pause
 // ends.
 func (w *Worker) mergeInPause(ctx context.Context, pz pause) {
-	if w.mayMerge() {
-		c, err := w.hub.claim(ctx, 0, claimAsk{Kinds: []string{"merge"}, Reason: pz.Reason, Until: pz.Until})
+	if w.mayMerge() || w.recipes != nil {
+		ask := claimAsk{Kinds: []string{"merge"}, Reason: pz.Reason, Until: pz.Until}
+		if !w.mayMerge() {
+			ask.Kinds = nil
+		}
+		if ids := w.recipes.projectIDs(); len(ids) > 0 {
+			ask.Kinds, ask.Recipes = append([]string{"release"}, ask.Kinds...), ids
+		}
+		c, err := w.hub.claim(ctx, 0, ask)
 		if err == nil && c != nil {
 			w.setLeaseEnd(c.RunID, c.LeaseEnd)
 			w.handle(ctx, c)
@@ -192,6 +219,15 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	w.logf("claimed run %d: %s task %d in project %q (%d earlier runs)", c.RunID, c.Kind, c.TaskID, c.Project.Name, len(c.EarlierRuns))
 	if !c.complete() {
 		w.giveBack(c.RunID, "this worker cannot do "+c.Kind+" tasks", w.clk.Now().Add(time.Hour))
+		return
+	}
+	if c.Kind == "release" {
+		// RL-5: no Claude, so no usage gate.
+		runCtx, lose := context.WithCancelCause(ctx)
+		defer lose(nil)
+		stopLease := w.keepLease(runCtx, lose, c.RunID, c.LeaseEnd)
+		defer stopLease()
+		w.handleRelease(ctx, runCtx, c)
 		return
 	}
 	if c.Kind == "merge" {
@@ -237,7 +273,14 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 
 	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Kind: c.Kind, Session: newUUID()}
 	w.logf("run %d: starting Claude in %s", c.RunID, dir)
-	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName, p.Kind), specOf(c.Kind).prompt(c))
+	prompt := specOf(c.Kind).prompt(c)
+	if c.Kind == "plan" || c.Kind == "split" || c.Kind == "check" {
+		// RL-33: planning knows both lists, so it plans around them.
+		if rules := protectRules(w.boxes.boxFor(c.Project.ID, c.Project.RepoURL), c.Kind); rules != "" {
+			prompt += "\n# Protected files\n\nThe human keeps two lists of protected paths for this project.\n" + rules
+		}
+	}
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName, p.Kind), prompt)
 	w.finish(runCtx, p, dir, res, err)
 }
 
@@ -486,6 +529,11 @@ func (w *Worker) resumePending(ctx context.Context) {
 	if problems == nil {
 		return
 	}
+	if p.Kind == "release" {
+		w.logf("run %d: the hub refused the release report: %s", p.RunID, strings.Join(problems, "; "))
+		w.remove(pendingFile)
+		return
+	}
 	if p.Kind == "build" || p.Kind == "fix" {
 		// The box with Claude's session is gone; the work is on the rescue
 		// branch, so the next run continues from it.
@@ -709,7 +757,21 @@ type report struct {
 	AddTo    []AddTo    `json:"add_to,omitempty"`
 	NotFixed []NotFixed `json:"not_fixed,omitempty"`
 	// fix
-	ChangedTests []ChangedTest `json:"changed_tests,omitempty"`
+	ChangedTests  []ChangedTest `json:"changed_tests,omitempty"`
+	NeedsPlanning string        `json:"needs_planning,omitempty"` // RL-32
+	// build (RL-29)
+	AskFiles []AskFile `json:"ask_files,omitempty"`
+	// release (RL-25, RL-27)
+	Steps          []StepResult `json:"steps,omitempty"`
+	Rescue         string       `json:"rescue,omitempty"`
+	Previous       string       `json:"previous,omitempty"`
+	PreviousCommit string       `json:"previous_commit,omitempty"`
+}
+
+// AskFile is an ask file the epic branch changes, with its diff (RL-29).
+type AskFile struct {
+	Path string `json:"path"`
+	Diff string `json:"diff"`
 }
 
 func failureReport(summary string) json.RawMessage {

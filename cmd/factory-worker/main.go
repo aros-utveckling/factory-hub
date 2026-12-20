@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -22,7 +23,11 @@ func main() {
 		worker.BoxInit(os.Args[2:]) // inside a box only
 		return
 	}
-	if err := run(); err != nil {
+	err := run()
+	switch {
+	case errors.Is(err, worker.ErrSwap):
+		os.Exit(worker.SwapExit) // factory-swap reads its request.json
+	case err != nil:
 		log.Fatalf("factory-worker: %v", err)
 	}
 }

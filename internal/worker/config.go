@@ -67,6 +67,13 @@ type Config struct {
 	Self   string
 	// Account is the expected Claude account email, or empty.
 	Account string
+	// Recipes are the release recipes, or nil for no release tasks
+	// (RL-11).
+	Recipes *Recipes
+	// SwapDir is factory-swap's folder when it started the worker;
+	// SwapTrial the file to write once a new worker is good (RL-23).
+	SwapDir   string
+	SwapTrial string
 
 	// ClaudeEnv is the whole environment Claude runs with. It is built
 	// from nothing, so the worker's token never reaches Claude (WK-13).
@@ -155,6 +162,13 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.Boxes, err = loadBoxSettings(getenv(EnvBoxes)); err != nil {
 		return c, err
+	}
+	if c.Recipes, err = loadRecipes(getenv(EnvRecipes)); err != nil {
+		return c, err
+	}
+	c.SwapDir, c.SwapTrial = getenv(EnvSwapDir), getenv(EnvSwapTrial)
+	if c.SwapDir != "" && !filepath.IsAbs(c.SwapDir) {
+		return c, fmt.Errorf("%s=%q must be a full path", EnvSwapDir, c.SwapDir)
 	}
 	if c.BoxToken != "" && c.BoxToken == c.OAuthToken {
 		return c, fmt.Errorf("%s is the same as %s: give boxes their own token from claude setup-token, so it can be removed alone", EnvBoxToken, EnvOAuthToken)
