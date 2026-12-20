@@ -18,6 +18,9 @@ type MergeClaim struct {
 	Commit      string    `json:"commit"`
 	BuildTasks  []int64   `json:"build_tasks"`
 	Instruction string    `json:"instruction"`
+	// AskApproved is the commit whose ask files the human approved
+	// (RL-31).
+	AskApproved string `json:"ask_approved_commit"`
 }
 
 // Conflict is one conflict a merge solved, and how (WK-47).
@@ -34,6 +37,17 @@ type mergeReport struct {
 	// WithClaude says whether Claude merged; true starts a test run
 	// (RQ-38). Only on success.
 	WithClaude *bool `json:"with_claude,omitempty"`
+	// Review sends the epic back to review: the merged commit went to the
+	// epic branch, not the base branch, because ask files are not exactly
+	// as the human approved them (RL-31).
+	Review *mergeReview `json:"review,omitempty"`
+}
+
+// mergeReview is why a merge went back to review, with the ask files of
+// the merged commit.
+type mergeReview struct {
+	Reason   string    `json:"reason"`
+	AskFiles []AskFile `json:"ask_files"`
 }
 
 // mergeTries is how often a merge starts over because the base branch
@@ -149,13 +163,20 @@ func (r *mergeRun) attempt(ctx context.Context) (*mergeReport, bool, error) {
 		return nil, false, err
 	}
 	// WK-51: what the merge brings into the base branch.
-	bad, err := w.protectedChanges(ctx, r.repo, r.pb, r.parent, m.Commit)
+	bad, err := w.protectedChanges(ctx, r.repo, r.pb, r.parent, m.Commit, true)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(bad) > 0 {
 		return r.failure("Nothing reached the base branch: the epic changes protected files, which may run outside a box or are protected by the human: %s. The human must change them, or allow them in the worker's box settings.",
 			quoteAll(bad)), false, nil
+	}
+	// RL-31: ask files need the human's tick for exactly this commit.
+	if ask, err := w.askOK(ctx, r.repo, r.pb, r.parent, m.Commit, m.Commit, m.AskApproved); err != nil {
+		return nil, false, err
+	} else if len(ask) > 0 {
+		return r.failure("Nothing reached the base branch: the epic changes ask files that the human has not approved for commit %s: %s. Send the epic back and accept it again with the tick.",
+			m.Commit, quoteAll(ask)), false, nil
 	}
 	if r.parent != r.tip {
 		return r.withClaude(ctx)
@@ -473,7 +494,12 @@ func (r *buildRun) mergeAnswer(ctx context.Context, p *pending, res claudeResult
 	if a.Conflicts == nil {
 		a.Conflicts = []Conflict{}
 	}
-	b, _ := json.Marshal(mergeReport{Outcome: "success", Summary: a.Summary + "\n\n" + tested, Commit: commit, Conflicts: a.Conflicts, WithClaude: boolPtr(true)})
+	rep := mergeReport{Outcome: "success", Summary: a.Summary + "\n\n" + tested, Commit: commit, Conflicts: a.Conflicts, WithClaude: boolPtr(true)}
+	if r.review != nil {
+		rep.Review = r.review
+		rep.Summary = r.review.Reason + "\n\n" + rep.Summary
+	}
+	b, _ := json.Marshal(rep)
 	p.Report = b
 	r.w.save(pendingFile, p)
 	return r.w.send(ctx, p), ""
@@ -515,6 +541,13 @@ func (r *buildRun) checkMerge(ctx context.Context, a *mergeAnswer, round int) (s
 		return "", "", []string{"The merge brings changes to protected files into the base branch, which this project does not allow: " + quoteAll(bad) +
 			". Nothing was pushed. Undo these changes with a new commit, and report again."}, nil
 	}
+	// RL-31: ask files not exactly as approved, as when the base branch
+	// changed them too, go back to the human: tested, on the epic branch.
+	ask, err := w.askOK(ctx, r.repo, r.pb, r.start, head, m.Commit, m.AskApproved)
+	if err != nil {
+		return "", "", nil, err
+	}
+	r.review = nil
 	tested := "No test command: " + a.NoTestReason
 	if a.TestCommand != "" {
 		ok, out, err := r.runTest(ctx, head, a.TestCommand)
@@ -526,6 +559,9 @@ func (r *buildRun) checkMerge(ctx context.Context, a *mergeAnswer, round int) (s
 				"\nFix the merge or the command, commit, and report again."}, nil
 		}
 		tested = "The worker ran `" + a.TestCommand + "` on the merged work in a fresh box: it passed."
+	}
+	if len(ask) > 0 {
+		return r.mergeToReview(ctx, head, tested, ask)
 	}
 	// WK-41: the base branch moved during the run; Claude merges it in.
 	tips, err := r.remoteTips(ctx, r.epic)
@@ -558,5 +594,25 @@ func (r *buildRun) checkMerge(ctx context.Context, a *mergeAnswer, round int) (s
 		return r.checkMerge(ctx, a, round+1)
 	}
 	r.logf("pushed the merge %s to %s", short(head), r.epic)
+	return head, tested, nil, nil
+}
+
+// mergeToReview pushes a tested merge whose ask files are not exactly as
+// the human approved them to the epic branch, never to the base branch,
+// and sets the review the report carries (RL-31). The epic branch is at
+// the accepted commit, which the merge contains: the push never forces.
+func (r *buildRun) mergeToReview(ctx context.Context, head, tested string, ask []string) (string, string, []string, error) {
+	w, m := r.w, r.merge.m
+	files, err := r.askFiles(ctx, head)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if err := w.safeGit(ctx, r.repo, "push", "--no-verify", "origin", head+":refs/heads/"+m.Epic.Branch); err != nil {
+		return "", "", nil, fmt.Errorf("push the merge to the epic branch %s: %w", m.Epic.Branch, err)
+	}
+	r.review = &mergeReview{AskFiles: files,
+		Reason: fmt.Sprintf("Back to review: after the merge, the ask files %s are not exactly as you approved them in %s, as when %s changed them too. Nothing reached %s. The tested merge %s is now on the epic branch %s: read the ask files and accept it again.",
+			quoteAll(ask), short(m.Commit), r.epic, r.epic, short(head), m.Epic.Branch)}
+	r.logf("ask files differ from the approved commit after the merge: %s; pushed the merge %s to %s for review", quoteAll(ask), short(head), m.Epic.Branch)
 	return head, tested, nil, nil
 }

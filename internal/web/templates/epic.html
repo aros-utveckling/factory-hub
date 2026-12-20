@@ -44,7 +44,13 @@
   <div class="card__body">
     <p>All build work is finished on branch <code>{{$e.Branch}}</code>{{with .Work.LastCommit}}, last commit <code class="wrap">{{.}}</code>{{end}}.</p>
     {{with .Changes}}<p><a href="{{.}}">See the changes on GitHub</a></p>{{end}}
-    {{if .Work.LastCommit}}<form method="post" action="/epics/{{$e.ID}}/accept"><input type="hidden" name="commit" value="{{.Work.LastCommit}}"><button class="btn btn--primary">{{icon "check"}}Accept this commit</button></form>
+    {{with .ReviewNote}}<div class="alert alert--info" role="status"><p>{{.}}</p></div>{{end}}
+    {{$ask := and .AskFiles (eq .AskCommit .Work.LastCommit)}}
+    {{if $ask}}<div class="alert alert--warning" role="alert"><p><strong>This epic changes {{len .AskFiles}} protected files that need your separate approval.</strong> Read them first.</p></div>
+    {{range .AskFiles}}<details open><summary><code>{{.Path}}</code></summary><pre class="pre">{{.Diff}}</pre></details>{{end}}{{end}}
+    {{if .Work.LastCommit}}<form method="post" action="/epics/{{$e.ID}}/accept"><input type="hidden" name="commit" value="{{.Work.LastCommit}}">
+      {{if $ask}}<label class="check"><input type="checkbox" name="ask_ok" value="{{.Work.LastCommit}}" required> I approve the changes to these protected files in commit <code>{{.Work.LastCommit}}</code></label>{{end}}
+      <button class="btn btn--primary">{{icon "check"}}Accept this commit</button></form>
     <p class="muted">A worker then merges exactly this commit into {{$p.BaseBranch}}.</p>{{end}}
   </div>
 </div>

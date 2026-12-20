@@ -10,7 +10,7 @@ How a worker program talks to factory-hub. The worker always calls; the server n
 | Auth | `Authorization: Bearer <token>` on every call. The token is shown once when the human creates the worker or replaces its token. |
 | Body | JSON, UTF-8 |
 | Times | RFC 3339, UTC |
-| Task kinds handed out | `write`, `plan`, `split`, `check`, `build`, `merge`, `test`, `triage`, `fix` |
+| Task kinds handed out | `release`, `write`, `plan`, `split`, `check`, `build`, `merge`, `test`, `triage`, `fix` |
 
 ## Loop
 
@@ -35,7 +35,7 @@ sequenceDiagram
 | Call | Body | Success |
 |---|---|---|
 | `GET /me` | none | `{id, name, capabilities, project_ids}` |
-| `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…", "capabilities": [...]}`, all optional | 200 claim, or 204 no task |
+| `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…", "capabilities": [...], "recipes": [project ids], "version": "0.6.0"}`, all optional | 200 claim, or 204 no task |
 | `POST /runs/{run_id}/renew` | none | `{run_id, lease_end, comments}`; `comments` are those added since the claim or last renewal, always empty outside build runs |
 | `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers, new_task_ids}` |
 | `POST /runs/{run_id}/give-back` | give back | `{accepted, run_id, task_state: "ready"}` |
@@ -47,7 +47,8 @@ sequenceDiagram
 - `capabilities`: the worker's capabilities its boxes have. Given, no task needing another is handed out; left out, all the worker's capabilities count.
 - Kinds the hub does not hand out are ignored. Plan, split, check, build and merge claims and reports: see the planning doc in this folder.
 - List `merge` only if you merge. A split or check after a send back reads the epic branch (`start_from`), so it goes only to a claim that lists `merge`.
-- `merge` comes first in the claim order. At most one merge per project runs at a time.
+- `release` comes first, then `merge`. A release goes only to a worker whose `recipes` holds the project, also in a writing session. At most one merge per project runs at a time.
+- `version` is shown on the worker's page.
 - A 0.2.0 worker asks only for `write`, `plan`, `split` and `check`, so it never gets `build`.
 - A 0.4.0 worker never asks for `test`, `triage` or `fix`, so it never gets them.
 - `test` goes only to the project's test worker. Test, triage and fix claims and reports: see the tests doc in this folder.
@@ -72,6 +73,12 @@ sequenceDiagram
 - `messages` is the whole conversation, oldest first. Answer the human messages after your last reply.
 - `versions` is newest first. States: `draft`, `approved`, `discarded`, `replaced`, `retired`.
 - `progress` is empty without an `approved` version.
+
+## Release claim and report
+
+- Claim: `"release": {"version": "0.6.0", "commit": "<40 hex>", "going_back": false}`. Nothing else: the recipe is local.
+- Report: `steps` (`name`, `outcome` pass/fail/skipped, `log`, `rescue`), `rescue`, and on success `previous` + `previous_commit` (what ran before, for going back). A failure makes the task `failed`; it is never handed out again.
+- Build reports add `ask_files` (`path`, `diff`). A failed fix may add `needs_planning` (text). Merge claims carry `ask_approved_commit`. A merge whose ask files are not as approved reports success with its commit on the epic branch and `review` (`reason`, `ask_files`): the epic goes back to review.
 
 ## Report
 

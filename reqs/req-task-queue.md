@@ -49,6 +49,7 @@ The human decides on epics: first the proposal, then the finished result. Tasks 
 | `test` | runs the project's automatic tests by script, without AI | project | server, daily, or human (RQ-12) |
 | `triage` | reads failed tests and fills the bugfix queue | project | server (RQ-31) |
 | `fix` | fixes a bug and merges it into the base branch | project | `triage` report |
+| `release` | tags a commit, deploys it by a local recipe, and may update the worker, without AI (`req-release.md`) | project | human (RL-4, RL-26) |
 
 ## Epic states
 
@@ -144,14 +145,15 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Claiming and leases
 
-- TQ-10: A claim must return a claimable `ready` task from the worker's projects whose needed capabilities the worker all has. If there is none, it returns "no task". Order by kind: `merge`, `triage`, `plan`, `check`, `split`, `fix`, `build`. Within a kind: highest epic priority, then highest task priority, then oldest. `write` tasks follow RQ-22 and `test` tasks RQ-13 instead.
+- TQ-10: A claim must return a claimable `ready` task from the worker's projects whose needed capabilities the worker all has. If there is none, it returns "no task". Order by kind: `release` (RL-6), `merge`, `triage`, `plan`, `check`, `split`, `fix`, `build`. Within a kind: highest epic priority, then highest task priority, then oldest. `write` tasks follow RQ-22 and `test` tasks RQ-13 instead.
 - TQ-34: Every claim must return the kind of work, the run's ID, the lease end, the repo URL, base branch and test approach, and all summaries and commits from the task's earlier runs. Added per kind:
   - `write`: see RQ-23. `plan`: see RQ-8. `test`: see RQ-13. `triage`: see RQ-32.
   - `split`: the epic with its branch, requirements and their tests, the capability list, all feedback from being sent back, its earlier tasks with their outcomes, and all earlier breakdown versions with findings and answers.
   - `check`: the same as `split`, the project's breakdown checklist, and an instruction to review in a fresh session, not one that wrote the breakdown.
   - `build`: the epic with its branch, requirements and their tests, the task's brief and acceptance criteria, its comments, and the summaries and skip reasons of its dependencies.
   - `fix`: the task's brief and acceptance criteria, its comments, the failed tests with their requirements, and their latest results and logs.
-  - `merge`: the epic with its branch and last commit.
+  - `merge`: the epic with its branch and last commit, and the commit whose `ask` files the human approved (RL-31).
+  - `release`: the commit, the version and whether it is going back (RL-8).
 - TQ-11: Two workers must never hold a lease on the same task at the same time, including when they claim at the same moment.
 - TQ-60: A `build`, `fix` or `merge` claim must instruct the worker to run only the tests that concern its change, not the project's whole test suite.
 - TQ-12: A worker must hold at most one `test` task and one task of any other kind, so that test runs do not hold up development. A claim from a worker that already holds one of that sort must return that same task and run.
@@ -164,7 +166,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 ### Reports
 
 - TQ-15: A failure report must carry a summary and may carry a commit. A success report must carry a summary and, per kind:
-  - `build`: the commit on the epic branch that holds the work. `merge`: the merge commit on the base branch. `fix`: the commit on the base branch.
+  - `build`: the commit on the epic branch that holds the work. `merge`: the merge commit on the base branch. `fix`: the commit on the base branch. `release`: each step's result (RL-25).
   - `write`: see RQ-24. `plan`: see RQ-9. `split`: see TQ-42. `check`: see TQ-55. `test`: see RQ-14. `triage`: see RQ-33.
 - TQ-16: A success report must end the lease and move the task to `done`. A skip report must end it and move the task to `skipped`.
 - TQ-17: A failure report must end the lease and move the task to `ready` if the attempt limit is not reached, or to `failed` if it is.

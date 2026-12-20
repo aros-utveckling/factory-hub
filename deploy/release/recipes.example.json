@@ -1,0 +1,33 @@
+{
+  "projects": [
+    {
+      "project_id": 2,
+      "repo": "git@github.com:aros-utveckling/factory-hub.git",
+      "dir": "/home/emkai/src/home-server",
+      "pass_env": ["XDG_RUNTIME_DIR"],
+      "update_worker": true,
+      "go": "/usr/bin/go",
+      "rescue": "/home/emkai/src/factory-hub/deploy/release/install-worker.sh {version}",
+      "running": {"name": "which version runs", "run": ["/home/emkai/.local/lib/factory-release/check-health.sh"], "timeout": "1m",
+         "rescue": "ssh 10.13.50.10 curl -fsS http://127.0.0.1:8430/healthz"},
+      "steps": [
+        {"name": "back up the database", "run": ["/home/emkai/src/home-server/deploy/factory-hub-backup.sh", "-y"], "timeout": "5m",
+         "rescue": "cd ~/src/home-server && ./deploy/factory-hub-backup.sh -y"},
+        {"name": "upgrade check: the running version on the new database", "run": ["/home/emkai/.local/lib/factory-release/upgrade-check.sh", "{repo}", "{previous}", "{commit}"], "timeout": "10m",
+         "rescue": "/home/emkai/.local/lib/factory-release/upgrade-check.sh ~/src/factory-hub {previous} {commit}"},
+        {"name": "wait for the image", "run": ["/home/emkai/.local/lib/factory-release/wait-image.sh", "{version}"], "timeout": "2m", "retry_for": "30m", "stop_on_exit": [2], "after_tag": true,
+         "rescue": "gh run list --repo aros-utveckling/factory-hub --workflow release.yml --branch {version}"},
+        {"name": "deploy the hub", "run": ["/home/emkai/src/home-server/deploy/factory-hub.sh", "-y"], "env": {"FACTORY_HUB_TAG": "{version}"}, "timeout": "15m", "deploy": true,
+         "rescue": "cd ~/src/home-server && FACTORY_HUB_TAG={previous} ./deploy/factory-hub.sh -y"},
+        {"name": "check the hub runs the new version", "run": ["/home/emkai/.local/lib/factory-release/check-health.sh"], "expect": "ok {version}", "timeout": "1m", "retry_for": "2m",
+         "rescue": "cd ~/src/home-server && FACTORY_HUB_TAG={previous} ./deploy/factory-hub.sh -y"}
+      ],
+      "rollback": [
+        {"name": "deploy the hub", "run": ["/home/emkai/src/home-server/deploy/factory-hub.sh", "-y"], "env": {"FACTORY_HUB_TAG": "{previous}"}, "timeout": "15m",
+         "rescue": "cd ~/src/home-server && FACTORY_HUB_TAG={previous} ./deploy/factory-hub.sh -y"},
+        {"name": "check the hub runs the old version", "run": ["/home/emkai/.local/lib/factory-release/check-health.sh"], "expect": "ok {previous}", "timeout": "1m", "retry_for": "2m",
+         "rescue": "cd ~/src/home-server && ./deploy/factory-hub-backup.sh --restore ~/backups/factory-hub/<newest> -y"}
+      ]
+    }
+  ]
+}

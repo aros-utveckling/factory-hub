@@ -15,6 +15,16 @@ type MergeContext struct {
 	// so the worker can delete their rescue branches after the merge.
 	BuildTasks  []int64
 	Instruction string // TQ-60
+	// AskApproved is the commit whose ask files the human approved, or
+	// empty (RL-31).
+	AskApproved string
+}
+
+// MergeReview is a merge that went back to review (RL-31): why, and the
+// ask files of the merged commit, which is on the epic branch.
+type MergeReview struct {
+	Reason   string         `json:"reason"`
+	AskFiles []AskFileInput `json:"ask_files"`
 }
 
 // ConflictInput is one conflict a merge run solved, and how (WK-47).
@@ -35,7 +45,15 @@ type Conflict struct {
 // the epic has a newer one, the page was out of date and the accept is
 // refused. The merge uses exactly this commit.
 func (s *Store) AcceptEpic(epicID int64, commit, who string) error {
+	return s.AcceptEpicAsk(epicID, commit, "", who)
+}
+
+// AcceptEpicAsk is AcceptEpic with the separate tick for ask files: when
+// the commit changes ask files, askCommit must be that same commit
+// (RL-30).
+func (s *Store) AcceptEpicAsk(epicID int64, commit, askCommit, who string) error {
 	commit = strings.TrimSpace(commit)
+	askCommit = strings.TrimSpace(askCommit)
 	return s.write(func(tx *sql.Tx) error {
 		e, err := epicByID(tx, epicID)
 		if err != nil {
@@ -44,7 +62,7 @@ func (s *Store) AcceptEpic(epicID int64, commit, who string) error {
 		if e.State != EpicReview {
 			return conflict(fmt.Sprintf("epic E%d is %s; only an epic in review can be accepted", e.Number, e.State))
 		}
-		last, err := lastBuildCommit(tx, e.ID)
+		runID, last, err := reviewRun(tx, e.ID)
 		if err != nil {
 			return err
 		}
@@ -54,8 +72,22 @@ func (s *Store) AcceptEpic(epicID int64, commit, who string) error {
 		if commit != last {
 			return conflict(fmt.Sprintf("the page was out of date: the epic's last commit is now %s, not %s. Look at the epic again before you accept it.", last, commit))
 		}
+		ask, err := askFilesOf(tx, runID)
+		if err != nil {
+			return err
+		}
+		approved := ""
+		if len(ask) > 0 {
+			if askCommit != commit {
+				return conflict(fmt.Sprintf("epic E%d changes %d protected ask files: tick that you approve them for commit %s before you accept", e.Number, len(ask), short(commit)))
+			}
+			approved = commit
+		}
 		now := ts(s.Now())
 		if err := setEpicState(tx, e, EpicAccepted, who, "accepted commit "+commit, now, EpicReview); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE epics SET ask_approved_commit = ? WHERE id = ?`, approved, e.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, commit, e.ID); err != nil {
@@ -66,16 +98,32 @@ func (s *Store) AcceptEpic(epicID int64, commit, who string) error {
 	})
 }
 
-// lastBuildCommit is the newest commit a build run of the epic reported.
-func lastBuildCommit(q querier, epicID int64) (string, error) {
+// reviewRun is the run whose commit the epic's review shows: the newest
+// successful build run, or a newer merge run that sent the epic back to
+// review (RL-31). Both are 0 and "" when there is none.
+func reviewRun(q querier, epicID int64) (int64, string, error) {
+	var id int64
 	var c string
-	err := q.QueryRow(`SELECT r.commit_sha FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.commit_sha <> ''
-		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, epicID).Scan(&c)
+	err := q.QueryRow(`SELECT r.id, r.commit_sha FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.epic_id = ? AND r.outcome = 'success' AND r.commit_sha <> ''
+		AND (t.kind = 'build' OR (t.kind = 'merge' AND r.review <> ''))
+		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, epicID).Scan(&id, &c)
 	if err == sql.ErrNoRows {
-		return "", nil
+		return 0, "", nil
 	}
-	return c, err
+	return id, c, err
+}
+
+// EpicReviewNote is why the epic's merge came back to review, when its
+// review commit is such a merge (RL-31), or "".
+func (s *Store) EpicReviewNote(epicID int64) (string, error) {
+	id, _, err := reviewRun(s.db, epicID)
+	if err != nil || id == 0 {
+		return "", err
+	}
+	var note string
+	err = s.db.QueryRow(`SELECT review FROM runs WHERE id = ?`, id).Scan(&note)
+	return note, err
 }
 
 // mergeContext assembles a merge claim's content.
@@ -85,6 +133,9 @@ func (s *Store) mergeContext(task Task) (*MergeContext, error) {
 		return nil, err
 	}
 	mc := &MergeContext{Epic: e, Commit: e.AcceptedCommit, Instruction: TestScope}
+	if mc.AskApproved, err = askApproved(s.db, e.ID); err != nil {
+		return nil, err
+	}
 	rows, err := s.db.Query(`SELECT id FROM tasks WHERE epic_id = ? AND kind = 'build' ORDER BY id`, e.ID)
 	if err != nil {
 		return nil, err
@@ -106,13 +157,20 @@ func checkMergeFields(rep *Report) []string {
 	var p []string
 	rep.Commit = strings.TrimSpace(rep.Commit)
 	if rep.Outcome == OutcomeFailure {
-		if len(rep.Conflicts) > 0 || rep.WithClaude != nil {
+		if len(rep.Conflicts) > 0 || rep.WithClaude != nil || rep.Review != nil {
 			p = append(p, "a failure report carries only a summary and maybe a commit")
 		}
 		return p
 	}
 	if rep.Commit == "" {
 		p = append(p, "a successful merge report needs the merge commit on the base branch")
+	}
+	if rv := rep.Review; rv != nil {
+		rv.Reason = strings.TrimSpace(rv.Reason)
+		if rv.Reason == "" || len(rv.AskFiles) == 0 {
+			p = append(p, "a merge sent back to review needs a reason and the ask files")
+		}
+		p = append(p, checkAskFiles(&Report{AskFiles: rv.AskFiles})...)
 	}
 	for i := range rep.Conflicts {
 		c := &rep.Conflicts[i]
@@ -133,11 +191,23 @@ func acceptMerge(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 			return err
 		}
 	}
-	if err := setTaskState(tx, task.ID, TaskRunning, TaskDone, who, fmt.Sprintf("run %d merged %s", runID, rep.Commit), now); err != nil {
-		return err
-	}
 	e, err := epicByID(tx, task.EpicID)
 	if err != nil {
+		return err
+	}
+	if rep.Review != nil {
+		// RL-31: nothing reached the base branch; the human reviews the
+		// merged commit on the epic branch and accepts it again.
+		if err := setTaskState(tx, task.ID, TaskRunning, TaskDone, who, fmt.Sprintf("run %d sent the epic back to review with %s", runID, rep.Commit), now); err != nil {
+			return err
+		}
+		if err := setEpicState(tx, e, EpicReview, ServerActor, rep.Review.Reason, now, EpicAccepted); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE epics SET accepted_commit = '', ask_approved_commit = '' WHERE id = ?`, e.ID)
+		return err
+	}
+	if err := setTaskState(tx, task.ID, TaskRunning, TaskDone, who, fmt.Sprintf("run %d merged %s", runID, rep.Commit), now); err != nil {
 		return err
 	}
 	if err := setEpicState(tx, e, EpicDone, ServerActor, "merged as "+rep.Commit, now, EpicAccepted); err != nil {

@@ -1,0 +1,19 @@
+# factory-worker, started by factory-swap so it can update itself (RL-23).
+# INSTALL: cp to ~/.config/systemd/user/factory-worker.service, then
+#   systemctl --user daemon-reload && systemctl --user restart factory-worker
+[Unit]
+Description=factory-worker (through factory-swap)
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/factory-worker/env
+Environment=FACTORY_SWAP_DIR=%h/.local/lib/factory-worker
+ExecStart=%h/.local/bin/factory-swap
+Restart=on-failure
+RestartSec=10
+# factory-swap stops the worker itself (TERM, then KILL after 35s).
+KillMode=mixed
+TimeoutStopSec=45
+
+[Install]
+WantedBy=default.target

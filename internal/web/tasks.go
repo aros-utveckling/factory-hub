@@ -29,6 +29,10 @@ type taskData struct {
 	Tests        []int64
 	ChangedTests []store.FixTestChange
 	Results      map[int64][]store.RunResult
+	// NeedsPlanning is what a fix said it needs protected files for
+	// (RL-32); Release is a release task's release (RL-25).
+	NeedsPlanning string
+	Release       *store.Release
 }
 
 // handleTask shows a task with its runs and history (TQ-1, TQ-23).
@@ -70,7 +74,12 @@ func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, pr
 		data.Tests, err = s.store.TaskTests(id)
 	}
 	if err == nil && t.Kind == store.KindFix {
-		data.ChangedTests, err = s.store.FixTestChanges(id)
+		if data.ChangedTests, err = s.store.FixTestChanges(id); err == nil {
+			data.NeedsPlanning, err = s.store.FixNeedsPlanning(id)
+		}
+	}
+	if err == nil && t.Kind == store.KindRelease {
+		data.Release, err = s.store.ReleaseOf(id)
 	}
 	if err == nil && t.Kind == store.KindTest {
 		data.Results = map[int64][]store.RunResult{}

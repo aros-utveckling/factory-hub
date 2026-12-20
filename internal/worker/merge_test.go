@@ -393,3 +393,93 @@ func TestC49_ProtectPathsStopAMerge(t *testing.T) {
 		t.Fatalf("summary: %s", s)
 	}
 }
+
+// askMergeSetup is a box env with ask list "reqs", where main and the
+// accepted, ticked epic E1 both changed reqs/rule.md after E1 started.
+func askMergeSetup(t *testing.T, mainText, epicText string) (*boxEnv, *mergeSetup, string) {
+	b := newBoxEnv(t)
+	b.commitOn("main", "reqs/rule.md", "a\nb\nc\n")
+	m := setUpMerge(b.env)
+	m.commit = m.commitOn(m.branch, "reqs/rule.md", epicText)
+	if _, err := m.st.ExecLocked(`UPDATE epics SET accepted_commit = ?, ask_approved_commit = ? WHERE id = ?`, m.commit, m.commit, m.eid); err != nil {
+		t.Fatal(err)
+	}
+	moved := m.commitOn("main", "reqs/rule.md", mainText)
+	b.box["ask_paths"] = []string{"reqs"}
+	b.writeSettings()
+	return b, m, moved
+}
+
+// backToReview checks that the merge went to the epic branch, not main,
+// and put the epic back in review with the new ask diff; then accepts it
+// again with the tick, and checks that it merges cleanly without Claude.
+func backToReview(t *testing.T, b *boxEnv, m *mergeSetup, moved, want string) {
+	if st := b.waitTask(m.mergeID, 90*time.Second, store.TaskDone, store.TaskFailed).State; st != store.TaskDone {
+		t.Fatalf("merge task is %s:\n%s", st, b.log.String())
+	}
+	if b.tip("main") != moved {
+		t.Fatal("the merge reached main")
+	}
+	merged := b.tip(m.branch)
+	parents := strings.Fields(gitIn(t, b.repo, "rev-list", "--parents", "-n", "1", merged))
+	if len(parents) != 3 || parents[1] != moved || parents[2] != m.commit {
+		t.Fatalf("epic branch tip parents %v, want %s %s", parents, moved, m.commit)
+	}
+	e, _ := b.st.Epic(m.eid)
+	commit, files, _ := b.st.EpicAskFiles(m.eid)
+	note, _ := b.st.EpicReviewNote(m.eid)
+	if e.State != store.EpicReview || commit != merged || len(files) != 1 || files[0].Path != "reqs/rule.md" || !strings.Contains(note, `"reqs/rule.md"`) {
+		t.Fatalf("epic %s, ask commit %s (want %s), files %+v, note %q", e.State, commit, merged, files, note)
+	}
+	if err := b.st.AcceptEpicAsk(m.eid, merged, "", "user:1"); err == nil {
+		t.Fatal("accepted without the new tick")
+	}
+	if err := b.st.AcceptEpicAsk(m.eid, merged, merged, "user:1"); err != nil {
+		t.Fatal(err)
+	}
+	var second int64
+	b.st.DB().QueryRow(`SELECT MAX(id) FROM tasks WHERE epic_id = ? AND kind = 'merge'`, m.eid).Scan(&second)
+	if st := b.waitTask(second, 60*time.Second, store.TaskDone, store.TaskFailed).State; st != store.TaskDone {
+		t.Fatalf("second merge is %s:\n%s", st, b.log.String())
+	}
+	tip := b.tip("main")
+	parents = strings.Fields(gitIn(t, b.repo, "rev-list", "--parents", "-n", "1", tip))
+	if len(parents) != 3 || parents[1] != moved || parents[2] != merged || gitIn(t, b.repo, "show", tip+":reqs/rule.md") != want {
+		t.Fatalf("main's tip parents %v, rule %q", parents, gitIn(t, b.repo, "show", tip+":reqs/rule.md"))
+	}
+	if e, _ := b.st.Epic(m.eid); e.State != store.EpicDone {
+		t.Fatalf("epic is %s", e.State)
+	}
+	if n := len(b.boxCalls()); n != 1 {
+		t.Errorf("%d Claude calls, want 1", n)
+	}
+}
+
+// RL-31: main and the epic changed different lines of the same ask file.
+// git merges them cleanly, but the file is not as approved: tested, it
+// goes back to review, and merges after the new tick.
+func TestR12_AskFileChangedOnBothSidesGoesBackToReview(t *testing.T) {
+	b, m, moved := askMergeSetup(t, "a\nb\nC\n", "A\nb\nc\n")
+	b.boxScript(run{
+		Sh:     "git merge --no-ff -m 'Merge E1' " + m.commit + " >/dev/null && git log --format=%s -1",
+		Output: map[string]any{"outcome": "done", "summary": "Merged E1.", "conflicts": []any{}, "test_command": "grep -q A reqs/rule.md && grep -q C reqs/rule.md"},
+	})
+	b.start(b.boxConfig())
+	backToReview(t, b, m, moved, "A\nb\nC\n")
+}
+
+// RL-31: a real conflict in an ask file: Claude solves it, the tested
+// merge goes back to review, and merges after the new tick.
+func TestR12_AskFileConflictGoesBackToReview(t *testing.T) {
+	b, m, moved := askMergeSetup(t, "X\nb\nc\n", "A\nb\nc\n")
+	b.boxScript(run{
+		Sh: "git merge --no-ff " + m.commit + " >/dev/null 2>&1; printf 'A and X\\nb\\nc\\n' > reqs/rule.md && git add reqs/rule.md && git commit -qm 'Merge E1' && git log --format=%s -1",
+		Output: map[string]any{"outcome": "done", "summary": "Merged E1.", "conflicts": []any{map[string]any{"path": "reqs/rule.md", "resolution": "kept both"}},
+			"test_command": "grep -q 'A and X' reqs/rule.md"},
+	})
+	b.start(b.boxConfig())
+	backToReview(t, b, m, moved, "A and X\nb\nc\n")
+	if cs, _ := b.st.MergeConflicts(m.mergeID); len(cs) != 1 || cs[0].Path != "reqs/rule.md" {
+		t.Errorf("conflicts %+v", cs)
+	}
+}

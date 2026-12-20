@@ -37,7 +37,7 @@ const (
 
 // claimableKinds are the kinds this hub hands out. A claim naming another
 // kind gets nothing of it (TQ-62).
-var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge, KindTriage, KindFix}
+var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge, KindTriage, KindFix, KindRelease}
 
 // Run outcomes.
 const (
@@ -111,7 +111,7 @@ func slotOf(kind string) string {
 }
 
 // cancellableKinds may be cancelled directly by the human (TQ-43).
-var cancellableKinds = map[string]bool{KindWrite: true, KindPlan: true, KindTest: true, KindTriage: true, KindFix: true}
+var cancellableKinds = map[string]bool{KindWrite: true, KindPlan: true, KindTest: true, KindTriage: true, KindFix: true, KindRelease: true}
 
 // ErrNotYourRun means a worker tried to renew or report on a run it does
 // not hold (TQ-19).
@@ -178,11 +178,13 @@ func insertTask(tx *sql.Tx, t Task, state, who, now string) (int64, error) {
 // or to failed once the attempt limit is reached (TQ-14, TQ-17).
 func failAttempt(tx *sql.Tx, taskID int64, limit int, who, note, now string) error {
 	var attempts int
-	if err := tx.QueryRow(`UPDATE tasks SET failed_attempts = failed_attempts + 1 WHERE id = ? RETURNING failed_attempts`, taskID).Scan(&attempts); err != nil {
+	var kind string
+	if err := tx.QueryRow(`UPDATE tasks SET failed_attempts = failed_attempts + 1 WHERE id = ? RETURNING failed_attempts, kind`, taskID).Scan(&attempts, &kind); err != nil {
 		return err
 	}
 	to := TaskReady
-	if attempts >= limit {
+	// RL-10: a release is never handed out again by itself.
+	if attempts >= limit || kind == KindRelease {
 		to = TaskFailed
 	}
 	return setTaskState(tx, taskID, TaskRunning, to, who, note, now)
@@ -261,6 +263,7 @@ type Claim struct {
 	Test        *TestContext      // kind test (RQ-13)
 	Triage      *TriageContext    // kind triage (RQ-32)
 	Fix         *FixContext       // kind fix (TQ-34)
+	Release     *ReleaseContext   // kind release (RL-8)
 }
 
 // ClaimRequest is what a worker says with a claim (TQ-62): the kinds it
@@ -272,6 +275,11 @@ type ClaimRequest struct {
 	// Capabilities, when not nil, narrow the worker's capabilities: no
 	// task needing another is handed out.
 	Capabilities *[]string
+	// Recipes are the projects the worker has a release recipe for
+	// (RL-7). Nil, as from an older worker: none.
+	Recipes []int64
+	// Version is the worker's own version, kept for the workers page.
+	Version string
 }
 
 // testOnly says the claim is for the test slot: it names only `test`
@@ -336,8 +344,8 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 		slot := "work"
 		if req.testOnly() {
 			slot = "test"
-		} else if _, err := tx.Exec(`UPDATE workers SET claim_kinds = ?, kinds_reason = ?, kinds_until = ? WHERE id = ?`,
-			strings.Join(req.Kinds, ","), strings.TrimSpace(req.Reason), req.Until, workerID); err != nil {
+		} else if _, err := tx.Exec(`UPDATE workers SET claim_kinds = ?, kinds_reason = ?, kinds_until = ?, version = ? WHERE id = ?`,
+			strings.Join(req.Kinds, ","), strings.TrimSpace(req.Reason), req.Until, clipText(strings.TrimSpace(req.Version), 60), workerID); err != nil {
 			// A test-only claim comes from the worker's test loop; it says
 			// nothing about the kinds the work loop can do now.
 			return err
@@ -359,7 +367,7 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 			taskID, err = nextTestFor(tx, workerID, ts(now))
 			kind = KindTest
 		} else {
-			taskID, kind, err = nextTaskFor(tx, workerID, req.kinds(), req.Capabilities)
+			taskID, kind, err = nextTaskFor(tx, workerID, req.kinds(), req.Capabilities, req.Recipes)
 		}
 		if err != nil || taskID == 0 {
 			return err
@@ -402,12 +410,27 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 // A worker allocated to an open writing session gets only that session's
 // write task (RQ-22). Other workers get the other kinds they asked for in
 // the order of TQ-10.
-func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (int64, string, error) {
+func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string, recipes []int64) (int64, string, error) {
 	want := map[string]bool{}
 	for _, k := range kinds {
 		want[k] = true
 	}
 	var taskID int64
+	// RL-6, RL-7: a release goes first, also to a worker in a writing
+	// session, and only to a worker with a recipe for its project.
+	if want[KindRelease] && len(recipes) > 0 {
+		b, _ := json.Marshal(recipes)
+		err := tx.QueryRow(`SELECT t.id FROM tasks t WHERE t.kind = 'release' AND t.state = 'ready'
+			AND t.project_id IN (SELECT project_id FROM worker_projects WHERE worker_id = ?)
+			AND t.project_id IN (SELECT value FROM json_each(?))
+			ORDER BY t.created_at, t.id LIMIT 1`, workerID, string(b)).Scan(&taskID)
+		if err == nil {
+			return taskID, KindRelease, nil
+		}
+		if err != sql.ErrNoRows {
+			return 0, "", err
+		}
+	}
 	var allocated bool
 	err := tx.QueryRow(`SELECT COALESCE(t.id, 0) FROM writing_sessions s
 		JOIN worker_projects wp ON wp.worker_id = s.worker_id AND wp.project_id = s.project_id
@@ -428,7 +451,7 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string) (in
 	}
 	var other []any
 	for _, k := range kinds {
-		if k != KindWrite {
+		if k != KindWrite && k != KindRelease {
 			other = append(other, k)
 		}
 	}
@@ -559,6 +582,10 @@ func (s *Store) claimContent(runID int64) (*Claim, error) {
 		if c.Fix, err = s.fixContext(task); err != nil {
 			return nil, err
 		}
+	case KindRelease:
+		if c.Release, err = s.releaseContext(task); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }
@@ -662,6 +689,20 @@ type Report struct {
 	NotFixed []NotFixedInput `json:"not_fixed,omitempty"`
 	// fix (WK-56): tests the fix changed, each with why.
 	ChangedTests []ChangedTestInput `json:"changed_tests,omitempty"`
+	// fix failure (RL-32): why the fix needs protected files.
+	NeedsPlanning string `json:"needs_planning,omitempty"`
+	// build (RL-29): every ask file the epic branch changes, with its diff.
+	AskFiles []AskFileInput `json:"ask_files,omitempty"`
+	// merge (RL-31): the merge went to the epic branch for review, not to
+	// the base branch, because ask files are not exactly as approved.
+	Review *MergeReview `json:"review,omitempty"`
+	// release (RL-25): each step's result, and the failed step's rescue
+	// command (RL-27).
+	Steps  []ReleaseStep `json:"steps,omitempty"`
+	Rescue string        `json:"rescue,omitempty"`
+	// release: the release that ran before, for going back (RL-17).
+	Previous       string `json:"previous,omitempty"`
+	PreviousCommit string `json:"previous_commit,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -719,7 +760,11 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 		}
 		a := ReportAnswer{Accepted: true, RunID: runID}
 		who := WorkerActor(workerID)
-		if rep.Outcome == OutcomeSuccess && task.Kind != KindWrite {
+		if task.Kind == KindRelease {
+			if err := acceptRelease(tx, task, runID, &rep, who, ts(now)); err != nil {
+				return err
+			}
+		} else if rep.Outcome == OutcomeSuccess && task.Kind != KindWrite {
 			var problems []string
 			switch task.Kind {
 			case KindPlan:
@@ -768,6 +813,12 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 					return err
 				}
 			}
+		} else if task.Kind == KindFix && rep.NeedsPlanning != "" {
+			// RL-32: a fix that needs protected files can't succeed by
+			// trying again: it stops at once and waits for the human.
+			if err := failAttempt(tx, task.ID, 1, who, fmt.Sprintf("run %d failed: the fix needs protected files, so it needs planning", runID), ts(now)); err != nil {
+				return err
+			}
 		} else if err := failAttempt(tx, task.ID, limits.AttemptLimit, who, fmt.Sprintf("run %d failed", runID), ts(now)); err != nil {
 			return err
 		}
@@ -783,9 +834,22 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 			withClaude = *rep.WithClaude
 		}
 		if _, err := tx.Exec(`UPDATE runs SET ended_at = ?, outcome = ?, summary = ?, commit_sha = ?, skip_reason = ?, try_steps = ?,
-			with_claude = ?, report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
-			ts(now), rep.Outcome, rep.Summary, rep.Commit, rep.SkipReason, rep.TrySteps, withClaude, hash, string(answer), runID); err != nil {
+			with_claude = ?, needs_planning = ?, report_hash = ?, report_status = 200, report_response = ? WHERE id = ?`,
+			ts(now), rep.Outcome, rep.Summary, rep.Commit, rep.SkipReason, rep.TrySteps, withClaude, rep.NeedsPlanning, hash, string(answer), runID); err != nil {
 			return err
+		}
+		if task.Kind == KindBuild && rep.Outcome == OutcomeSuccess {
+			if err := saveAskFiles(tx, runID, rep.AskFiles); err != nil {
+				return err
+			}
+		}
+		if task.Kind == KindMerge && rep.Review != nil {
+			if err := saveAskFiles(tx, runID, rep.Review.AskFiles); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE runs SET review = ? WHERE id = ?`, rep.Review.Reason, runID); err != nil {
+				return err
+			}
 		}
 		if task.Kind == KindTest && rep.Outcome == OutcomeSuccess {
 			// RQ-31: triage looks at the results once the run has ended.
@@ -913,8 +977,20 @@ func (s *Store) keepLateReport(runID int64, rep Report) error {
 		return err
 	}
 	return s.write(func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE runs SET late_at = ?, late_report = ? WHERE id = ? AND late_at = ''`, ts(s.Now()), string(b), runID)
-		return err
+		res, err := tx.Exec(`UPDATE runs SET late_at = ?, late_report = ? WHERE id = ? AND late_at = ''`, ts(s.Now()), string(b), runID)
+		if err != nil {
+			return err
+		}
+		// RL-10: a release's late report still fills its release.
+		var kind string
+		var taskID int64
+		if err := tx.QueryRow(`SELECT t.kind, t.id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?`, runID).Scan(&kind, &taskID); err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 1 && kind == KindRelease && len(checkReleaseFields(&rep)) == 0 {
+			return saveReleaseResult(tx, taskID, &rep, ts(s.Now()))
+		}
+		return nil
 	})
 }
 
@@ -954,6 +1030,20 @@ func checkReport(kind string, rep *Report) []string {
 	if kind == KindMerge && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
 		p = append(p, checkMergeFields(rep)...)
 	}
+	if kind == KindRelease {
+		p = append(p, checkReleaseFields(rep)...)
+	} else if len(rep.Steps) > 0 || rep.Rescue != "" || rep.Previous != "" {
+		p = append(p, fmt.Sprintf("this %s report carries fields of a release report", kind))
+	}
+	if kind == KindBuild && rep.Outcome == OutcomeSuccess {
+		p = append(p, checkAskFiles(rep)...)
+	} else if len(rep.AskFiles) > 0 {
+		p = append(p, "only a successful build report lists ask files")
+	}
+	if rep.NeedsPlanning != "" && (kind != KindFix || rep.Outcome != OutcomeFailure) {
+		p = append(p, "only a fix failure report says it needs planning")
+	}
+	rep.NeedsPlanning = clipText(strings.TrimSpace(rep.NeedsPlanning), 4000)
 	if kind != KindMerge && (len(rep.Conflicts) > 0 || rep.WithClaude != nil) {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a merge report", kind))
 	}
@@ -988,6 +1078,10 @@ func (s *Store) Cancel(taskID int64, who string) error {
 		}
 		if !cancellableKinds[task.Kind] {
 			return conflict(fmt.Sprintf("a %s task can only be cancelled through its epic", task.Kind))
+		}
+		if task.Kind == KindRelease && task.State != TaskReady {
+			// A running release may be deploying; the worker can't be told.
+			return conflict("a release can be cancelled only before a worker takes it")
 		}
 		now := ts(s.Now())
 		if err := cancelTask(tx, task, who, "cancelled", now); err != nil {
@@ -1024,6 +1118,9 @@ func (s *Store) Retry(taskID int64, who string) error {
 		}
 		if task.State != TaskFailed {
 			return conflict(fmt.Sprintf("task %d is %s; only a failed task can be retried", taskID, task.State))
+		}
+		if task.Kind == KindRelease {
+			return conflict("a release is not retried: its tag may exist already. Start a new release from the Release page")
 		}
 		if _, err := tx.Exec(`UPDATE tasks SET failed_attempts = 0 WHERE id = ?`, taskID); err != nil {
 			return err

@@ -129,9 +129,10 @@ type Claim struct {
 	Build json.RawMessage `json:"build"`
 	Merge json.RawMessage `json:"merge"`
 	// Test, Triage and Fix hold those kinds' content as sent.
-	Test   *TestPart       `json:"test"`
-	Triage json.RawMessage `json:"triage"`
-	Fix    json.RawMessage `json:"fix"`
+	Test    *TestPart       `json:"test"`
+	Triage  json.RawMessage `json:"triage"`
+	Fix     json.RawMessage `json:"fix"`
+	Release json.RawMessage `json:"release"`
 }
 
 // TestPart is a test claim's content.
@@ -192,7 +193,37 @@ type Report struct {
 	AddTo    []AddTo    `json:"add_to,omitempty"`
 	NotFixed []NotFixed `json:"not_fixed,omitempty"`
 	// fix
-	ChangedTests []NotFixed `json:"changed_tests,omitempty"`
+	ChangedTests  []NotFixed `json:"changed_tests,omitempty"`
+	NeedsPlanning string     `json:"needs_planning,omitempty"`
+	// build: ask files with their diffs (RL-29)
+	AskFiles []AskFile `json:"ask_files,omitempty"`
+	// merge back to review (RL-31)
+	Review *Review `json:"review,omitempty"`
+	// release (RL-25)
+	Steps          []Step `json:"steps,omitempty"`
+	Rescue         string `json:"rescue,omitempty"`
+	Previous       string `json:"previous,omitempty"`
+	PreviousCommit string `json:"previous_commit,omitempty"`
+}
+
+// AskFile is an ask file a build's commit changes (RL-29).
+type AskFile struct {
+	Path string `json:"path"`
+	Diff string `json:"diff"`
+}
+
+// Review sends a merged epic back to review (RL-31).
+type Review struct {
+	Reason   string    `json:"reason"`
+	AskFiles []AskFile `json:"ask_files"`
+}
+
+// Step is one release step's result (RL-25).
+type Step struct {
+	Name    string `json:"name"`
+	Outcome string `json:"outcome"`
+	Log     string `json:"log,omitempty"`
+	Rescue  string `json:"rescue,omitempty"`
 }
 
 // Result is one test's result in a test report.
@@ -305,6 +336,17 @@ type Verdict struct {
 // task".
 func (w *Worker) Claim(wait int) (*Claim, Response, error) {
 	r, err := w.Do(http.MethodPost, "/api/worker/claim", map[string]int{"wait_seconds": wait})
+	if err != nil || r.Status != http.StatusOK {
+		return nil, r, err
+	}
+	var c Claim
+	return &c, r, r.Decode(&c)
+}
+
+// ClaimRecipes asks for work of the given kinds, naming the projects it
+// has release recipes for (RL-7).
+func (w *Worker) ClaimRecipes(kinds []string, recipes []int64) (*Claim, Response, error) {
+	r, err := w.Do(http.MethodPost, "/api/worker/claim", map[string]any{"wait_seconds": 0, "kinds": kinds, "recipes": recipes, "version": "0.6.0"})
 	if err != nil || r.Status != http.StatusOK {
 		return nil, r, err
 	}

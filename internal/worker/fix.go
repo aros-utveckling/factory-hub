@@ -47,6 +47,7 @@ const fixSchema = `{"type":"object","additionalProperties":false,"required":["ou
 	`"project_test_command":{"type":"string","description":"Only if the project's whole test command must change: the whole new command. It must write JUnit XML to $FACTORY_RESULTS."},` +
 	`"changed_tests":{"type":"array","description":"Each test you changed, and why: how it disagreed with its requirement, or what made it unreliable and why it still checks the same. Empty if you changed none.","items":{"type":"object","additionalProperties":false,"required":["test","reason"],"properties":{"test":{"type":"integer"},"reason":{"type":"string"}}}},` +
 	`"comment_answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["comment","answer"],"properties":{"comment":{"type":"integer"},"answer":{"type":"string"}}}},` +
+	`"needs_planning":{"type":"string","description":"Only with outcome failed: the fix needs to change protected files (never or ask list). Say which files, what must change and why, so the human can start planning from it."},` +
 	`"task_change":{"type":"object","additionalProperties":false,"required":["brief","criteria","reason"],"properties":{"brief":{"type":"string"},"criteria":{"type":"string"},"reason":{"type":"string"}},"description":"Only if the task is wrong: its whole new brief and acceptance criteria, and why."}}}`
 
 // fixRole is appended to Claude's system prompt for a fix run.

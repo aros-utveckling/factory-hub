@@ -338,7 +338,7 @@ func TestHealthzAndStatic(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusOK || w.Body.String() != "ok" {
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), "ok ") {
 		t.Fatalf("GET /healthz = %d %q", w.Code, w.Body.String())
 	}
 

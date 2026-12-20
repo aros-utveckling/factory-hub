@@ -446,12 +446,11 @@ type TaskWork struct {
 // EpicWork returns an epic's build tasks with their outcomes.
 func (s *Store) EpicWork(epicID int64) (EpicWork, error) {
 	var w EpicWork
-	err := s.db.QueryRow(`SELECT r.commit_sha FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.commit_sha <> ''
-		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, epicID).Scan(&w.LastCommit)
-	if err != nil && err != sql.ErrNoRows {
+	_, last, err := reviewRun(s.db, epicID)
+	if err != nil {
 		return w, err
 	}
+	w.LastCommit = last
 	err = s.db.QueryRow(`SELECT r.try_steps, r.id, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
 		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.try_steps <> ''
 		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, epicID).Scan(&w.TrySteps, &w.TryRun, &w.TryAt)

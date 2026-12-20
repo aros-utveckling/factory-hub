@@ -66,6 +66,8 @@ type buildRun struct {
 	// merge is set for a merge run, which works like a build run on the
 	// base branch (WK-47): epic is then the base branch.
 	merge *mergeRun
+	// review is set when a merge goes back to review (RL-31).
+	review *mergeReview
 
 	proxy     *boxProxy
 	box       *box
@@ -77,6 +79,9 @@ type buildRun struct {
 	deadline  time.Time
 	tests     int
 	suites    int
+	// needsPlanning is a failed fix's reason it needs protected files
+	// (RL-32).
+	needsPlanning string
 }
 
 func (r *buildRun) logf(format string, args ...any) {
@@ -620,6 +625,7 @@ func (r *buildRun) answer(ctx context.Context, p *pending, res claudeResult) ([]
 	}
 	switch a.Outcome {
 	case "failed":
+		r.needsPlanning = a.NeedsPlanning
 		return nil, a.Summary
 	case "done":
 		commit, tested, problems, err := r.checkWork(ctx, &a, 0)
@@ -631,6 +637,11 @@ func (r *buildRun) answer(ctx context.Context, p *pending, res claudeResult) ([]
 		}
 		rep.Commit = commit
 		rep.Summary += "\n\n" + tested
+		if r.c.Build != nil {
+			if rep.AskFiles, err = r.askFiles(ctx, commit); err != nil {
+				return nil, "The worker could not list the ask files: " + err.Error()
+			}
+		}
 	}
 	b, _ := json.Marshal(rep)
 	p.Report = b
@@ -645,6 +656,10 @@ func (r *buildRun) fail(ctx context.Context, p *pending, summary string) {
 	}
 	r.logf("failed: %s", clip(summary, 300))
 	p.Report = failureReport(summary)
+	if r.needsPlanning != "" {
+		b, _ := json.Marshal(report{Outcome: "failure", Summary: summary, NeedsPlanning: r.needsPlanning})
+		p.Report = b
+	}
 	r.w.save(pendingFile, p)
 	if r.w.send(ctx, p) != nil {
 		r.w.remove(pendingFile)
@@ -695,8 +710,12 @@ func (r *buildRun) checkWork(ctx context.Context, a *buildAnswer, round int) (st
 	}
 	if len(bad) > 0 {
 		r.logf("work changes protected files, not pushed: %s", quoteAll(bad))
-		return "", "", []string{"Your work changes protected files, which this project does not allow: " + quoteAll(bad) +
-			". Nothing was pushed. Undo these changes with a new commit, and report again."}, nil
+		msg := "Your work changes protected files, which this project does not allow: " + quoteAll(bad) +
+			". Nothing was pushed. Undo these changes with a new commit, and report again."
+		if r.c.Fix != nil {
+			msg += " If the fix can't be done without them, report outcome failed and say why in needs_planning."
+		}
+		return "", "", []string{msg}, nil
 	}
 	tested := "No test command: " + a.NoTestReason
 	if r.c.Fix != nil {
@@ -805,111 +824,12 @@ func (r *buildRun) runTest(ctx context.Context, commit, command string) (bool, s
 // without it git quotes names with special or non-ASCII characters, and
 // a quoted name would not match.
 func (r *buildRun) protectedChanges(ctx context.Context, from, to string) ([]string, error) {
-	return r.w.protectedChanges(ctx, r.repo, r.pb, from, to)
+	return r.w.protectedChanges(ctx, r.repo, r.pb, from, to, r.mayChangeAsk())
 }
 
-// protectedChanges lists the files changed from one commit to another in
-// repo that pb does not let work change (WK-43, WK-51). pb may be nil.
-// With --no-renames a moved file shows at both names, and a file put in
-// place of a folder, like a link or a submodule, shows at the folder's
-// name, so each is checked.
-func (w *Worker) protectedChanges(ctx context.Context, repo string, pb *ProjectBox, from, to string) ([]string, error) {
-	out, err := w.gitRaw(ctx, repo, nil, "diff", "-z", "--no-ext-diff", "--name-only", "--no-renames", from, to)
-	if err != nil {
-		return nil, err
-	}
-	var bad []string
-	for _, f := range strings.Split(out, "\x00") {
-		if f != "" && pb.refused(f) {
-			bad = append(bad, f)
-		}
-	}
-	return bad, nil
-}
-
-// quoteAll shows file names safely in a message: a newline in a name
-// can't start a new line.
-func quoteAll(names []string) string {
-	q := make([]string, len(names))
-	for i, n := range names {
-		q[i] = strconv.Quote(n)
-	}
-	return strings.Join(q, ", ")
-}
-
-// refused says whether work may not change f: a path under the
-// project's protect_paths, which allow_paths can't open, or a protected
-// file (WK-43) not under allow_paths. pb may be nil.
-func (pb *ProjectBox) refused(f string) bool {
-	if pb == nil {
-		return protectedPath(f)
-	}
-	return underPath(pb.ProtectPaths, f) || protectedPath(f) && !underPath(pb.AllowPaths, f)
-}
-
-// underPath says whether f is one of paths or inside one of them as a
-// folder. A name that only starts the same, like deploy-notes.md for
-// deploy, is not.
-func underPath(paths []string, f string) bool {
-	for _, a := range paths {
-		a = strings.TrimSuffix(a, "/")
-		if f == a || strings.HasPrefix(f, a+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-// protectedDirs and protectedFiles run outside the box by themselves:
-// CI, git, editors, shells and tools (WK-43). Names match at any depth.
-var (
-	protectedDirs = []string{".github", ".gitlab", ".circleci", ".buildkite", ".husky", ".githooks", ".vscode", ".idea", ".devcontainer",
-		".claude", ".cursor", ".zed", ".fleet", ".lefthook", ".git", ".direnv", ".config"}
-	protectedFiles = []string{".gitlab-ci.yml", ".travis.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", ".drone.yml", "Jenkinsfile",
-		".gitpod.yml", ".envrc", ".env.local", ".mcp.json", ".gitmodules", ".gitattributes", ".gitconfig", ".pre-commit-config.yaml",
-		"lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".overcommit.yml", ".devcontainer.json", ".npmrc", ".yarnrc", ".yarnrc.yml",
-		".pnpmfile.cjs", ".bashrc", ".bash_profile", ".profile", ".zshrc", ".zshenv", ".zprofile", ".inputrc", ".tool-versions", ".mise.toml",
-		"mise.toml", ".clang-format", "CLAUDE.local.md"}
-	// safeDotFiles are read, never run; any other new dot entry is
-	// protected too.
-	safeDotFiles = []string{".gitignore", ".editorconfig", ".prettierrc", ".prettierignore", ".eslintrc", ".eslintignore", ".nvmrc",
-		".node-version", ".dockerignore", ".gitkeep", ".keep", ".browserslistrc", ".stylelintrc"}
-)
-
-// protectedPath says whether a changed file runs outside the box by
-// itself (WK-43): a known name at any depth, or any dot file or folder
-// that is not known to be only read.
-func protectedPath(f string) bool {
-	parts := strings.Split(f, "/")
-	name := parts[len(parts)-1]
-	for _, d := range parts[:len(parts)-1] {
-		for _, p := range protectedDirs {
-			if d == p {
-				return true
-			}
-		}
-		if strings.HasPrefix(d, ".") {
-			return true
-		}
-	}
-	for _, p := range protectedFiles {
-		if name == p {
-			return true
-		}
-	}
-	if strings.HasSuffix(name, ".code-workspace") || strings.HasSuffix(name, ".sublime-project") {
-		return true
-	}
-	if strings.HasPrefix(name, ".") {
-		for _, s := range safeDotFiles {
-			if name == s || strings.HasPrefix(name, s+".") {
-				return false
-			}
-		}
-		return true
-	}
-	return false
-}
+// mayChangeAsk says whether this run may change ask files: a build or a
+// merge may (RL-29, RL-31), a fix may not (RL-32).
+func (r *buildRun) mayChangeAsk() bool { return r.c.Fix == nil }
 
 func short(sha string) string {
 	if len(sha) > 10 {

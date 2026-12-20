@@ -33,8 +33,10 @@
 </div>
 <div class="card">
   <div class="card__head"><h2>Failed tasks <span class="count">{{len .Failed}}</span></h2></div>
-  {{if .Failed}}<ul class="list">{{range .Failed}}
-    <li><a class="list-row" href="/tasks/{{.ID}}"><span class="list-row__main"><div class="list-row__title">#{{.ID}} {{.Kind}}</div><div class="list-row__meta">{{index $.Projects .ProjectID}} · {{.FailedAttempts}} failed attempts</div></span><span class="list-row__end">{{template "state" "failed"}}{{icon "chevron-right"}}</span></a></li>
+  {{if .Failed}}<ul class="list">{{range $t := .Failed}}
+    {{with index $.NeedsPlanning $t.ID}}<li class="list-row"><span class="list-row__main"><div class="list-row__title"><a href="/tasks/{{$t.ID}}">#{{$t.ID}} fix needs planning</a></div><div class="list-row__meta">{{index $.Projects $t.ProjectID}} · {{.}}</div></span>
+      <span class="list-row__end"><form method="post" action="/tasks/{{$t.ID}}/plan-from-fix"><button class="btn btn--primary">Start planning from this</button></form></span></li>
+    {{else}}<li><a class="list-row" href="/tasks/{{.ID}}"><span class="list-row__main"><div class="list-row__title">#{{.ID}} {{.Kind}}</div><div class="list-row__meta">{{index $.Projects .ProjectID}} · {{.FailedAttempts}} failed attempts</div></span><span class="list-row__end">{{template "state" "failed"}}{{icon "chevron-right"}}</span></a></li>{{end}}
   {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No failed tasks.</p></div>{{end}}
 </div>
 {{end}}

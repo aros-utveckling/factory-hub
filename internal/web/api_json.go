@@ -26,6 +26,15 @@ type claimReply struct {
 	Test        *testRunJSON   `json:"test,omitempty"`
 	Triage      *triageJSON    `json:"triage,omitempty"`
 	Fix         *fixJSON       `json:"fix,omitempty"`
+	Release     *releaseJSON   `json:"release,omitempty"`
+}
+
+// releaseJSON is a release claim's content (RL-8): nothing else from the
+// hub reaches a recipe step.
+type releaseJSON struct {
+	Version   string `json:"version"`
+	Commit    string `json:"commit"`
+	GoingBack bool   `json:"going_back"`
 }
 
 // testRunJSON is a test claim's content (RQ-13): the command, and the
@@ -115,6 +124,7 @@ type mergeJSON struct {
 	Commit      string   `json:"commit"`
 	BuildTasks  []int64  `json:"build_tasks"`
 	Instruction string   `json:"instruction"`
+	AskApproved string   `json:"ask_approved_commit"` // RL-31
 }
 
 // buildJSON is a build claim's content (TQ-34, TQ-48, TQ-60).
@@ -169,6 +179,7 @@ type planTaskJSON struct {
 	Others   []planRequirementJSON `json:"other_requirements"`
 	Epics    []epicJSON            `json:"epics"`
 	Rejected []rejectedJSON        `json:"rejected_epics"`
+	Note     string                `json:"note,omitempty"` // RL-32
 }
 
 type planRequirementJSON struct {
@@ -377,6 +388,7 @@ func claimJSON(c *store.Claim) claimReply {
 		for _, r := range c.Plan.Rejected {
 			pj.Rejected = append(pj.Rejected, rejectedJSON{Number: r.Number, Title: r.Title, Goal: r.Goal, Feedback: r.Feedback})
 		}
+		pj.Note = c.Plan.Note
 		out.Plan = pj
 	}
 	if b := c.Build; b != nil {
@@ -413,7 +425,10 @@ func claimJSON(c *store.Claim) claimReply {
 		out.Fix = fj
 	}
 	if m := c.Merge; m != nil {
-		out.Merge = &mergeJSON{Epic: epicToJSON(m.Epic), Commit: m.Commit, BuildTasks: nonNil(m.BuildTasks), Instruction: m.Instruction}
+		out.Merge = &mergeJSON{Epic: epicToJSON(m.Epic), Commit: m.Commit, BuildTasks: nonNil(m.BuildTasks), Instruction: m.Instruction, AskApproved: m.AskApproved}
+	}
+	if r := c.Release; r != nil {
+		out.Release = &releaseJSON{Version: r.Version, Commit: r.Commit, GoingBack: r.GoingBack}
 	}
 	if b := c.Breakdown; b != nil {
 		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Cycle: c.Task.Cycle, StartFrom: b.StartFrom, Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,

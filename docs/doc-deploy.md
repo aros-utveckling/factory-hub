@@ -12,16 +12,18 @@ flowchart LR
 
 ## Release
 
+From 0.6.0 on: the **Tag and deploy** button on the hub's Release page (see the release doc). It tags, backs up, checks the upgrade, deploys and updates the worker. By hand, only when the hub can't (see the terminal doc):
+
 ```bash
-git tag 0.1.0 && git push origin 0.1.0   # semver, no "v"
+git tag -a 0.1.0 -m "Release 0.1.0" && git push origin 0.1.0   # semver, no "v"
 ```
 
 CI needs the repo secret `GO_MODULES_PAT` (reads the private Go modules).
 It pushes `ghcr.io/aros-utveckling/factory-hub` as `:0.1.0.N`, `:0.1.0`, `:latest`, for amd64 and arm64.
 
-Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgraded to 0.2.0; it ignores epics and planning. Migration 0003 adds build comments, task changes, test commands, skip reasons and try steps. Migration 0005 adds the test worker, daily test days, results from test runs, triage and fix tasks; hub 0.4.0 still runs on it.
+Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgraded to 0.2.0; it ignores epics and planning. Migration 0003 adds build comments, task changes, test commands, skip reasons and try steps. Migration 0005 adds the test worker, daily test days, results from test runs, triage and fix tasks; hub 0.4.0 still runs on it. Migration 0006 adds releases, ask files and worker versions; hub 0.5.1 still runs on it. Each button release checks this with `deploy/release/upgrade-check.sh`.
 
-Release in this order: backup, hub, worker. Older workers keep working with the new hub and never get `build`; a new worker needs the new hub.
+Release in this order: backup, hub, worker. Going back: worker, then hub. Older workers keep working with the new hub and never get `build`; a new worker needs the new hub.
 
 ## Wire into home-server (once per app)
 
@@ -44,7 +46,7 @@ Release in this order: backup, hub, worker. Older workers keep working with the 
 ./deploy/factory-hub.sh            # or FACTORY_HUB_TAG=0.1.0 ... -y (wins over factory-hub/.env)
 ```
 
-Then grant users the `user` role in homeauth's admin console.
+`/healthz` answers `ok <version>` (from 0.6.0). Then grant users the `user` role in homeauth's admin console.
 Use an mTLS gate only if unauthenticated clients must not reach the app at all.
 
 ## Backup

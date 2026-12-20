@@ -1,0 +1,50 @@
+{{define "content"}}
+{{$p := .Project}}{{$g := .Page}}
+<div class="page-head">
+  <div><h1>{{$p.Name}}: release</h1><p class="page-head__sub"><a href="/projects/{{$p.ID}}">Back to the project</a> · runs now: {{with $g.Last}}<strong>{{.Version}}</strong>{{if .GoingBack}} (gone back){{end}}{{else}}<span class="muted">no release from the hub yet</span>{{end}}</p></div>
+</div>
+{{if .Problem}}<div class="alert alert--danger" role="alert">{{.Problem}}</div>{{end}}
+{{with $g.Open}}<div class="card"><div class="card__body"><p><a href="/tasks/{{.TaskID}}">{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}}</a> {{template "state" .TaskState}} · commit <code>{{.Commit}}</code>. A worker with a recipe for this project takes it.</p></div></div>
+{{else}}
+<div class="card">
+  <div class="card__head"><h2>Tag and deploy</h2></div>
+  <div class="card__body">
+    {{if $g.Head}}
+    <p>Newest commit the hub knows on {{$p.BaseBranch}}: <code class="wrap">{{$g.Head}}</code> · {{when $g.HeadAt}}</p>
+    {{with $g.TestRun}}<p>Newest test run: <a href="/tasks/{{.TaskID}}">{{when .At}}</a> on <code>{{.Commit}}</code> · {{.Pass}} pass · {{.Fail}} fail · {{.Blocked}} blocked</p>{{end}}
+    {{range $g.Warnings}}<div class="alert alert--warning" role="alert">{{.}}</div>{{end}}
+    <form method="post" action="/projects/{{$p.ID}}/release" class="form-inline">
+      <input type="hidden" name="commit" value="{{$g.Head}}">
+      <label class="label" for="version">Version</label>
+      <input class="input" id="version" name="version" value="{{$g.Suggested}}" placeholder="X.Y.Z" required pattern="[0-9]+\.[0-9]+\.[0-9]+">
+      <button class="btn btn--primary">{{icon "upload"}}Tag and deploy</button>
+    </form>
+    <p class="muted">The worker checks the version, that the tag is new and that the commit is on {{$p.BaseBranch}}, then follows its own recipe.</p>
+    {{else}}<p class="muted">The hub knows no commit on {{$p.BaseBranch}} yet. Run the tests once, on the <a href="/projects/{{$p.ID}}/tests">tests page</a>.</p>{{end}}
+  </div>
+</div>
+{{end}}
+<div class="card">
+  <div class="card__head"><h2>Since the last release</h2></div>
+  {{if $g.Merged}}<ul class="list">{{range $g.Merged}}<li><a class="list-row" href="/tasks/{{.TaskID}}"><span class="list-row__main"><div class="list-row__title">{{.Kind}} #{{.TaskID}}: {{.Summary}}</div><div class="list-row__meta"><code>{{.Commit}}</code> · {{when .At}}</div></span></a></li>{{end}}</ul>
+  {{else}}<div class="card__body"><p class="muted">No merged epic or done fix since the last release.</p></div>{{end}}
+</div>
+<div class="card">
+  <div class="card__head"><h2>Releases</h2></div>
+  {{if $g.Releases}}<div class="card__body">{{range $g.Releases}}
+    <div class="release">
+      <h3>{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}} {{if .Outcome}}{{template "result-outcome" .Outcome}}{{else}}{{template "state" .TaskState}}{{end}}</h3>
+      <p class="muted">commit <code>{{.Commit}}</code> · pressed {{when .CreatedAt}} by {{index $.Names .CreatedBy}} · <a href="/tasks/{{.TaskID}}">task #{{.TaskID}}</a></p>
+      {{if .Warnings}}<p class="muted">Warned: {{.Warnings}}</p>{{end}}
+      {{if .Summary}}<p>{{.Summary}}</p>{{end}}
+      {{if .Rescue}}<div class="alert alert--danger" role="alert"><p>Fix it in a terminal on the laptop, then look again. Every terminal command is in <code>docs/doc-rescue.md</code>.</p><input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command"></div>{{end}}
+      {{if .Steps}}<div class="table-wrap"><table class="table">
+        <thead><tr><th>Step</th><th>Result</th><th>Log</th></tr></thead>
+        <tbody>{{range .Steps}}<tr><td data-label="Step">{{.Name}}</td><td data-label="Result">{{template "step" .Outcome}}</td><td data-label="Log">{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}{{if and .Rescue (eq .Outcome "fail")}}<input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command">{{end}}</td></tr>{{end}}</tbody>
+      </table></div>{{end}}
+      {{if and $g.GoBackTo (eq $g.GoBackTo.ID .ID) (not $g.Open)}}<form method="post" action="/projects/{{$p.ID}}/release/{{.ID}}/go-back"><button class="btn btn--danger">Go back to {{$g.GoBackTo.Version}}</button></form>
+      <p class="muted">Deploys {{$g.GoBackTo.Version}} again, without a new tag{{if .Steps}}; the worker goes back first if its recipe updates it{{end}}. Only once in a row: anything further needs the terminal.</p>{{end}}
+    </div>{{end}}</div>
+  {{else}}<div class="card__body"><p class="muted">No release from the hub yet.</p></div>{{end}}
+</div>
+{{end}}

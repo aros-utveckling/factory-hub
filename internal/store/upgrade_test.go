@@ -14,7 +14,7 @@ import (
 )
 
 // schemaVersion is the newest migration's number.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // testdata/hub-0.1.0.sql is a dump of a database made by the released
 // 0.1.0 store code: project "game", R1 approved, R2 a draft, worker
@@ -321,7 +321,7 @@ func TestA24UpgradeFrom030(t *testing.T) {
 
 	// The epic in review can be accepted; the running worker, which never
 	// lists merge, does not get the merge task, a 0.4.0 worker does.
-	last, err := lastBuildCommit(s.db, 1)
+	_, last, err := reviewRun(s.db, 1)
 	if err != nil || last == "" {
 		t.Fatalf("last commit of E1: %q %v", last, err)
 	}

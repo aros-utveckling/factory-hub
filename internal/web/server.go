@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
+	"github.com/aros-utveckling/factory-hub/internal/version"
 	"github.com/aros-utveckling/house-auth-client"
 	"github.com/aros-utveckling/house-style"
 )
@@ -61,6 +62,7 @@ type Server struct {
 	taskTmpl            *template.Template
 	settingsTmpl        *template.Template
 	testsTmpl           *template.Template
+	releaseTmpl         *template.Template
 	epicTmpl            *template.Template
 	epicFormTmpl        *template.Template
 
@@ -94,6 +96,7 @@ func New(cfg Config, st *store.Store) *Server {
 	s.taskTmpl = s.parsePage("task.html")
 	s.settingsTmpl = s.parsePage("settings.html")
 	s.testsTmpl = s.parsePage("tests.html")
+	s.releaseTmpl = s.parsePage("release.html")
 	s.epicTmpl = s.parsePage("epic.html")
 	s.epicFormTmpl = s.parsePage("epic_form.html")
 
@@ -154,8 +157,9 @@ func (s *Server) Handler() http.Handler { return s.http.Handler }
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.Handle("GET /static/", http.FileServerFS(staticFS))
 	mux.Handle("GET /house/", housestyle.Handler())
+	// RL-9: a recipe's check step reads the version that runs.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
+		w.Write([]byte("ok " + version.Version))
 	})
 
 	mux.HandleFunc("GET /login", s.handleLoginPage)
@@ -197,6 +201,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /projects/{project}/test-worker", s.handleTestWorker)
 	ui("POST /projects/{project}/test-runs", s.handleStartTestRun)
 	ui("GET /projects/{project}/tests", s.handleTestPage)
+	ui("GET /projects/{project}/release", s.handleReleasePage)
+	ui("POST /projects/{project}/release", s.handleReleaseStart)
+	ui("POST /projects/{project}/release/{release}/go-back", s.handleReleaseGoBack)
+	ui("POST /tasks/{task}/plan-from-fix", s.handlePlanFromFix)
 	ui("POST /projects/{project}/tests/{number}/allow-fixes", s.handleAllowFixes)
 	ui("GET /epics/{epic}", s.handleEpic)
 	ui("GET /epics/{epic}/edit", s.handleEpicEdit)

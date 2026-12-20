@@ -18,6 +18,8 @@ type buildAnswer struct {
 	TaskChange         *TaskChange     `json:"task_change"`
 	NewTasks           []NewTask       `json:"new_tasks"`
 	ChangedTests       []ChangedTest   `json:"changed_tests"` // fix only
+	// NeedsPlanning is a fix's reason it needs protected files (RL-32).
+	NeedsPlanning string `json:"needs_planning"`
 }
 
 // CommentAnswer answers a human's comment (TQ-49).
@@ -79,6 +81,10 @@ func (a *buildAnswer) check(fix bool) []string {
 	case "failed":
 	default:
 		p = append(p, "outcome must be done, skipped or failed")
+	}
+	a.NeedsPlanning = strings.TrimSpace(a.NeedsPlanning)
+	if a.NeedsPlanning != "" && (!fix || a.Outcome != "failed") {
+		p = append(p, "needs_planning goes only with outcome failed, in a fix")
 	}
 	for i := range a.ChangedTests {
 		c := &a.ChangedTests[i]
@@ -148,9 +154,14 @@ func (r *buildRun) boxRules(b *strings.Builder) {
 	if len(r.pb.AllowPaths) > 0 {
 		fmt.Fprintf(b, "  This project allows changes under: %s.\n", strings.Join(r.pb.AllowPaths, ", "))
 	}
-	if len(r.pb.ProtectPaths) > 0 {
-		fmt.Fprintf(b, "- Never change, add, delete, move or replace anything at or under these paths, which the human protects: %s. The worker refuses work that does.\n", strings.Join(r.pb.ProtectPaths, ", "))
+	kind := "build"
+	switch {
+	case r.c.Fix != nil:
+		kind = "fix"
+	case r.merge != nil:
+		kind = "merge"
 	}
+	b.WriteString(protectRules(r.pb, kind))
 	b.WriteString("\nThe box:\n- Tools and versions:\n")
 	ck := r.w.boxChecks[r.pb.ProjectID]
 	for _, t := range append([]BoxTool{{Name: "git"}, {Name: "claude"}}, r.pb.Tools...) {

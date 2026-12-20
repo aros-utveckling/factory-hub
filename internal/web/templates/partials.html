@@ -12,3 +12,5 @@
 </table></div>
 {{else}}<p class="muted">No tests.</p>{{end}}
 {{end}}
+{{define "step"}}<span class="badge{{if eq . "pass"}} badge--success{{else if eq . "fail"}} badge--danger{{end}}">{{.}}</span>{{end}}
+{{define "result-outcome"}}<span class="badge{{if eq . "success"}} badge--success{{else}} badge--danger{{end}}">{{.}}</span>{{end}}

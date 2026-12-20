@@ -38,6 +38,11 @@ func (w *Worker) canTest() bool {
 func (w *Worker) testLoop(ctx context.Context) {
 	var backoff time.Duration
 	for ctx.Err() == nil {
+		if w.holdTests.Load() {
+			// RL-20: the worker is about to swap; start no test run.
+			w.sleepReal(ctx, time.Second)
+			continue
+		}
 		asked := time.Now()
 		c, err := w.hub.claim(ctx, w.cfg.ClaimWait, claimAsk{Kinds: []string{"test"}})
 		if ctx.Err() != nil {
@@ -57,9 +62,16 @@ func (w *Worker) testLoop(ctx context.Context) {
 			continue
 		}
 		w.setLeaseEnd(c.RunID, c.LeaseEnd)
+		if w.holdTests.Load() {
+			w.testGiveBack(c.RunID, "the worker is about to update itself", time.Minute)
+			w.dropLease(c.RunID)
+			continue
+		}
 		// No wait after a give back: the hub holds that task back until
 		// its time, and hands out other projects' test tasks meanwhile.
+		w.testBusy.Store(true)
 		w.handleTest(ctx, c)
+		w.testBusy.Store(false)
 		w.dropLease(c.RunID)
 	}
 }
