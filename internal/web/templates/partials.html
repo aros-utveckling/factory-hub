@@ -1,7 +1,7 @@
 {{define "problems"}}{{if .}}<div class="alert alert--danger" role="alert">{{icon "alert-circle"}}<div>{{range .}}<div>{{.}}</div>{{end}}</div></div>{{end}}{{end}}
 {{define "state"}}<span class="badge{{if eq . "approved" "done"}} badge--success{{else if eq . "draft" "ready" "running"}} badge--accent{{else if eq . "failed"}} badge--danger{{end}}">{{.}}</span>{{end}}
 {{define "result"}}<span class="badge{{if eq . "pass"}} badge--success{{else}} badge--danger{{end}}">{{.}}</span>{{end}}
-{{define "progress"}}<span class="badge badge--warning">{{.}}</span>{{end}}
+{{define "progress"}}<span class="badge{{if eq . "verified"}} badge--success{{else if eq . "failing"}} badge--danger{{else}} badge--warning{{end}}">{{.}}</span>{{end}}
 {{define "version"}}
 <div class="req-text">{{.Text}}</div>
 <p class="muted">Priority {{.Priority}}</p>
