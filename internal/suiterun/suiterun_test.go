@@ -1,0 +1,119 @@
+package suiterun_test
+
+import (
+	"encoding/xml"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+type result struct {
+	Suites []struct {
+		Name  string `xml:"name,attr"`
+		Cases []struct {
+			Name    string  `xml:"name,attr"`
+			Failure *string `xml:"failure"`
+			Skipped *string `xml:"skipped"`
+		} `xml:"testcase"`
+	} `xml:"testsuite"`
+}
+
+func readXML(t *testing.T, path string) result {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r result
+	if err := xml.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// runSample runs scripts/test-results.sh on a sample and returns the exit
+// code and the results folder.
+func runSample(t *testing.T, sample string) (int, string) {
+	t.Helper()
+	out := t.TempDir()
+	script, _ := filepath.Abs("../../scripts/test-results.sh")
+	dir, _ := filepath.Abs(filepath.Join("testdata", sample))
+	cmd := exec.Command(script, dir)
+	cmd.Env = append(os.Environ(), "FACTORY_RESULTS="+out)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode(), out
+		}
+		t.Fatalf("%v\n%s", err, b)
+	}
+	return 0, out
+}
+
+var t10 = regexp.MustCompile(`\bT10\b`)
+
+func suiteCase(t *testing.T, out string) (failure *string, found bool) {
+	t.Helper()
+	for _, s := range readXML(t, filepath.Join(out, "suite.xml")).Suites {
+		for _, c := range s.Cases {
+			if t10.MatchString(c.Name) {
+				return c.Failure, true
+			}
+		}
+	}
+	return nil, false
+}
+
+func names(t *testing.T, out string) string {
+	t.Helper()
+	var all []string
+	for _, s := range readXML(t, filepath.Join(out, "go-test.xml")).Suites {
+		for _, c := range s.Cases {
+			all = append(all, c.Name)
+		}
+	}
+	return strings.Join(all, "\n")
+}
+
+func TestSuiteRun(t *testing.T) {
+	t.Run("T1: all tests pass, so the suite passes", func(t *testing.T) {
+		code, out := runSample(t, "allpass")
+		if code != 0 {
+			t.Fatalf("exit code %d, want 0", code)
+		}
+		got := names(t, out)
+		for _, want := range []string{"TestNumbered/T5:_adds", "TestNumbered/T6:_subtracts", "TestUntagged"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("no case %q in:\n%s", want, got)
+			}
+		}
+		f, found := suiteCase(t, out)
+		if !found {
+			t.Fatal("no T10 case")
+		}
+		if f != nil {
+			t.Errorf("T10 case failed: %s", *f)
+		}
+	})
+	t.Run("T2: a test without a T number fails the suite", func(t *testing.T) {
+		code, out := runSample(t, "untagged-fail")
+		if code == 0 {
+			t.Fatal("exit code 0, want non-zero")
+		}
+		got := names(t, out)
+		for _, want := range []string{"TestNumbered/T5:_adds", "TestUntaggedBreaks"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("no case %q in:\n%s", want, got)
+			}
+		}
+		f, found := suiteCase(t, out)
+		if !found || f == nil {
+			t.Fatalf("T10 case should fail (found=%v)", found)
+		}
+		if !strings.Contains(*f, "TestUntaggedBreaks") {
+			t.Errorf("failure log does not name the test: %s", *f)
+		}
+	})
+}
