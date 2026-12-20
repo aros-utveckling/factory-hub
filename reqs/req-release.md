@@ -1,0 +1,96 @@
+# Release, deploy and worker update
+
+## Scope
+
+- In: the Release page, `release` tasks, recipes, going back, the worker's update of itself, and `factory-swap`.
+- In: protected files the human may approve (`never` and `ask` lists). They extend WK-43 in `req-worker-build.md`.
+- Shared terms are in `req-task-queue.md` and `req-worker.md`. Numbers here are RL-n.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Release | One version of a project, made from one base branch commit and named by a new git tag. |
+| Recipe | A project's release steps, kept only in the worker's local settings. |
+| Step | One named program with arguments in a recipe. |
+| Going back | Deploying the release before the one that runs, without a new tag. |
+| Swap program | `factory-swap`: a small program that starts the worker and puts the old worker back if a new one fails. |
+| `never` list | Paths, per project in the local settings, that work must never change. |
+| `ask` list | Paths, per project in the local settings, that epic work may change only with the human's separate approval. |
+
+## Rules
+
+### Release page
+
+- RL-1: Each project must have a Release page. It shows the merged epics and done fixes since the last release, the newest commit the hub knows on the base branch, the newest test run on that commit, a suggested next version and one button, "Tag and deploy".
+- RL-2: The suggested version must be the last release with its patch number raised, or its minor number raised when an epic was merged since. Without a last release the human must type it.
+- RL-3: Only the human must be able to press the button. It must warn, but not stop the human, when the newest test run failed or ran on an older commit.
+- RL-4: The button must create one `release` task for exactly that commit and version. At most one `release` task per project may be unfinished.
+
+### The release task
+
+- RL-5: A `release` task must use no Claude. It must run also when usage is spent, in a pause and while holding back.
+- RL-6: A `release` task must use the worker's work slot and come first in the claim order. A worker allocated to an open writing session must also get it, when it holds no run.
+- RL-7: Only a worker with a local recipe for the task's project must be able to claim it. The claim must name the projects the worker has recipes for.
+- RL-8: The hub must send only the project, the commit, the version, and whether it is going back. Nothing else from the hub may reach a step.
+- RL-9: Before any step, the worker must check, in its own fresh fetch from the project's repo: the version is `X.Y.Z` with whole numbers; for a new release, that no tag of that name exists and the commit is on the base branch; for going back, RL-17. If one fails, the worker must report failure and run no step.
+- RL-10: If a `release` run loses its lease, the task must become `failed`, not `ready`. The hub must still keep the late report.
+
+### Recipes
+
+- RL-11: Recipes must live only in a local file named in the worker's settings, never in a repo or the hub. Neither the hub nor the factory may change it.
+- RL-12: A recipe must match the project by ID and repo. Each step must be a program with fixed arguments, a time limit, and optionally text its output must hold and a rescue command for the human. The only fill-ins are `{version}`, `{commit}` and `{previous}`. No step runs in a shell the worker starts.
+- RL-13: The worker must make and push the tag itself, as the first step of a new release, on exactly the checked commit. It must never move or delete a tag.
+- RL-14: A recipe must have `rollback` steps. If a step after the first deploy step fails, the worker must run them with `{previous}` by itself, then report failure with the reason and the result of the rollback.
+- RL-15: The worker must write each step's result to its state before the next step starts, and send the report when the hub answers again, also after a restart.
+- RL-16: A new project must need only a new recipe in the local file, not new code.
+
+### Going back
+
+- RL-17: Going back must be allowed only to the release just before the one that runs, as the worker last deployed it, and only once in a row. Anything further needs the terminal. The worker must check this itself.
+- RL-18: For a recipe that updates the worker, going back must put the worker back first, then the hub.
+- RL-19: Before each new release, a step must start the previous release of the hub on a copy of the new database and check that it works.
+
+### Worker update
+
+- RL-20: After a successful release of a recipe that updates the worker, the worker must update itself to the same version, when no other run is going. Test runs must wait.
+- RL-21: The worker must build its new self on the host from a clean copy of the tag, with `go build` (not make), `CGO_ENABLED=0`, `GOTOOLCHAIN=local`, `-mod=readonly` and no module downloads. Nothing new must leave the box for it.
+- RL-22: The worker must refuse to update itself if a `never` file of its own project changed since the version it runs, or if it runs a build without a version. It must name the files, and the human then updates by hand.
+- RL-23: The swap program must keep the old worker and start the new one. The new one counts as good only when it has reached the hub with the new version and every box that was ready before is ready again, within 5 minutes. Otherwise the swap program must put the old one back, and the old one must report why.
+- RL-24: The factory must never change the swap program or the recipes. The worker update must never replace the swap program.
+
+### History and pages
+
+- RL-25: Each release must be kept with its version, commit, who pressed, warnings, each step's result and log, the outcome and the rescue command of a failed step. The app must offer no way to edit or delete them.
+- RL-26: The Release page must show each release. The release just before the one that runs must have a "Go back to this version" button, as in RL-17.
+- RL-27: When a release failed, the page must show the failed step's rescue command, ready to copy.
+
+### Protected files with approval
+
+- RL-28: The local settings must split a project's protected paths into a `never` and an `ask` list. A path in both counts as `never`. The old single list counts as `never`.
+- RL-29: A `build` run may change `ask` files on its epic branch. Its success report must list every `ask` file the epic branch changes against the base branch, with its diff.
+- RL-30: The review page must show those files first, with their diffs. Accepting such an epic must need a separate tick for exactly the accepted commit.
+- RL-31: A `merge` run must check the tick again for the commit it merges. Without it, nothing reaches the base branch and the reason names the files.
+- RL-32: A `fix` run must never change `ask` or `never` files. A fix that needs to must report failure and say why. The fix's page must then offer "Start planning from this", which starts a `plan` task for the fix's requirements with that text.
+- RL-33: The prompts of `plan`, `split`, `check`, `build` and `fix` runs must name both lists and say what each means.
+
+## Acceptance checks
+
+Checks use a fake hub, a scratch repo and fake recipe steps. None touches a live system.
+
+| # | Given | When | Then | RL |
+|---|---|---|---|---|
+| R1 | an epic merged and a fix done since release 0.5.1; the newest test run is on an older commit | the human opens the Release page | it lists both, suggests 0.6.0 and warns about the test run, and the button still works | 1, 2, 3 |
+| R2 | a worker without a recipe and one with a recipe that is in a writing session | a `release` task is ready | only the second gets it, before a ready `merge` | 6, 7 |
+| R3 | version `1.2`, an existing tag, a commit not on the base branch | the worker claims each | each fails with the reason and no step runs | 9 |
+| R4 | a check step that reports the old version | the release runs | rollback runs with the previous version and the report says so | 14 |
+| R5 | the worker is killed after the deploy step | it starts again | it reports the kept results | 15 |
+| R6 | releases 0.5.1, 0.6.0 and 0.6.1, with 0.6.1 running | going back to 0.6.0, then to 0.5.1 | the first runs, worker first; the second is refused | 17, 18 |
+| R7 | a new worker that never reaches the hub; then one whose box is not ready | the swap program starts each | after the time limit the old one is back and reports why | 23 |
+| R8 | a `never` file changed between the two versions | the worker would update itself | it refuses and names the file | 22 |
+| R9 | an epic that changes an `ask` file | it is reviewed and accepted, then a new commit comes | the file is shown first; accept needs the tick; the merge checks the tick for the commit | 29, 30, 31 |
+| R10 | a fix that changes an `ask` file | the worker checks the work | nothing is pushed and Claude is told; a fix that reports the need gets the planning button | 32 |
+
+## Open questions
+
+- Should the hub show each worker's lists, read-only, on the worker's page?
