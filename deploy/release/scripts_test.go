@@ -58,3 +58,20 @@ esac
 		})
 	}
 }
+
+// upgrade-check.sh takes the newest timed backup, never another folder in
+// the backups, such as a copy fetched from the NAS.
+func TestUpgradeCheckTakesTheNewestTimedBackup(t *testing.T) {
+	home := t.TempDir()
+	for _, d := range []string{"20261219T010000Z", "20261220T144249Z", "nas-2026-12-18"} {
+		dir := filepath.Join(home, "backups", "factory-hub", d)
+		os.MkdirAll(dir, 0o700)
+		os.WriteFile(filepath.Join(dir, "factory-hub.db"), []byte("x"), 0o600)
+	}
+	cmd := exec.Command("./upgrade-check.sh", filepath.Join(home, "no-repo"), "0.5.1", "HEAD")
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	out, _ := cmd.CombinedOutput()
+	if !strings.Contains(string(out), "copy of "+filepath.Join(home, "backups", "factory-hub", "20261220T144249Z")) {
+		t.Fatalf("output:\n%s", out)
+	}
+}

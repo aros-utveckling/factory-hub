@@ -13,7 +13,8 @@
 set -euo pipefail
 repo="$1" previous="$2" commit="$3"
 here="$(cd "$(dirname "$0")" && pwd)"
-backup="$(ls -1d "$HOME"/backups/factory-hub/*/ 2>/dev/null | sort | tail -1)"
+# Only timed backups (<UTC time>Z), never other folders such as a NAS copy.
+backup="$(ls -1d "$HOME"/backups/factory-hub/2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z/ 2>/dev/null | sort | tail -1)"
 [[ -n "$backup" && -f "$backup/factory-hub.db" ]] || { echo "no backup in ~/backups/factory-hub/; run the backup step first"; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
