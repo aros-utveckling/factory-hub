@@ -3,6 +3,7 @@ package worker_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,6 +62,7 @@ func (e *releaseEnv) writeRecipe(extraSteps []map[string]any) {
 	)
 	rec := map[string]any{"projects": []any{map[string]any{
 		"project_id": e.pid, "repo": e.repo, "dir": e.steps,
+		"running": step("which version runs", []string{filepath.Join(e.steps, "check.sh")}, map[string]any{"rescue": "ask the hub"}),
 		"steps": steps,
 		"rollback": []any{
 			step("deploy", []string{filepath.Join(e.steps, "deploy.sh"), "{previous}"}, nil),
@@ -120,7 +122,7 @@ func TestR2_ReleaseRunsAndTags(t *testing.T) {
 	if r.Outcome != "success" || r.TaskState != store.TaskDone {
 		t.Fatalf("release %+v\n%s", r, e.log.String())
 	}
-	if got := strings.Join(stepNames(r), " "); got != "tag 0.6.0:pass deploy:pass check:pass" {
+	if got := strings.Join(stepNames(r), " "); got != "which version runs:pass tag 0.6.0:pass deploy:pass check:pass" {
 		t.Errorf("steps %s", got)
 	}
 	if tag := strings.TrimSpace(gitIn(t, e.repo, "rev-parse", "0.6.0^{commit}")); tag != head {
@@ -195,7 +197,7 @@ func TestR4_FailedCheckGoesBack(t *testing.T) {
 	if r.Outcome != "failure" || r.TaskState != store.TaskFailed || !strings.Contains(r.Summary, "went back to 0.5.1") {
 		t.Fatalf("release %+v", r)
 	}
-	if got := strings.Join(stepNames(r), " "); got != "tag 0.6.0:pass deploy:pass check:fail go back: deploy:pass go back: check:pass" {
+	if got := strings.Join(stepNames(r), " "); got != "which version runs:pass tag 0.6.0:pass deploy:pass check:fail go back: deploy:pass go back: check:pass" {
 		t.Errorf("steps %s", got)
 	}
 	if e.running() != "0.5.1" || r.Rescue != "look at 0.6.0" {
@@ -245,7 +247,7 @@ func TestR6_GoBackOnceOnly(t *testing.T) {
 	if r.Outcome != "success" || !r.GoingBack || e.running() != "0.5.1" {
 		t.Fatalf("going back: %+v, running %q", r, e.running())
 	}
-	if got := strings.Join(stepNames(r), " "); got != "go back: deploy:pass go back: check:pass" {
+	if got := strings.Join(stepNames(r), " "); got != "which version runs:pass go back: deploy:pass go back: check:pass" {
 		t.Errorf("steps %s", got)
 	}
 	page, _ = e.st.Release(e.pid)
@@ -256,5 +258,74 @@ func TestR6_GoBackOnceOnly(t *testing.T) {
 	tid := e.goBackTask("0.5.1")
 	if r := e.waitReported(tid); r.Outcome != "failure" || !strings.Contains(r.Summary, "going back further needs the terminal") {
 		t.Errorf("second go back: %+v", r)
+	}
+}
+
+func (e *releaseEnv) setCheck(script string) {
+	e.t.Helper()
+	if err := os.WriteFile(filepath.Join(e.steps, "check.sh"), []byte(script), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// RL-12: a failed first release made its tag; the next release must go
+// back to what really runs, not to the highest tag.
+func TestR11_PreviousAfterAFailedReleaseWithItsTag(t *testing.T) {
+	e := newReleaseEnv(t, stuckCheck)
+	e.start(e.config(worker.EnvRecipes, e.recipes))
+	first := e.startRelease("0.6.0", e.head())
+	if r := e.waitReported(first); r.Outcome != "failure" || e.running() != "0.5.1" {
+		t.Fatalf("first release %+v, running %q", r, e.running())
+	}
+	gitIn(t, e.repo, "rev-parse", "0.6.0") // its tag was made
+	// The next one deploys, then its check fails: the rollback must deploy
+	// 0.5.1, which runs, not 0.6.0, which never ran.
+	second := e.startRelease("0.6.1", e.head())
+	r := e.waitReported(second)
+	if r.Outcome != "failure" || !strings.Contains(r.Summary, "went back to 0.5.1") || e.running() != "0.5.1" {
+		t.Fatalf("second release %+v, running %q", r, e.running())
+	}
+}
+
+// RL-12, RL-17: a version deployed by hand after this worker's release is
+// what runs: the next release goes back to it, and going back to the
+// release before the worker's own is refused.
+func TestR11_VersionDeployedByHand(t *testing.T) {
+	e := newReleaseEnv(t, goodCheck)
+	e.start(e.config(worker.EnvRecipes, e.recipes))
+	if r := e.waitReported(e.startRelease("0.6.0", e.head())); r.Outcome != "success" {
+		t.Fatalf("first release %+v", r)
+	}
+	// By hand: tag 0.6.1 and deploy it.
+	gitIn(t, e.repo, "tag", "-a", "0.6.1", "-m", "Release 0.6.1")
+	os.WriteFile(filepath.Join(e.steps, "running"), []byte("0.6.1"), 0o644)
+
+	back := e.goBackTask("0.5.1")
+	if r := e.waitReported(back); r.Outcome != "failure" || !strings.Contains(r.Summary, "0.6.1 runs now, not 0.6.0") || e.running() != "0.6.1" {
+		t.Fatalf("going back %+v, running %q", r, e.running())
+	}
+	r := e.waitReported(e.startRelease("0.6.2", e.head()))
+	if r.Outcome != "success" || r.Previous != "0.6.1" {
+		t.Fatalf("release after the hand deploy %+v", r)
+	}
+}
+
+// RL-12: when the project can't say which version runs, or that version
+// has no tag, nothing runs: no tag, no deploy.
+func TestR11_UnknownRunningVersionRefuses(t *testing.T) {
+	e := newReleaseEnv(t, "#!/bin/sh\necho ok\n")
+	e.start(e.config(worker.EnvRecipes, e.recipes))
+	r := e.waitReported(e.startRelease("0.6.0", e.head()))
+	if r.Outcome != "failure" || !strings.Contains(r.Summary, "exactly one version") || e.running() != "0.5.1" {
+		t.Fatalf("no version: %+v, running %q", r, e.running())
+	}
+	e.setCheck(goodCheck)
+	os.WriteFile(filepath.Join(e.steps, "running"), []byte("0.5.9"), 0o644)
+	r = e.waitReported(e.startRelease("0.6.1", e.head()))
+	if r.Outcome != "failure" || !strings.Contains(r.Summary, "0.5.9 runs now, but it has no tag") || e.running() != "0.5.9" {
+		t.Fatalf("no tag: %+v, running %q", r, e.running())
+	}
+	if out, _ := exec.Command("git", "-C", e.repo, "tag", "--list", "0.6.*").Output(); len(out) != 0 {
+		t.Errorf("tags were made: %s", out)
 	}
 }

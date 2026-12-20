@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -116,7 +115,7 @@ func (w *Worker) handleRelease(ctx, runCtx context.Context, c *Claim) {
 	}
 	if why := w.checkRelease(runCtx, repo, c, st); why != "" {
 		w.logf("run %d: release refused: %s", c.RunID, why)
-		w.finishRelease(ctx, st, "failure", "Nothing ran: "+why, "")
+		w.finishRelease(ctx, st, "failure", "Nothing changed: "+why, "")
 		return
 	}
 	st.Phase = phaseSteps
@@ -162,6 +161,7 @@ func (w *Worker) checkRelease(ctx context.Context, repo string, c *Claim, st *re
 		return "could not read the repo's tags: " + cleanErr(err)
 	}
 	dep := w.deployed()[st.ProjectID]
+	rc := w.recipes.recipeFor(st.ProjectID, st.Repo)
 	if st.GoingBack {
 		switch {
 		case dep == nil:
@@ -176,6 +176,13 @@ func (w *Worker) checkRelease(ctx context.Context, repo string, c *Claim, st *re
 		if sha, err := w.gitOut(ctx, repo, "rev-parse", "--verify", "refs/tags/"+st.Version+"^{commit}"); err != nil || sha != st.Commit {
 			return fmt.Sprintf("the tag %s is not on commit %s", st.Version, st.Commit)
 		}
+		running, _, why := w.runningVersion(ctx, st, rc, repo)
+		if why != "" {
+			return why
+		}
+		if running != dep.Version {
+			return fmt.Sprintf("%s runs now, not %s, which this worker deployed; going back needs the terminal", running, dep.Version)
+		}
 		st.Previous = st.Version
 		return ""
 	}
@@ -189,22 +196,14 @@ func (w *Worker) checkRelease(ctx context.Context, repo string, c *Claim, st *re
 	if _, err := w.gitOut(ctx, repo, "merge-base", "--is-ancestor", st.Commit, "refs/remotes/origin/"+base); err != nil {
 		return fmt.Sprintf("the commit %s is not on the base branch %s", st.Commit, base)
 	}
-	if dep != nil && versionRe.MatchString(dep.Version) {
-		st.Previous = dep.Version
-	} else {
-		st.Previous = highestBelow(tags, st.Version)
+	running, sha, why := w.runningVersion(ctx, st, rc, repo)
+	if why != "" {
+		return why
 	}
-	if st.Previous == "" {
-		return "there is no earlier release to go back to if the deploy fails; make the first release by hand"
+	if !lessVersion(running, st.Version) {
+		return fmt.Sprintf("%s is not newer than %s, which runs now", st.Version, running)
 	}
-	if !lessVersion(st.Previous, st.Version) {
-		return fmt.Sprintf("%s is not newer than %s, which runs now", st.Version, st.Previous)
-	}
-	sha, err := w.gitOut(ctx, repo, "rev-parse", "--verify", "refs/tags/"+st.Previous+"^{commit}")
-	if err != nil {
-		return fmt.Sprintf("the tag %s of the release that runs now is not in the repo", st.Previous)
-	}
-	st.PreviousCommit = sha
+	st.Previous, st.PreviousCommit = running, sha
 	return ""
 }
 
@@ -223,19 +222,41 @@ func (w *Worker) releaseTags(ctx context.Context, repo string) (map[string]bool,
 	return tags, nil
 }
 
-func highestBelow(tags map[string]bool, v string) string {
-	var below []string
-	for t := range tags {
-		if lessVersion(t, v) {
-			below = append(below, t)
-		}
+// runningVersion runs the recipe's running step and returns the version
+// that runs now with its tag's commit, or why it can't be known (RL-12).
+// It never guesses.
+func (w *Worker) runningVersion(ctx context.Context, st *releaseState, rc *Recipe, repo string) (string, string, string) {
+	if rc == nil || rc.Running == nil {
+		return "", "", "the recipe has no running step, so the worker can't tell which version runs now"
 	}
-	sort.Slice(below, func(i, j int) bool { return lessVersion(below[i], below[j]) })
-	if len(below) == 0 {
-		return ""
+	s := *rc.Running
+	if s.Name == "" {
+		s.Name = "which version runs"
 	}
-	return below[len(below)-1]
+	res := w.runStep(ctx, st, s, fills{version: st.Version, commit: st.Commit, repo: repo})
+	if res.Outcome != "pass" {
+		return "", "", fmt.Sprintf("the step %q could not tell which version runs now", s.Name)
+	}
+	found := map[string]bool{}
+	for _, m := range versionInText.FindAllStringSubmatch(res.Log, -1) {
+		found[m[1]] = true
+	}
+	if len(found) != 1 {
+		return "", "", fmt.Sprintf("the step %q must name exactly one version that runs now; it named %d", s.Name, len(found))
+	}
+	var running string
+	for v := range found {
+		running = v
+	}
+	sha, err := w.gitOut(ctx, repo, "rev-parse", "--verify", "refs/tags/"+running+"^{commit}")
+	if err != nil {
+		return "", "", fmt.Sprintf("%s runs now, but it has no tag in the repo, so nothing could go back to it", running)
+	}
+	return running, sha, ""
 }
+
+// versionInText finds X.Y.Z versions in a step's output.
+var versionInText = regexp.MustCompile(`(?:^|[^0-9.])((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:$|[^0-9.])`)
 
 func lessVersion(a, b string) bool {
 	ma, mb := versionRe.FindStringSubmatch(a), versionRe.FindStringSubmatch(b)

@@ -32,8 +32,12 @@ type Recipe struct {
 	// PassEnv names variables of the worker's own environment that steps
 	// get, such as SSH_AUTH_SOCK. Never the worker's token.
 	PassEnv []string `json:"pass_env"`
+	// Running asks the project which version runs now, such as the hub's
+	// health check. Its output must name exactly one version, and that is
+	// {previous}; nothing is guessed from tags (RL-12).
+	Running *Step `json:"running"`
 	// Steps run in order. The worker's own tag step runs before the first
-	// step marked deploy, or first when there is none (RL-13).
+	// step marked deploy or after_tag (RL-13).
 	Steps []Step `json:"steps"`
 	// Rollback runs with {previous} after a failed deploy, and alone when
 	// going back (RL-14, RL-17).
@@ -127,6 +131,15 @@ func (r *Recipes) check() error {
 		}
 		if len(p.Steps) == 0 || len(p.Rollback) == 0 {
 			return fmt.Errorf("%s needs steps and rollback steps (RL-14)", at)
+		}
+		if p.Running == nil {
+			return fmt.Errorf("%s needs a running step that says which version runs now (RL-12)", at)
+		}
+		if err := p.Running.check(at + ".running"); err != nil {
+			return err
+		}
+		if strings.Contains(strings.Join(p.Running.Run, " ")+p.Running.Expect, "{previous}") {
+			return fmt.Errorf("%s.running: {previous} is what this step finds out", at)
 		}
 		for j := range p.Steps {
 			if err := p.Steps[j].check(fmt.Sprintf("%s.steps[%d]", at, j)); err != nil {

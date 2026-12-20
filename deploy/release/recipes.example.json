@@ -8,6 +8,8 @@
       "update_worker": true,
       "go": "/usr/bin/go",
       "rescue": "/home/emkai/src/factory-hub/deploy/release/install-worker.sh {version}",
+      "running": {"name": "which version runs", "run": ["/home/emkai/.local/lib/factory-release/check-health.sh"], "timeout": "1m",
+         "rescue": "ssh 10.13.50.10 curl -fsS http://127.0.0.1:8430/healthz"},
       "steps": [
         {"name": "back up the database", "run": ["/home/emkai/src/home-server/deploy/factory-hub-backup.sh", "-y"], "timeout": "5m",
          "rescue": "cd ~/src/home-server && ./deploy/factory-hub-backup.sh -y"},

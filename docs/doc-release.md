@@ -29,6 +29,7 @@ File: `FACTORY_WORKER_RECIPES`, e.g. `~/.config/factory-worker/recipes.json`. Ex
 |---|---|
 | `project_id`, `repo` | must both match the claim |
 | `dir`, `pass_env` | where steps run; the only env they get (secrets refused) |
+| `running` | asks which version runs now (hub: `check-health.sh`); its one version is `{previous}`, which needs a tag; else nothing runs |
 | `steps`, `rollback` | programs with fixed args; fill-ins `{version}` `{commit}` `{previous}` `{repo}` |
 | step `deploy` | from here on a failure runs `rollback` |
 | step `after_tag` | the tag is made just before the first `after_tag` or `deploy` step |

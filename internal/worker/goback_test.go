@@ -86,7 +86,7 @@ func TestR6_GoBackWorkerRunsTheTargetAlready(t *testing.T) {
 	_, stop := e.runAs(t, "0.6.0", false)
 	defer stop()
 	r := e.waitReported(task)
-	if got := strings.Join(stepNames(r), " "); r.Outcome != "success" || got != "put the worker back to 0.6.0:skipped go back: deploy:pass go back: check:pass" {
+	if got := strings.Join(stepNames(r), " "); r.Outcome != "success" || got != "which version runs:pass put the worker back to 0.6.0:skipped go back: deploy:pass go back: check:pass" {
 		t.Fatalf("release %+v\nsteps %s\n%s", r, got, e.log.String())
 	}
 	if e.running() != "0.6.0" {
@@ -146,7 +146,7 @@ func TestR6_GoBackAfterASkippedUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := e.waitReported(back)
-	if got := strings.Join(stepNames(r), " "); r.Outcome != "success" || got != "put the worker back to 0.5.1:skipped go back: deploy:pass go back: check:pass" {
+	if got := strings.Join(stepNames(r), " "); r.Outcome != "success" || got != "which version runs:pass put the worker back to 0.5.1:skipped go back: deploy:pass go back: check:pass" {
 		t.Fatalf("going back %+v\nsteps %s", r, got)
 	}
 	if e.running() != "0.5.1" {
@@ -193,7 +193,7 @@ func TestR6_WholeGoBackWithFactorySwap(t *testing.T) {
 		r, _ = e.st.ReleaseOf(task)
 		return r != nil && r.ReportedAt != ""
 	})
-	if got := strings.Join(stepNames(r), " "); r.Outcome != "success" || got != "put the worker back to 0.6.0:pass go back: deploy:pass go back: check:pass" {
+	if got := strings.Join(stepNames(r), " "); r.Outcome != "success" || got != "which version runs:pass put the worker back to 0.6.0:pass go back: deploy:pass go back: check:pass" {
 		t.Fatalf("release %+v\nsteps %s\n%s", r, got, out.String())
 	}
 	if e.running() != "0.6.0" {
