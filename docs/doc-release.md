@@ -34,6 +34,7 @@ File: `FACTORY_WORKER_RECIPES`, e.g. `~/.config/factory-worker/recipes.json`. Ex
 | step `deploy` | from here on a failure runs `rollback` |
 | step `after_tag` | the tag is made just before the first `after_tag` or `deploy` step |
 | step `expect`, `retry_for`, `timeout`, `rescue` | output must hold the text; retry until; limit; command shown to the human |
+| step `stop_on_exit` | exit codes that end the retries at once (`wait-image.sh` exits 2 when the build failed) |
 | `update_worker`, `go` | build and swap the worker to the same version after a good release |
 
 Snake gets a release by adding a recipe entry: no code change.

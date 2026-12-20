@@ -124,3 +124,15 @@ func TestExampleRecipeLoads(t *testing.T) {
 		t.Fatalf("recipe %+v", rc)
 	}
 }
+
+// The example's image wait stops at once when the build failed.
+func TestExampleRecipeStopsAFailedImageBuild(t *testing.T) {
+	r, err := loadRecipes("../../deploy/release/recipes.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := r.recipeFor(2, "git@github.com:aros-utveckling/factory-hub.git").Steps[2]
+	if s.Name != "wait for the image" || len(s.StopOnExit) != 1 || s.StopOnExit[0] != 2 {
+		t.Fatalf("step %+v", s)
+	}
+}

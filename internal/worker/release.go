@@ -428,7 +428,17 @@ func (w *Worker) runStep(ctx context.Context, st *releaseState, s Step, f fills)
 			w.logf("run %d: release step %q stopped: the worker is stopping", st.RunID, s.Name)
 			return res
 		}
-		if !time.Now().Before(deadline) {
+		final := false
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			for _, c := range s.StopOnExit {
+				final = final || ee.ExitCode() == c
+			}
+		}
+		if final {
+			fmt.Fprintf(&log, "\nexit code %d means this step failed for good: no more tries", ee.ExitCode())
+		}
+		if final || !time.Now().Before(deadline) {
 			res.Outcome = "fail"
 			res.Rescue = f.apply(s.Rescue)
 			break

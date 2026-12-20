@@ -329,3 +329,21 @@ func TestR11_UnknownRunningVersionRefuses(t *testing.T) {
 		t.Errorf("tags were made: %s", out)
 	}
 }
+
+// A step whose exit code says it failed for good, like a failed image
+// build, ends at once even with a long retry_for; nothing is deployed.
+func TestR13_StopOnExitEndsRetriesAtOnce(t *testing.T) {
+	e := newReleaseEnv(t, goodCheck)
+	os.WriteFile(filepath.Join(e.steps, "image.sh"), []byte("#!/bin/sh\necho 'the image build failed'\nexit 2\n"), 0o755)
+	e.writeRecipe([]map[string]any{{"name": "wait for the image", "run": []string{filepath.Join(e.steps, "image.sh")}, "timeout": "1m",
+		"retry_for": "30m", "after_tag": true, "stop_on_exit": []int{2}, "rescue": "look at the build"}})
+	e.start(e.config(worker.EnvRecipes, e.recipes))
+	started := time.Now()
+	r := e.waitReported(e.startRelease("0.6.0", e.head()))
+	if r.Outcome != "failure" || r.Rescue != "look at the build" || e.running() != "0.5.1" || time.Since(started) > 20*time.Second {
+		t.Fatalf("release %+v after %s, running %q", r, time.Since(started), e.running())
+	}
+	if last := r.Steps[len(r.Steps)-1]; last.Name != "wait for the image" || !strings.Contains(last.Log, "failed for good") || strings.Contains(last.Log, "try 2") {
+		t.Errorf("last step %+v", last)
+	}
+}

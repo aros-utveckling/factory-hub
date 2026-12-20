@@ -73,6 +73,9 @@ type Step struct {
 	// the image it starts. The tag is made just before the first step
 	// marked deploy or after_tag (RL-13).
 	AfterTag bool `json:"after_tag"`
+	// StopOnExit are exit codes that mean the step failed for good, such
+	// as a failed image build: no more tries, whatever retry_for says.
+	StopOnExit []int `json:"stop_on_exit"`
 	// Rescue is the command the human runs when this step failed (RL-27).
 	Rescue string `json:"rescue"`
 
@@ -184,6 +187,11 @@ func (s *Step) check(at string) error {
 	}
 	if s.retryFor, err = durationOr(s.RetryFor, 0); err != nil || s.retryFor < 0 || s.retryFor > time.Hour {
 		return fmt.Errorf("%s: retry_for %q must be a duration of at most 1h", at, s.RetryFor)
+	}
+	for _, c := range s.StopOnExit {
+		if c < 1 || c > 255 {
+			return fmt.Errorf("%s: stop_on_exit %d must be an exit code from 1 to 255", at, c)
+		}
 	}
 	return nil
 }

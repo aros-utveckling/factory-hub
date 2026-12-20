@@ -15,7 +15,7 @@
          "rescue": "cd ~/src/home-server && ./deploy/factory-hub-backup.sh -y"},
         {"name": "upgrade check: the running version on the new database", "run": ["/home/emkai/.local/lib/factory-release/upgrade-check.sh", "{repo}", "{previous}", "{commit}"], "timeout": "10m",
          "rescue": "/home/emkai/.local/lib/factory-release/upgrade-check.sh ~/src/factory-hub {previous} {commit}"},
-        {"name": "wait for the image", "run": ["/home/emkai/.local/lib/factory-release/wait-image.sh", "{version}"], "timeout": "2m", "retry_for": "30m", "after_tag": true,
+        {"name": "wait for the image", "run": ["/home/emkai/.local/lib/factory-release/wait-image.sh", "{version}"], "timeout": "2m", "retry_for": "30m", "stop_on_exit": [2], "after_tag": true,
          "rescue": "gh run list --repo aros-utveckling/factory-hub --workflow release.yml --branch {version}"},
         {"name": "deploy the hub", "run": ["/home/emkai/src/home-server/deploy/factory-hub.sh", "-y"], "env": {"FACTORY_HUB_TAG": "{version}"}, "timeout": "15m", "deploy": true,
          "rescue": "cd ~/src/home-server && FACTORY_HUB_TAG={previous} ./deploy/factory-hub.sh -y"},
