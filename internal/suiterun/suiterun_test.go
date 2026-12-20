@@ -117,3 +117,38 @@ func TestSuiteRun(t *testing.T) {
 		}
 	})
 }
+
+func TestSuiteRunBuildAndPodman(t *testing.T) {
+	t.Run("T3: the code does not build", func(t *testing.T) {
+		code, out := runSample(t, "nobuild")
+		if code == 0 {
+			t.Fatal("exit code 0, want non-zero")
+		}
+		f, found := suiteCase(t, out)
+		if !found || f == nil {
+			t.Fatalf("T10 case should fail (found=%v)", found)
+		}
+		for _, want := range []string{"Build errors:", "nobuild/bad", "undefined"} {
+			if !strings.Contains(*f, want) {
+				t.Errorf("failure log lacks %q: %s", want, *f)
+			}
+		}
+	})
+	t.Run("T4: podman skips are listed but do not fail", func(t *testing.T) {
+		code, out := runSample(t, "podman-only")
+		if code != 0 {
+			t.Fatalf("exit code %d, want 0", code)
+		}
+		f, found := suiteCase(t, out)
+		if !found {
+			t.Fatal("no T10 case")
+		}
+		if f != nil {
+			t.Fatalf("T10 case failed: %s", *f)
+		}
+		b, _ := os.ReadFile(filepath.Join(out, "suite.xml"))
+		if !strings.Contains(string(b), "TestNeedsPodman") || !strings.Contains(string(b), "Skipped, podman missing:") {
+			t.Errorf("log does not list the skip:\n%s", b)
+		}
+	})
+}

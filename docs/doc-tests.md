@@ -41,3 +41,14 @@ flowchart LR
 | `triage` | `fixes`: `title`, `brief`, `criteria`, `priority`, `tests`, `capabilities`. `add_to`: `task`, `tests` (an unfinished fix). `not_fixed`: `test`, `reason`. Each test once. |
 | `fix` | as build: `commit` on the base branch or `skip_reason`, `comment_answers`, `task_change`, `test_command`; plus `changed_tests`: `test`, `reason` |
 | `merge` | adds `with_claude`; true, or left out by a 0.4.0 worker, starts a test run |
+
+## The whole suite as one command (T10)
+
+Run `FACTORY_RESULTS=dir scripts/test-results.sh [project dir]` (no network). It runs `go test -json ./...` and writes to `dir`:
+
+| File | Holds |
+|---|---|
+| `go-test.xml` | one case per Go test and subtest |
+| `suite.xml` | one case, `T10: the whole test suite passes` |
+
+The T10 case fails if a test failed (with or without a T number), a package does not build, or a package fails without a failing test (a panic, a timeout). Its log lists "Failed tests:", "Build errors:" and "Failed packages:". A test skipped with "podman" in its message does not fail the suite; it is listed under "Skipped, podman missing:" (in the failure, or in the log of a passing case). Exit code: 0 pass, 1 fail, 2 if `FACTORY_RESULTS` is unset.
