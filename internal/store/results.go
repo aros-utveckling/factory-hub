@@ -79,7 +79,7 @@ func (s *Store) RecordHumanResult(projectID, reqNumber, testNumber int64, result
 func lastMergeCommit(q querier, projectID int64) (string, error) {
 	var c string
 	err := q.QueryRow(`SELECT r.commit_sha FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix', 'test') AND r.outcome = 'success' AND r.commit_sha <> ''
+		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix', 'test') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.review = ''
 		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, projectID).Scan(&c)
 	if err == sql.ErrNoRows {
 		return "", nil

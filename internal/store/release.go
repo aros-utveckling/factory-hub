@@ -159,7 +159,7 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 	}
 	// RL-1: what reached the base branch since the last release, by time.
 	rows, err := s.db.Query(`SELECT t.id, t.kind, r.commit_sha, r.summary, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.ended_at > ?
+		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.review = '' AND r.ended_at > ?
 		ORDER BY r.ended_at DESC, r.id DESC`, projectID, since)
 	if err != nil {
 		return nil, err
@@ -187,7 +187,7 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 	// released or not, or a newer test run, which runs on the newest commit
 	// (WK-53) and so also sees commits pushed by hand.
 	if err := s.db.QueryRow(`SELECT r.commit_sha, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> ''
+		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.review = ''
 		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, projectID).Scan(&p.Head, &p.HeadAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}

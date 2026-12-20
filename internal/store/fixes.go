@@ -387,7 +387,7 @@ func (s *Store) triageContext(task Task) (*TriageContext, error) {
 		}
 	}
 	rows, err := s.db.Query(`SELECT t.id, t.kind, r.commit_sha, r.summary, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.ended_at > ?
+		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.review = '' AND r.ended_at > ?
 		ORDER BY r.ended_at, r.id`, task.ProjectID, since)
 	if err != nil {
 		return nil, err

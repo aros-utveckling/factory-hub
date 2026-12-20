@@ -281,3 +281,40 @@ func TestR10_FixNeedingPlanningStopsAtOnce(t *testing.T) {
 		t.Fatalf("plan tasks %+v", plans)
 	}
 }
+
+// RL-31: a merge that went back to review reached nothing: it is not on
+// the Release page, not its newest commit, and not in a triage claim.
+func TestR12_MergeBackToReviewIsNotMerged(t *testing.T) {
+	s := newTestedSetup(t)
+	s.clk.Advance(time.Second)
+	e, last := s.builtEpic("Menu")
+	s.accept(e, last)
+	why := "Back to review: ask files are not as approved."
+	s.clk.Advance(time.Second)
+	s.accepted(s.claimNew("merge"), fakeworker.Report{Outcome: "success", Summary: why, Commit: "mmmm0001",
+		Review: &fakeworker.Review{Reason: why, AskFiles: []fakeworker.AskFile{{Path: "reqs/req-x.md", Diff: "+x"}}}})
+	page, err := s.st.Release(s.pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Head == "mmmm0001" {
+		t.Errorf("the Release page's newest commit is the merge that went back to review")
+	}
+	for _, m := range page.Merged {
+		if m.Commit == "mmmm0001" {
+			t.Errorf("the Release page lists the merge that went back to review: %+v", m)
+		}
+	}
+	s.clk.Advance(time.Second)
+	s.runTests(results(1, "fail", 2, "pass")...)
+	tr := decode(t, s.claimKind("triage").Triage)
+	merged, _ := tr["merged_since"].([]any)
+	if len(merged) == 0 {
+		t.Fatalf("triage claim without merges: %v", tr)
+	}
+	for _, m := range merged {
+		if m.(map[string]any)["commit"] == "mmmm0001" {
+			t.Errorf("the triage claim lists the merge that went back to review")
+		}
+	}
+}
