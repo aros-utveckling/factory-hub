@@ -169,7 +169,6 @@ func protectedPath(f string) bool {
 	return false
 }
 
-
 // protectRules tells Claude both lists and what each means for its kind
 // of run (RL-33).
 func protectRules(pb *ProjectBox, kind string) string {

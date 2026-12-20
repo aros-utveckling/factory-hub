@@ -38,7 +38,7 @@ type Release struct {
 	Previous       string
 	PreviousCommit string
 	TaskState      string
-	Steps      []ReleaseStep
+	Steps          []ReleaseStep
 }
 
 // ReleaseStep is one step's result (RL-25).
