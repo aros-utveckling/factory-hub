@@ -59,6 +59,10 @@ type epicData struct {
 	RoundLimit int
 	Work       store.EpicWork   // build tasks' outcomes (TQ-37, TQ-63)
 	Merge      *store.MergeWork // the merge task, once accepted
+	// AskCommit and AskFiles are the ask files the last build commit
+	// changes; review shows them first (RL-30).
+	AskCommit string
+	AskFiles  []store.AskFileInput
 	// Changes links to the epic's changes on GitHub, by commit, so it keeps
 	// working once the branch is merged; empty for other hosts (TQ-37).
 	Changes string
@@ -102,7 +106,9 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 						if data.Names, err = s.store.ActorNames(); err == nil {
 							if limits, err = s.store.Limits(); err == nil {
 								if data.Work, err = s.store.EpicWork(e.ID); err == nil {
-									data.Merge, err = s.store.EpicMerge(e.ID)
+									if data.Merge, err = s.store.EpicMerge(e.ID); err == nil {
+										data.AskCommit, data.AskFiles, err = s.store.EpicAskFiles(e.ID)
+									}
 								}
 							}
 						}
@@ -294,7 +300,7 @@ func rejectEpic(st *store.Store, id int64, r *http.Request, who string) error {
 }
 
 func acceptEpic(st *store.Store, id int64, r *http.Request, who string) error {
-	return st.AcceptEpic(id, r.PostFormValue("commit"), who)
+	return st.AcceptEpicAsk(id, r.PostFormValue("commit"), r.PostFormValue("ask_ok"), who)
 }
 
 func sendBackEpic(st *store.Store, id int64, r *http.Request, who string) error {

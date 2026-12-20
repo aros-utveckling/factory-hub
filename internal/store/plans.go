@@ -27,6 +27,8 @@ type PlanContext struct {
 	Others   []Requirement
 	Epics    []Epic
 	Rejected []RejectedEpic
+	// Note is the text a plan started from a fix carries (RL-32).
+	Note string
 }
 
 // RejectedEpic is a rejected epic with the human's feedback.
@@ -146,7 +148,7 @@ func (s *Store) planContext(task Task, runID int64) (*PlanContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	pc := &PlanContext{}
+	pc := &PlanContext{Note: task.Brief}
 	for _, r := range all {
 		vid, ok := given[r.Number]
 		if !ok {

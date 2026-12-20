@@ -101,6 +101,10 @@ type claimRequest struct {
 	// Capabilities, when given, narrow the worker's capabilities for this
 	// claim to the ones its boxes have.
 	Capabilities *[]string `json:"capabilities"`
+	// Recipes are the projects the worker has a release recipe for (RL-7).
+	Recipes []int64 `json:"recipes"`
+	// Version is the worker's own version.
+	Version string `json:"version"`
 }
 
 // handleAPIClaim gives the worker a task (200) or "no task" (204). With
@@ -116,7 +120,7 @@ func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	creq := store.ClaimRequest{Kinds: req.Kinds, Reason: req.Reason, Capabilities: req.Capabilities}
+	creq := store.ClaimRequest{Kinds: req.Kinds, Reason: req.Reason, Capabilities: req.Capabilities, Recipes: req.Recipes, Version: req.Version}
 	if req.Until != "" {
 		t, err := time.Parse(time.RFC3339, req.Until)
 		if err != nil {

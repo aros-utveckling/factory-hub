@@ -509,7 +509,7 @@ func (s *Store) SendBackEpic(epicID int64, feedback, who string) error {
 		}
 		e.Cycle++
 		e.State = EpicApproved
-		if _, err := tx.Exec(`UPDATE epics SET cycle = ?, rounds_allowed = ?, accepted_commit = '' WHERE id = ?`, e.Cycle, limits.RoundLimit, e.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE epics SET cycle = ?, rounds_allowed = ?, accepted_commit = '', ask_approved_commit = '' WHERE id = ?`, e.Cycle, limits.RoundLimit, e.ID); err != nil {
 			return err
 		}
 		if _, err := createEpicTask(tx, KindSplit, e, 1, 0, who, now); err != nil {

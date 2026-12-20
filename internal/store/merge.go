@@ -15,6 +15,9 @@ type MergeContext struct {
 	// so the worker can delete their rescue branches after the merge.
 	BuildTasks  []int64
 	Instruction string // TQ-60
+	// AskApproved is the commit whose ask files the human approved, or
+	// empty (RL-31).
+	AskApproved string
 }
 
 // ConflictInput is one conflict a merge run solved, and how (WK-47).
@@ -35,7 +38,15 @@ type Conflict struct {
 // the epic has a newer one, the page was out of date and the accept is
 // refused. The merge uses exactly this commit.
 func (s *Store) AcceptEpic(epicID int64, commit, who string) error {
+	return s.AcceptEpicAsk(epicID, commit, "", who)
+}
+
+// AcceptEpicAsk is AcceptEpic with the separate tick for ask files: when
+// the commit changes ask files, askCommit must be that same commit
+// (RL-30).
+func (s *Store) AcceptEpicAsk(epicID int64, commit, askCommit, who string) error {
 	commit = strings.TrimSpace(commit)
+	askCommit = strings.TrimSpace(askCommit)
 	return s.write(func(tx *sql.Tx) error {
 		e, err := epicByID(tx, epicID)
 		if err != nil {
@@ -54,8 +65,28 @@ func (s *Store) AcceptEpic(epicID int64, commit, who string) error {
 		if commit != last {
 			return conflict(fmt.Sprintf("the page was out of date: the epic's last commit is now %s, not %s. Look at the epic again before you accept it.", last, commit))
 		}
+		var runID int64
+		if err := tx.QueryRow(`SELECT r.id FROM runs r JOIN tasks t ON t.id = r.task_id
+			WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.commit_sha = ?
+			ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, e.ID, commit).Scan(&runID); err != nil {
+			return err
+		}
+		ask, err := askFilesOf(tx, runID)
+		if err != nil {
+			return err
+		}
+		approved := ""
+		if len(ask) > 0 {
+			if askCommit != commit {
+				return conflict(fmt.Sprintf("epic E%d changes %d protected ask files: tick that you approve them for commit %s before you accept", e.Number, len(ask), short(commit)))
+			}
+			approved = commit
+		}
 		now := ts(s.Now())
 		if err := setEpicState(tx, e, EpicAccepted, who, "accepted commit "+commit, now, EpicReview); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE epics SET ask_approved_commit = ? WHERE id = ?`, approved, e.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, commit, e.ID); err != nil {
@@ -85,6 +116,9 @@ func (s *Store) mergeContext(task Task) (*MergeContext, error) {
 		return nil, err
 	}
 	mc := &MergeContext{Epic: e, Commit: e.AcceptedCommit, Instruction: TestScope}
+	if mc.AskApproved, err = askApproved(s.db, e.ID); err != nil {
+		return nil, err
+	}
 	rows, err := s.db.Query(`SELECT id FROM tasks WHERE epic_id = ? AND kind = 'build' ORDER BY id`, e.ID)
 	if err != nil {
 		return nil, err

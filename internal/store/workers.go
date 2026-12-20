@@ -25,6 +25,7 @@ type Worker struct {
 	ClaimKinds  string
 	KindsReason string
 	KindsUntil  string
+	Version     string // the version it last claimed with
 }
 
 // newToken returns a fresh token and the hash that is stored for it. The
@@ -139,7 +140,7 @@ func (s *Store) Worker(id int64) (Worker, error) {
 func (s *Store) Workers() ([]Worker, error) { return s.loadWorkers(0) }
 
 func (s *Store) loadWorkers(id int64) ([]Worker, error) {
-	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at, claim_kinds, kinds_reason, kinds_until FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
+	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at, claim_kinds, kinds_reason, kinds_until, version FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +148,7 @@ func (s *Store) loadWorkers(id int64) ([]Worker, error) {
 	index := map[int64]int{}
 	for rows.Next() {
 		var w Worker
-		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt, &w.ClaimKinds, &w.KindsReason, &w.KindsUntil); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt, &w.ClaimKinds, &w.KindsReason, &w.KindsUntil, &w.Version); err != nil {
 			rows.Close()
 			return nil, err
 		}
