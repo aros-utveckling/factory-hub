@@ -23,6 +23,8 @@ type needsYouData struct {
 	HeldTests []store.HeldTest
 	TestRuns  []store.TestRunNeed
 	Projects  map[int64]string
+	// NeedsPlanning is what a failed fix said it needs, by task (RL-32).
+	NeedsPlanning map[int64]string
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +52,20 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, p := range projects {
 		data.Projects[p.ID] = p.Name
+	}
+	data.NeedsPlanning = map[int64]string{}
+	for _, t := range data.Failed {
+		if t.Kind != store.KindFix {
+			continue
+		}
+		note, err := s.store.FixNeedsPlanning(t.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if note != "" {
+			data.NeedsPlanning[t.ID] = note
+		}
 	}
 	data.Active = "home"
 	render(w, s.homeTmpl, "layout", data)

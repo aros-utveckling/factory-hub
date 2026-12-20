@@ -71,7 +71,7 @@
 - RL-29: A `build` run may change `ask` files on its epic branch. Its success report must list every `ask` file the epic branch changes against the base branch, with its diff.
 - RL-30: The review page must show those files first, with their diffs. Accepting such an epic must need a separate tick for exactly the accepted commit.
 - RL-31: A `merge` run must check the tick again for the commit it merges. Without it, nothing reaches the base branch and the reason names the files. If the base branch moved and, after Claude's merge, an `ask` file is not exactly as in the approved commit, the worker must still run the tests, then push the merged commit to the epic branch, never to the base branch. The epic goes back to review with that commit, its new `ask` diffs and the reason. Accepting it again needs a new tick, and then it merges cleanly.
-- RL-32: A `fix` run must never change `ask` or `never` files. A fix that needs to must report failure and say why. The fix's page must then offer "Start planning from this", which starts a `plan` task for the fix's requirements with that text.
+- RL-32: A `fix` run must never change `ask` or `never` files. A fix that needs to must report failure and say why. Such a fix must not be tried again: it is failed at once and shown in "Needs you" with the planning button. The fix's page must also offer "Start planning from this", which starts a `plan` task for the fix's requirements with that text.
 - RL-33: The prompts of `plan`, `split`, `check`, `build` and `fix` runs must name both lists and say what each means.
 
 ## Acceptance checks

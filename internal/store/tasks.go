@@ -813,6 +813,12 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 					return err
 				}
 			}
+		} else if task.Kind == KindFix && rep.NeedsPlanning != "" {
+			// RL-32: a fix that needs protected files can't succeed by
+			// trying again: it stops at once and waits for the human.
+			if err := failAttempt(tx, task.ID, 1, who, fmt.Sprintf("run %d failed: the fix needs protected files, so it needs planning", runID), ts(now)); err != nil {
+				return err
+			}
 		} else if err := failAttempt(tx, task.ID, limits.AttemptLimit, who, fmt.Sprintf("run %d failed", runID), ts(now)); err != nil {
 			return err
 		}

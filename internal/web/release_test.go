@@ -256,3 +256,28 @@ func TestR12_MergeBackToReview(t *testing.T) {
 		t.Errorf("second merge claim %v", m)
 	}
 }
+
+// RL-32: a fix that reports needs_planning is not tried again: it is
+// failed at once, after one attempt, and "Needs you" offers planning.
+func TestR10_FixNeedingPlanningStopsAtOnce(t *testing.T) {
+	s := newTestedSetup(t)
+	s.runTests(results(1, "fail")...)
+	s.accepted(s.claimKind("triage"), triaged([]fakeworker.Fix{fixFor(1)}))
+	c := s.claimKind("fix")
+	need := "reqs/req-x.md must allow two snakes"
+	s.accepted(c, fakeworker.Report{Outcome: "failure", Summary: "needs a protected file", NeedsPlanning: need})
+	if tk, _ := s.st.Task(c.TaskID); tk.State != store.TaskFailed || tk.FailedAttempts != 1 {
+		t.Fatalf("fix is %s after %d attempts", tk.State, tk.FailedAttempts)
+	}
+	if again, _, _ := s.wk.ClaimKinds(0, fullKinds, "", ""); again != nil && again.TaskID == c.TaskID {
+		t.Fatal("the fix was handed out again")
+	}
+	home := s.get("/").Body.String()
+	if !strings.Contains(home, need) || !strings.Contains(home, `action="/tasks/`+itoa(c.TaskID)+`/plan-from-fix"`) {
+		t.Fatalf("Needs you:\n%s", home)
+	}
+	s.mustPost("/tasks/"+itoa(c.TaskID)+"/plan-from-fix", nil)
+	if plans := s.openOf(store.KindPlan); len(plans) != 1 {
+		t.Fatalf("plan tasks %+v", plans)
+	}
+}
