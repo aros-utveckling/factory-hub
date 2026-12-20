@@ -39,8 +39,8 @@
 ### Recipes
 
 - RL-11: Recipes must live only in a local file named in the worker's settings, never in a repo or the hub. Neither the hub nor the factory may change it.
-- RL-12: A recipe must match the project by ID and repo. Each step must be a program with fixed arguments, a time limit, and optionally text its output must hold and a rescue command for the human. The only fill-ins are `{version}`, `{commit}` and `{previous}`. No step runs in a shell the worker starts.
-- RL-13: The worker must make and push the tag itself, as the first step of a new release, on exactly the checked commit. It must never move or delete a tag.
+- RL-12: A recipe must match the project by ID and repo. Each step must be a program with fixed arguments, a time limit, and optionally text its output must hold and a rescue command for the human. The only fill-ins are `{version}`, `{commit}`, `{previous}` and `{repo}` (the worker's clone). No step runs in a shell the worker starts.
+- RL-13: The worker must make and push the tag itself, on exactly the checked commit, just before the first step marked `deploy` or `after_tag`. Steps before it (backup, upgrade check) run with no tag, so a failed check leaves none. It must never move or delete a tag.
 - RL-14: A recipe must have `rollback` steps. If a step after the first deploy step fails, the worker must run them with `{previous}` by itself, then report failure with the reason and the result of the rollback.
 - RL-15: The worker must write each step's result to its state before the next step starts, and send the report when the hub answers again, also after a restart.
 - RL-16: A new project must need only a new recipe in the local file, not new code.

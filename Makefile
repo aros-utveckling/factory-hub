@@ -20,6 +20,7 @@ build:
 	$(GO) build -ldflags "$(LDFLAGS)" -o "$(BINDIR)/factory-hub" ./cmd/factory-hub
 	# Static, as it also runs inside boxes as box-init.
 	CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o "$(BINDIR)/factory-worker" ./cmd/factory-worker
+	CGO_ENABLED=0 $(GO) build -ldflags "-X main.Version=$(VERSION)" -o "$(BINDIR)/factory-swap" ./cmd/factory-swap
 
 # Local development run: data in ./data, plain-HTTP cookies allowed.
 run: build

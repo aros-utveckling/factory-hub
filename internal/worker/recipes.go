@@ -65,6 +65,10 @@ type Step struct {
 	// Deploy marks the step that changes what runs: a failure from here
 	// on starts the rollback.
 	Deploy bool `json:"deploy"`
+	// AfterTag marks a step that needs the new tag, such as waiting for
+	// the image it starts. The tag is made just before the first step
+	// marked deploy or after_tag (RL-13).
+	AfterTag bool `json:"after_tag"`
 	// Rescue is the command the human runs when this step failed (RL-27).
 	Rescue string `json:"rescue"`
 

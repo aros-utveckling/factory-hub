@@ -252,7 +252,7 @@ func lessVersion(a, b string) bool {
 func (w *Worker) releaseSteps(ctx context.Context, st *releaseState, rc *Recipe, f fills, repo string) bool {
 	tagAt := 0
 	for i, s := range rc.Steps {
-		if s.Deploy {
+		if s.Deploy || s.AfterTag {
 			tagAt = i
 			break
 		}

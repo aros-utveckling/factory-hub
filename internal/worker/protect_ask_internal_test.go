@@ -112,3 +112,15 @@ func TestR10_NeedsPlanningOnlyWithAFailedFix(t *testing.T) {
 		t.Error("a done fix with needs_planning was accepted")
 	}
 }
+
+// The example recipe in deploy/release loads and passes the checks.
+func TestExampleRecipeLoads(t *testing.T) {
+	r, err := loadRecipes("../../deploy/release/recipes.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := r.recipeFor(2, "git@github.com:aros-utveckling/factory-hub.git")
+	if rc == nil || !rc.UpdateWorker || len(rc.Steps) != 5 || !rc.Steps[2].AfterTag || !rc.Steps[3].Deploy {
+		t.Fatalf("recipe %+v", rc)
+	}
+}

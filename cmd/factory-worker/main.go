@@ -86,9 +86,12 @@ Settings, all from the environment:
   %-26s Claude login token for boxes only, from "claude setup-token"
   %-26s full path of the box settings file; without it, no build tasks
   %-26s the podman program (default: podman)
+  %-26s full path of the release recipes file; without it, no releases
+  %-26s set by factory-swap: its folder; without it, no self-update
 
 The worker refuses to start if ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is
 set, or if Claude is not logged in with a subscription.
 `, worker.EnvHubURL, worker.EnvToken, worker.EnvDir, worker.EnvCap5h, worker.EnvCapWeek,
-		worker.EnvRunLimit, worker.EnvModel, worker.EnvClaude, worker.EnvOAuthToken, worker.EnvBoxToken, worker.EnvBoxes, worker.EnvPodman)
+		worker.EnvRunLimit, worker.EnvModel, worker.EnvClaude, worker.EnvOAuthToken, worker.EnvBoxToken, worker.EnvBoxes, worker.EnvPodman,
+		worker.EnvRecipes, worker.EnvSwapDir)
 }
