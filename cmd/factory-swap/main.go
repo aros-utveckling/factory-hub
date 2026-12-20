@@ -236,7 +236,7 @@ func update(dir, version string) error {
 	if err := checkVersion(dir, "next", version); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(dir, "previous")); err != nil {
+	if err := keepSlot(dir, "previous"); err != nil {
 		return err
 	}
 	if err := os.Rename(filepath.Join(dir, "current"), filepath.Join(dir, "previous")); err != nil {
@@ -249,6 +249,32 @@ func update(dir, version string) error {
 	return nil
 }
 
+// keepSlot moves a slot that would be replaced into kept/, under a name
+// with the time and its version. It never overwrites: if that name exists
+// it stops, and nothing changed.
+func keepSlot(dir, slot string) error {
+	if _, err := os.Stat(filepath.Join(dir, slot)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	version := "unknown"
+	if f := strings.Fields(workerVersion(dir, slot)); len(f) >= 2 && f[0] == program {
+		version = strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' || r == '.' {
+				return r
+			}
+			return -1
+		}, f[1])
+	}
+	kept := filepath.Join(dir, "kept", time.Now().UTC().Format("20060102T150405Z")+"-"+slot+"-"+version)
+	if _, err := os.Lstat(kept); err == nil {
+		return fmt.Errorf("%s exists; nothing changed, try again in a second", kept)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "kept"), 0o700); err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(dir, slot), kept)
+}
+
 // restore makes previous/ current again and keeps the one it replaces in
 // failed/. There is no previous afterwards: going back further needs the
 // terminal (RL-17).
@@ -256,7 +282,7 @@ func restore(dir, why, action string) error {
 	if _, err := os.Stat(filepath.Join(dir, "previous", program)); err != nil {
 		return fmt.Errorf("there is no previous worker in %s", filepath.Join(dir, "previous"))
 	}
-	if err := os.RemoveAll(filepath.Join(dir, "failed")); err != nil {
+	if err := keepSlot(dir, "failed"); err != nil {
 		return err
 	}
 	if err := os.Rename(filepath.Join(dir, "current"), filepath.Join(dir, "failed")); err != nil && !errors.Is(err, os.ErrNotExist) {

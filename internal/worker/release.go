@@ -203,8 +203,34 @@ func (w *Worker) checkRelease(ctx context.Context, repo string, c *Claim, st *re
 	if !lessVersion(running, st.Version) {
 		return fmt.Sprintf("%s is not newer than %s, which runs now", st.Version, running)
 	}
+	if _, err := w.gitOut(ctx, repo, "merge-base", "--is-ancestor", sha, st.Commit); err != nil {
+		return fmt.Sprintf("the commit %s does not contain %s (%s), which runs now: releasing it would deploy older code", short(st.Commit), running, short(sha))
+	}
 	st.Previous, st.PreviousCommit = running, sha
 	return ""
+}
+
+// holdsWhole tells whether out holds want as a whole: a version in want
+// never matches a longer one, so "ok 0.6.1" is not in "ok 0.6.10" nor in
+// "ok 0.6.1.0".
+func holdsWhole(out, want string) bool {
+	word := func(c byte) bool {
+		return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	}
+	for from := 0; ; {
+		i := strings.Index(out[from:], want)
+		if i < 0 {
+			return false
+		}
+		i += from
+		end := i + len(want)
+		before := i == 0 || !word(want[0]) || !word(out[i-1]) && !(out[i-1] == '.' && i > 1 && word(out[i-2]))
+		after := end == len(out) || !word(want[len(want)-1]) || !word(out[end]) && !(out[end] == '.' && end+1 < len(out) && word(out[end+1]))
+		if before && after {
+			return true
+		}
+		from = i + 1
+	}
 }
 
 // releaseTags are the repo's tags that are versions.
@@ -407,7 +433,7 @@ func (w *Worker) runStep(ctx context.Context, st *releaseState, s Step, f fills)
 	var log bytes.Buffer
 	for try := 1; ; try++ {
 		out, err := runProgram(ctx, rc.Dir, env, s.timeout, args)
-		ok := err == nil && (expect == "" || strings.Contains(out, expect))
+		ok := err == nil && (expect == "" || holdsWhole(out, expect))
 		if try > 1 {
 			fmt.Fprintf(&log, "\n--- try %d ---\n", try)
 		}
