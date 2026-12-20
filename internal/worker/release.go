@@ -124,9 +124,15 @@ func (w *Worker) handleRelease(ctx, runCtx context.Context, c *Claim) {
 	f := fills{version: st.Version, commit: st.Commit, previous: st.Previous, repo: repo}
 	if st.GoingBack {
 		if rc.UpdateWorker {
-			// RL-18: the worker goes back first, then the hub.
-			w.requestBack(ctx, st, rc)
-			return
+			// RL-18: the worker goes back first, then the hub; never to a
+			// worker older than the target.
+			switch w.workerForGoingBack(ctx, st, rc, repo) {
+			case "back":
+				w.requestBack(ctx, st, rc)
+				return
+			case "stop":
+				return
+			}
 		}
 		w.goBackSteps(ctx, st, rc, f)
 		return

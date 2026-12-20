@@ -157,3 +157,19 @@ func TestR6_BackPutsThePreviousWorkerBack(t *testing.T) {
 		t.Error("a second go back worked without a previous worker")
 	}
 }
+
+// RL-18: going back puts back only exactly the asked version; an older
+// worker in previous/ stays where it is.
+func TestR6_BackRefusesAnotherVersion(t *testing.T) {
+	dir := setup(t, map[string]string{
+		"current":  oldWorker(`{"action":"back","version":"0.5.1"}`),
+		"previous": newWorker("0.4.0", `exit 5`),
+	})
+	code, r := swapRun(t, dir, time.Minute)
+	if code != 3 || r.OK || r.Action != "back" || !strings.Contains(r.Reason, "not version 0.5.1") {
+		t.Fatalf("code %d, result %+v", code, r)
+	}
+	if slotVersion(dir, "current") != "0.6.0" || slotVersion(dir, "previous") != "0.4.0" {
+		t.Errorf("current %s, previous %s", slotVersion(dir, "current"), slotVersion(dir, "previous"))
+	}
+}

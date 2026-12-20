@@ -48,7 +48,7 @@ Snake gets a release by adding a recipe entry: no code change.
 | 5 | `/healthz` from the server must say `ok {version}` | |
 | 6 | worker updates itself | |
 
-Going back: the worker goes back first, then the hub.
+Going back: the worker goes back first, then the hub. Never to an older worker: if it runs the target already, only the hub goes back; if factory-swap keeps exactly the target, that comes back; otherwise nothing changes and the page shows the `install-worker.sh` command.
 
 ## Worker update (factory-swap)
 

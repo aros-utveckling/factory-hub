@@ -7,7 +7,7 @@
       "pass_env": ["HOME", "PATH", "USER", "SSH_AUTH_SOCK", "XDG_RUNTIME_DIR", "DOCKER_HOST"],
       "update_worker": true,
       "go": "/usr/bin/go",
-      "rescue": "See the terminal page in docs: install the worker {version} by hand",
+      "rescue": "/home/emkai/src/factory-hub/deploy/release/install-worker.sh {version}",
       "steps": [
         {"name": "back up the database", "run": ["/home/emkai/src/home-server/deploy/factory-hub-backup.sh", "-y"], "timeout": "5m",
          "rescue": "cd ~/src/home-server && ./deploy/factory-hub-backup.sh -y"},

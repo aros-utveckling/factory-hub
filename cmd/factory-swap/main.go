@@ -201,7 +201,10 @@ func run(ctx context.Context, dir string, trial time.Duration, lg *log.Logger) i
 			os.Remove(filepath.Join(dir, failedFile))
 			onTrial = req.Version
 		case "back":
-			if err := restore(dir, "the worker asked to go back", "back"); err != nil {
+			if err := checkVersion(dir, "previous", req.Version); err != nil {
+				lg.Printf("no going back to %s: %v", req.Version, err)
+				writeResult(dir, result{Action: "back", Version: req.Version, Reason: err.Error()})
+			} else if err := restore(dir, "the worker asked to go back", "back"); err != nil {
 				lg.Printf("could not put the previous worker back: %v", err)
 				writeResult(dir, result{Action: "back", Version: req.Version, Reason: err.Error()})
 			} else {
@@ -213,18 +216,25 @@ func run(ctx context.Context, dir string, trial time.Duration, lg *log.Logger) i
 	}
 }
 
-// update checks next/ and makes it current, keeping current in previous/.
-func update(dir, version string) error {
+// checkVersion makes sure <slot>/factory-worker says exactly version.
+func checkVersion(dir, slot, version string) error {
 	if version == "" || strings.ContainsAny(version, " \n") {
 		return fmt.Errorf("the version %q is not valid", version)
 	}
-	next := filepath.Join(dir, "next", program)
-	out, err := exec.Command(next, "--version").Output()
+	out, err := exec.Command(filepath.Join(dir, slot, program), "--version").Output()
 	if err != nil {
-		return fmt.Errorf("next/%s does not run: %v", program, err)
+		return fmt.Errorf("%s/%s does not run: %v", slot, program, err)
 	}
 	if !strings.HasPrefix(string(out), program+" "+version+" ") {
-		return fmt.Errorf("next/%s says %q, not version %s", program, strings.TrimSpace(string(out)), version)
+		return fmt.Errorf("%s/%s says %q, not version %s", slot, program, strings.TrimSpace(string(out)), version)
+	}
+	return nil
+}
+
+// update checks next/ and makes it current, keeping current in previous/.
+func update(dir, version string) error {
+	if err := checkVersion(dir, "next", version); err != nil {
+		return err
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "previous")); err != nil {
 		return err

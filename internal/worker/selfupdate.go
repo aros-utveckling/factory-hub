@@ -181,10 +181,59 @@ func (w *Worker) buildSelf(ctx context.Context, rc *Recipe, repo string, st *rel
 	return log, nil
 }
 
+// workerForGoingBack decides the worker's part of going back (RL-18):
+// "skip" when it runs the target version already, "back" when
+// factory-swap keeps exactly the target in previous/, else "stop": it has
+// then reported, and nothing was changed.
+func (w *Worker) workerForGoingBack(ctx context.Context, st *releaseState, rc *Recipe, repo string) string {
+	res := w.beginStep(st, "put the worker back to "+st.Version)
+	if version.Version == st.Version {
+		res.Outcome, res.Log = "skipped", "factory-worker "+st.Version+" runs already"
+		w.endStep(st, res)
+		return "skip"
+	}
+	kept := "nothing"
+	if w.cfg.SwapDir != "" {
+		kept = w.keptVersion(ctx)
+		if kept == st.Version {
+			// requestBack records the step.
+			st.Running = ""
+			return "back"
+		}
+	}
+	why := fmt.Sprintf("the worker runs %s and factory-swap keeps %s in previous/, not %s", version.Version, kept, st.Version)
+	if w.cfg.SwapDir == "" {
+		why = fmt.Sprintf("the worker runs %s and was not started by factory-swap", version.Version)
+	}
+	res.Outcome, res.Log = "fail", why+"; nothing was changed"
+	res.Rescue = w.fill(rc.Rescue, st, repo)
+	if res.Rescue == "" {
+		res.Rescue = "factory-swap --status"
+	}
+	w.endStep(st, res)
+	w.finishRelease(ctx, st, "failure", fmt.Sprintf("Going back stopped before anything changed: %s. Install the worker %s by hand, then go back again.", why, st.Version), res.Rescue)
+	return "stop"
+}
+
+// keptVersion is the version of the worker in factory-swap's previous/,
+// or a word saying why there is none.
+func (w *Worker) keptVersion(ctx context.Context) string {
+	prog := filepath.Join(w.cfg.SwapDir, "previous", "factory-worker")
+	if _, err := os.Stat(prog); err != nil {
+		return "no worker"
+	}
+	out, err := runProgram(ctx, filepath.Dir(prog), stepEnv(os.Getenv, nil), time.Minute, []string{prog, "--version"})
+	f := strings.Fields(out)
+	if err != nil || len(f) < 2 || f[0] != "factory-worker" || !versionRe.MatchString(f[1]) {
+		return "a worker that does not say its version"
+	}
+	return f[1]
+}
+
 // requestBack asks factory-swap to put the previous worker back before the
 // hub goes back (RL-18). The old worker then runs the rest.
 func (w *Worker) requestBack(ctx context.Context, st *releaseState, rc *Recipe) {
-	res := w.beginStep(st, "put the worker back")
+	res := w.beginStep(st, "put the worker back to "+st.Version)
 	why := ""
 	if w.cfg.SwapDir == "" {
 		why = "it was not started by factory-swap"
@@ -237,11 +286,14 @@ func (w *Worker) resumeRelease(ctx context.Context) error {
 	case phaseBack:
 		res := StepResult{Name: st.Running, StartedAt: w.clk.Now().UTC().Format(time.RFC3339)}
 		if res.Name == "" {
-			res.Name = "put the worker back"
+			res.Name = "put the worker back to " + st.Version
 		}
 		var sr SwapResult
 		readJSON(filepath.Join(w.cfg.SwapDir, SwapResultFile), &sr)
-		if sr.Action != "back" || !sr.OK {
+		if sr.Action != "back" || !sr.OK || version.Version != st.Version {
+			if sr.Reason == "" || (sr.OK && version.Version != st.Version) {
+				sr.Reason = "factory-worker " + version.Version + " runs, not " + st.Version
+			}
 			res.Outcome, res.Log, res.Rescue = "fail", "factory-swap did not put the previous worker back: "+sr.Reason, "factory-swap --status"
 			w.endStep(&st, res)
 			w.finishRelease(ctx, &st, "failure", "Going back stopped before the hub: the worker could not go back first.", res.Rescue)

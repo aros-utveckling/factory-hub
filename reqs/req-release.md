@@ -48,7 +48,7 @@
 ### Going back
 
 - RL-17: Going back must be allowed only to the release just before the one that runs, as the worker last deployed it, and only once in a row. Anything further needs the terminal. The worker must check this itself.
-- RL-18: For a recipe that updates the worker, going back must put the worker back first, then the hub.
+- RL-18: For a recipe that updates the worker, going back must put the worker back first, then the hub. Going back must never start a worker older than the target. If the worker runs the target already, the worker step is skipped. If the swap program keeps exactly the target as the previous worker, that one is put back; the swap program checks its version too. Otherwise nothing changes, and the report shows the command that installs the target worker by hand.
 - RL-19: Before each new release, a step must start the previous release of the hub on a copy of the new database and check that it works.
 
 ### Worker update
@@ -86,6 +86,7 @@ Checks use a fake hub, a scratch repo and fake recipe steps. None touches a live
 | R4 | a check step that reports the old version | the release runs | rollback runs with the previous version and the report says so | 14 |
 | R5 | the worker is killed after the deploy step | it starts again | it reports the kept results | 15 |
 | R6 | releases 0.5.1, 0.6.0 and 0.6.1, with 0.6.1 running | going back to 0.6.0, then to 0.5.1 | the first runs, worker first; the second is refused | 17, 18 |
+| R6b | 0.6.1 running; the worker runs 0.6.0 / the swap program keeps 0.6.0 / keeps 0.5.1; and a skipped worker update before | going back to 0.6.0 | the worker step is skipped / the kept worker comes back first / nothing changes and the command is shown | 18 |
 | R7 | a new worker that never reaches the hub; then one whose box is not ready | the swap program starts each | after the time limit the old one is back and reports why | 23 |
 | R8 | a `never` file changed between the two versions | the worker would update itself | it refuses and names the file | 22 |
 | R9 | an epic that changes an `ask` file | it is reviewed and accepted, then a new commit comes | the file is shown first; accept needs the tick; the merge checks the tick for the commit | 29, 30, 31 |

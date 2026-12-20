@@ -253,15 +253,7 @@ func TestR6_GoBackOnceOnly(t *testing.T) {
 		t.Errorf("a second go back is offered: %+v", page.GoBackTo)
 	}
 	// The hub is asked anyway: the worker refuses on its own.
-	if _, err := e.st.DB().Exec(`INSERT INTO tasks(kind, project_id, state, priority, created_at) VALUES ('release', ?, 'ready', 3, '2026-12-20T00:00:00.000Z')`, e.pid); err != nil {
-		t.Fatal(err)
-	}
-	var tid int64
-	e.st.DB().QueryRow(`SELECT MAX(id) FROM tasks`).Scan(&tid)
-	commit := strings.TrimSpace(gitIn(t, e.repo, "rev-parse", "0.5.1^{commit}"))
-	if _, err := e.st.DB().Exec(`INSERT INTO releases(project_id, task_id, version, commit_sha, going_back, created_by, created_at) VALUES (?, ?, '0.5.1', ?, 1, 'user:1', '2026-12-20T00:00:00.000Z')`, e.pid, tid, commit); err != nil {
-		t.Fatal(err)
-	}
+	tid := e.goBackTask("0.5.1")
 	if r := e.waitReported(tid); r.Outcome != "failure" || !strings.Contains(r.Summary, "going back further needs the terminal") {
 		t.Errorf("second go back: %+v", r)
 	}
