@@ -75,3 +75,26 @@ func TestUpgradeCheckTakesTheNewestTimedBackup(t *testing.T) {
 		t.Fatalf("output:\n%s", out)
 	}
 }
+
+// check-health.sh drops the build number the image adds, and nothing else.
+func TestCheckHealthDropsTheBuildNumber(t *testing.T) {
+	for answer, want := range map[string]string{
+		"ok 0.6.1.0": "ok 0.6.1", "ok 0.6.10.3": "ok 0.6.10", "ok 0.6.1": "ok 0.6.1", "ok": "ok", "starting": "starting",
+	} {
+		fake := t.TempDir()
+		os.WriteFile(filepath.Join(fake, "ssh"), []byte("#!/bin/sh\necho '"+answer+"'\n"), 0o755)
+		cmd := exec.Command("./check-health.sh")
+		cmd.Env = []string{"PATH=" + fake + ":/usr/bin:/bin"}
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("%q: got %q %v, want %q", answer, out, err, want)
+		}
+	}
+	fake := t.TempDir()
+	os.WriteFile(filepath.Join(fake, "ssh"), []byte("#!/bin/sh\nexit 255\n"), 0o755)
+	cmd := exec.Command("./check-health.sh")
+	cmd.Env = []string{"PATH=" + fake + ":/usr/bin:/bin"}
+	if err := cmd.Run(); err == nil {
+		t.Errorf("a failed ssh passed")
+	}
+}

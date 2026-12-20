@@ -29,11 +29,11 @@ File: `FACTORY_WORKER_RECIPES`, e.g. `~/.config/factory-worker/recipes.json`. Ex
 |---|---|
 | `project_id`, `repo` | must both match the claim |
 | `dir`, `pass_env` | where steps run; the only env they get (secrets refused) |
-| `running` | asks which version runs now (hub: `check-health.sh`); its one version is `{previous}`, which needs a tag; else nothing runs |
+| `running` | asks which version runs now (hub: `check-health.sh`, which drops the image's build number); its one version is `{previous}`, which needs a tag; else nothing runs |
 | `steps`, `rollback` | programs with fixed args; fill-ins `{version}` `{commit}` `{previous}` `{repo}` |
 | step `deploy` | from here on a failure runs `rollback` |
 | step `after_tag` | the tag is made just before the first `after_tag` or `deploy` step |
-| step `expect`, `retry_for`, `timeout`, `rescue` | output must hold the text; retry until; limit; command shown to the human |
+| step `expect`, `retry_for`, `timeout`, `rescue` | output must hold the text (a version only whole: `0.6.1` ≠ `0.6.10`); retry until; limit; command shown to the human |
 | step `stop_on_exit` | exit codes that end the retries at once (`wait-image.sh` exits 2 when the build failed) |
 | `update_worker`, `go` | build and swap the worker to the same version after a good release |
 
