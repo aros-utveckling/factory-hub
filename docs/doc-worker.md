@@ -1,6 +1,6 @@
 # Worker
 
-`factory-worker` claims `write`, `triage`, `plan`, `split`, `check`, `build`, `fix` and `merge` tasks from the hub, and `test` tasks in a second loop, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
+`factory-worker` claims `release`, `write`, `triage`, `plan`, `split`, `check`, `build`, `fix` and `merge` tasks from the hub, and `test` tasks in a second loop, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
 
 Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and `merge` and tells the hub why and until when. A merge that needs no Claude runs anyway; during a pause the worker asks for one each minute. The hub shows this on the Workers page and on the worker's own page. `write`, `triage`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build` and `fix` run in a box, asked for only when a box passed its start check: see the worker build doc, also for `merge` and `test`.
 
@@ -8,7 +8,8 @@ Up to 25 points ahead of the weekly pace it asks for every kind, so planning can
 
 | Step | Command |
 |---|---|
-| Build | `make build`, then copy `bin/factory-worker` to `~/.local/bin/` |
+| Build and install | `deploy/release/install-worker.sh <version> --swap` (from 0.6.0; after that the worker updates itself on each release) |
+| Service | copy `deploy/release/factory-worker.service` to `~/.config/systemd/user/`: it starts `factory-swap`, which starts the worker |
 | Log Claude in (subscription), in its own folder | `CLAUDE_CONFIG_DIR=$HOME/.claude-worker claude auth login`, or `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` |
 | Create the worker on the hub | Workers page: name, projects. Copy the token shown once. |
 | Check | `factory-worker --help` |
@@ -42,6 +43,8 @@ All from the environment.
 | `FACTORY_WORKER_BOX_TOKEN` | none | Claude login for boxes only, from `claude setup-token`; never seen by host runs |
 | `FACTORY_WORKER_BOXES` | none | full path of the box settings file; without it, no `build` |
 | `FACTORY_WORKER_PODMAN` | `podman` | the podman program |
+| `FACTORY_WORKER_RECIPES` | none | full path of the release recipes file; without it, no `release` |
+| `FACTORY_SWAP_DIR` | set by factory-swap | its folder; without it, no self-update |
 
 Remove the box token at claude.ai, Settings, Claude Code, AND log out of all sessions, then make a new one. Revoking a token alone has been reported as unreliable.
 

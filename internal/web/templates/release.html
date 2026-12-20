@@ -37,7 +37,7 @@
       <p class="muted">commit <code>{{.Commit}}</code> · pressed {{when .CreatedAt}} by {{.CreatedBy}} · <a href="/tasks/{{.TaskID}}">task #{{.TaskID}}</a></p>
       {{if .Warnings}}<p class="muted">Warned: {{.Warnings}}</p>{{end}}
       {{if .Summary}}<p>{{.Summary}}</p>{{end}}
-      {{if .Rescue}}<div class="alert alert--danger" role="alert"><p>Fix it in a terminal on the laptop, then look again:</p><input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command"></div>{{end}}
+      {{if .Rescue}}<div class="alert alert--danger" role="alert"><p>Fix it in a terminal on the laptop, then look again. Every terminal command is in <code>docs/doc-rescue.md</code>.</p><input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command"></div>{{end}}
       {{if .Steps}}<div class="table-wrap"><table class="table">
         <thead><tr><th>Step</th><th>Result</th><th>Log</th></tr></thead>
         <tbody>{{range .Steps}}<tr><td data-label="Step">{{.Name}}</td><td data-label="Result">{{template "step" .Outcome}}</td><td data-label="Log">{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}{{if and .Rescue (eq .Outcome "fail")}}<input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command">{{end}}</td></tr>{{end}}</tbody>
