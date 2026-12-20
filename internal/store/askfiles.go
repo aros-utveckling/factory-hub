@@ -46,15 +46,8 @@ func saveAskFiles(tx *sql.Tx, runID int64, files []AskFileInput) error {
 // EpicAskFiles returns the ask files the epic's last build commit changes,
 // with that commit (RL-30). The review page shows them first.
 func (s *Store) EpicAskFiles(epicID int64) (string, []AskFileInput, error) {
-	var runID int64
-	var commit string
-	err := s.db.QueryRow(`SELECT r.id, r.commit_sha FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.epic_id = ? AND t.kind = 'build' AND r.outcome = 'success' AND r.commit_sha <> ''
-		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, epicID).Scan(&runID, &commit)
-	if err == sql.ErrNoRows {
-		return "", nil, nil
-	}
-	if err != nil {
+	runID, commit, err := reviewRun(s.db, epicID)
+	if err != nil || runID == 0 {
 		return "", nil, err
 	}
 	files, err := askFilesOf(s.db, runID)

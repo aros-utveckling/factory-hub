@@ -693,6 +693,9 @@ type Report struct {
 	NeedsPlanning string `json:"needs_planning,omitempty"`
 	// build (RL-29): every ask file the epic branch changes, with its diff.
 	AskFiles []AskFileInput `json:"ask_files,omitempty"`
+	// merge (RL-31): the merge went to the epic branch for review, not to
+	// the base branch, because ask files are not exactly as approved.
+	Review *MergeReview `json:"review,omitempty"`
 	// release (RL-25): each step's result, and the failed step's rescue
 	// command (RL-27).
 	Steps  []ReleaseStep `json:"steps,omitempty"`
@@ -831,6 +834,14 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 		}
 		if task.Kind == KindBuild && rep.Outcome == OutcomeSuccess {
 			if err := saveAskFiles(tx, runID, rep.AskFiles); err != nil {
+				return err
+			}
+		}
+		if task.Kind == KindMerge && rep.Review != nil {
+			if err := saveAskFiles(tx, runID, rep.Review.AskFiles); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE runs SET review = ? WHERE id = ?`, rep.Review.Reason, runID); err != nil {
 				return err
 			}
 		}

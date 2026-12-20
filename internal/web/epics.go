@@ -63,6 +63,8 @@ type epicData struct {
 	// changes; review shows them first (RL-30).
 	AskCommit string
 	AskFiles  []store.AskFileInput
+	// ReviewNote is why the merge came back to review (RL-31), or "".
+	ReviewNote string
 	// Changes links to the epic's changes on GitHub, by commit, so it keeps
 	// working once the branch is merged; empty for other hosts (TQ-37).
 	Changes string
@@ -107,7 +109,9 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 							if limits, err = s.store.Limits(); err == nil {
 								if data.Work, err = s.store.EpicWork(e.ID); err == nil {
 									if data.Merge, err = s.store.EpicMerge(e.ID); err == nil {
-										data.AskCommit, data.AskFiles, err = s.store.EpicAskFiles(e.ID)
+										if data.AskCommit, data.AskFiles, err = s.store.EpicAskFiles(e.ID); err == nil {
+											data.ReviewNote, err = s.store.EpicReviewNote(e.ID)
+										}
 									}
 								}
 							}

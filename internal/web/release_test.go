@@ -219,3 +219,40 @@ func TestR1_SuggestionAfterAFailedRelease(t *testing.T) {
 		t.Fatalf("last %s, suggested %q", page.Last.Version, page.Suggested)
 	}
 }
+
+// RL-31: a merge whose ask files are not as approved comes back: the
+// epic is in review with the merged commit, its new ask diff and why;
+// nothing counts as merged, and accepting again needs the new tick.
+func TestR12_MergeBackToReview(t *testing.T) {
+	s := newPlanSetup(t, 0)
+	e, _ := s.activeEpic("Snake")
+	for i := 0; i < 2; i++ {
+		s.accepted(s.claimBuild(), done("c0ffee"+itoa(int64(i))))
+	}
+	rep := done("c0ffee9")
+	rep.AskFiles = []fakeworker.AskFile{{Path: "reqs/req-x.md", Diff: "-old\n+epic"}}
+	s.accepted(s.claimBuild(), rep)
+	s.mustPost("/epics/"+itoa(e.ID)+"/accept", url.Values{"commit": {"c0ffee9"}, "ask_ok": {"c0ffee9"}})
+	c := s.claimNew("merge")
+	why := "Back to review: the ask files \"reqs/req-x.md\" are not exactly as you approved them."
+	s.accepted(c, fakeworker.Report{Outcome: "success", Summary: why, Commit: "mmmm0001",
+		Review: &fakeworker.Review{Reason: why, AskFiles: []fakeworker.AskFile{{Path: "reqs/req-x.md", Diff: "-old\n+epic and main"}}}})
+	if e = s.epic(e.ID); e.State != store.EpicReview || e.AcceptedCommit != "" {
+		t.Fatalf("epic %s, accepted %q", e.State, e.AcceptedCommit)
+	}
+	if n := len(s.openTests()); n != 0 {
+		t.Errorf("%d test runs started for a merge that reached nothing", n)
+	}
+	page := s.get("/epics/" + itoa(e.ID)).Body.String()
+	if !strings.Contains(page, "Back to review: the ask files") || !strings.Contains(page, "epic and main") || !strings.Contains(page, `name="ask_ok" value="mmmm0001"`) {
+		t.Fatalf("review page:\n%s", page)
+	}
+	if w := s.post("/epics/"+itoa(e.ID)+"/accept", url.Values{"commit": {"mmmm0001"}, "ask_ok": {"c0ffee9"}}); w.Code != http.StatusConflict {
+		t.Errorf("accept with the old tick = %d", w.Code)
+	}
+	s.mustPost("/epics/"+itoa(e.ID)+"/accept", url.Values{"commit": {"mmmm0001"}, "ask_ok": {"mmmm0001"}})
+	m := decode(t, s.claimNew("merge").Merge)
+	if m["commit"] != "mmmm0001" || m["ask_approved_commit"] != "mmmm0001" {
+		t.Errorf("second merge claim %v", m)
+	}
+}

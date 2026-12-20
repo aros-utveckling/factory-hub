@@ -185,7 +185,7 @@ func protectRules(pb *ProjectBox, kind string) string {
 		case "build":
 			b.WriteString("- Ask list: " + ask + ". You may change these only when the task needs it. The human sees every change to them first at review and must approve it separately, so keep such changes small and say why in your summary.\n")
 		case "merge":
-			b.WriteString("- Ask list: " + ask + ". The human approved the epic's changes to these for the accepted commit only. Keep them exactly as in that commit.\n")
+			b.WriteString("- Ask list: " + ask + ". The human approved the epic's changes to these for the accepted commit only. Merge them as you would any file, keeping what both sides meant. If the base branch changed them too, the worker sends your tested merge back to the human for review instead of to the base branch.\n")
 		case "fix":
 			b.WriteString("- Ask list: " + ask + ". A fix may not change these either. If the fix needs to change a file on either list, do not change it: report outcome failed and say in needs_planning which files, what must change and why. The human can then start planning from it.\n")
 		default: // plan, split, check: read-only

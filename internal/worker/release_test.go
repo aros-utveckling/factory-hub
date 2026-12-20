@@ -63,7 +63,7 @@ func (e *releaseEnv) writeRecipe(extraSteps []map[string]any) {
 	rec := map[string]any{"projects": []any{map[string]any{
 		"project_id": e.pid, "repo": e.repo, "dir": e.steps,
 		"running": step("which version runs", []string{filepath.Join(e.steps, "check.sh")}, map[string]any{"rescue": "ask the hub"}),
-		"steps": steps,
+		"steps":   steps,
 		"rollback": []any{
 			step("deploy", []string{filepath.Join(e.steps, "deploy.sh"), "{previous}"}, nil),
 			step("check", []string{filepath.Join(e.steps, "check.sh")}, map[string]any{"expect": "ok {previous}"}),

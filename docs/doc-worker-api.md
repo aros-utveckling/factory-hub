@@ -78,7 +78,7 @@ sequenceDiagram
 
 - Claim: `"release": {"version": "0.6.0", "commit": "<40 hex>", "going_back": false}`. Nothing else: the recipe is local.
 - Report: `steps` (`name`, `outcome` pass/fail/skipped, `log`, `rescue`), `rescue`, and on success `previous` + `previous_commit` (what ran before, for going back). A failure makes the task `failed`; it is never handed out again.
-- Build reports add `ask_files` (`path`, `diff`). A failed fix may add `needs_planning` (text). Merge claims carry `ask_approved_commit`.
+- Build reports add `ask_files` (`path`, `diff`). A failed fix may add `needs_planning` (text). Merge claims carry `ask_approved_commit`. A merge whose ask files are not as approved reports success with its commit on the epic branch and `review` (`reason`, `ask_files`): the epic goes back to review.
 
 ## Report
 

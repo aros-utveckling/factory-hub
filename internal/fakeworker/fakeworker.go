@@ -197,6 +197,8 @@ type Report struct {
 	NeedsPlanning string     `json:"needs_planning,omitempty"`
 	// build: ask files with their diffs (RL-29)
 	AskFiles []AskFile `json:"ask_files,omitempty"`
+	// merge back to review (RL-31)
+	Review *Review `json:"review,omitempty"`
 	// release (RL-25)
 	Steps          []Step `json:"steps,omitempty"`
 	Rescue         string `json:"rescue,omitempty"`
@@ -208,6 +210,12 @@ type Report struct {
 type AskFile struct {
 	Path string `json:"path"`
 	Diff string `json:"diff"`
+}
+
+// Review sends a merged epic back to review (RL-31).
+type Review struct {
+	Reason   string    `json:"reason"`
+	AskFiles []AskFile `json:"ask_files"`
 }
 
 // Step is one release step's result (RL-25).

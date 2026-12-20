@@ -75,7 +75,7 @@ flowchart LR
 |---|---|
 | Clean | `commit-tree` with the base and the accepted commit as parents: no checkout, no box, no Claude. Runs also when usage is spent or paused. |
 | Moved | Claude runs `git merge --no-ff` in a box on the base branch and lists each conflict. Then the build checks: committed, accepted commit in, no protected file, test in a fresh box, base moved again. |
-| Protected | checked on all the merge brings in; `allow_paths` and `never_paths` apply; ask files must match the ticked commit byte for byte |
+| Protected | checked on all the merge brings in; `allow_paths` and `never_paths` apply; ask files must match the ticked commit byte for byte; if not, the tested merge goes to the epic branch and the epic back to review |
 | Push | to the base branch, never forced; refused means start over |
 | No Claude | usage spent, a pause or no working box: given back with the time, and no merge is claimed until then |
 | After | the rescue branches of the epic's build tasks go, also of cancelled ones. The epic branch stays. |

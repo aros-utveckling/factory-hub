@@ -66,6 +66,8 @@ type buildRun struct {
 	// merge is set for a merge run, which works like a build run on the
 	// base branch (WK-47): epic is then the base branch.
 	merge *mergeRun
+	// review is set when a merge goes back to review (RL-31).
+	review *mergeReview
 
 	proxy     *boxProxy
 	box       *box

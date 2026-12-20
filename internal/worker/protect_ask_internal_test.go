@@ -84,7 +84,7 @@ func TestR10_ListsInPrompts(t *testing.T) {
 	for kind, want := range map[string]string{
 		"build": "must approve it separately",
 		"fix":   "say in needs_planning",
-		"merge": "exactly as in that commit",
+		"merge": "sends your tested merge back to the human for review",
 		"plan":  "approve each change at review",
 		"check": "approve each change at review",
 	} {

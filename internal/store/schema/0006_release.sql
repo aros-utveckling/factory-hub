@@ -57,5 +57,9 @@ ALTER TABLE epics ADD COLUMN ask_approved_commit TEXT NOT NULL DEFAULT '';
 -- uses it.
 ALTER TABLE runs ADD COLUMN needs_planning TEXT NOT NULL DEFAULT '';
 
+-- RL-31: why a merge run sent its epic back to review; its commit, on the
+-- epic branch, is then the one to review.
+ALTER TABLE runs ADD COLUMN review TEXT NOT NULL DEFAULT '';
+
 -- The version a worker last claimed with, for the workers page.
 ALTER TABLE workers ADD COLUMN version TEXT NOT NULL DEFAULT '';
