@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -135,7 +136,11 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 		return nil, err
 	}
 	p := &ReleasePage{Releases: all}
+	// since and newest are the newest successful new release: what was
+	// merged after it is new, and the next version follows it. Going back
+	// changes what runs, not that.
 	var since string
+	var newest *Release
 	for i := range all {
 		r := &all[i]
 		if p.Open == nil && (r.TaskState == TaskReady || r.TaskState == TaskRunning || r.TaskState == TaskWaiting) {
@@ -143,6 +148,9 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 		}
 		if p.Last == nil && r.Outcome == OutcomeSuccess {
 			p.Last = r
+		}
+		if newest == nil && r.Outcome == OutcomeSuccess && !r.GoingBack {
+			newest = r
 			since = r.CreatedAt
 		}
 	}
@@ -175,20 +183,31 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 	if len(runs) > 0 {
 		p.TestRun = &runs[0]
 	}
-	// The newest base branch commit the hub knows: a test run runs on the
-	// newest commit (WK-53), so it also sees commits pushed by hand.
-	if len(p.Merged) > 0 {
-		p.Head, p.HeadAt = p.Merged[0].Commit, p.Merged[0].At
+	// The newest base branch commit the hub knows: the newest merge or fix,
+	// released or not, or a newer test run, which runs on the newest commit
+	// (WK-53) and so also sees commits pushed by hand.
+	if err := s.db.QueryRow(`SELECT r.commit_sha, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> ''
+		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, projectID).Scan(&p.Head, &p.HeadAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
 	if p.TestRun != nil && p.TestRun.At > p.HeadAt {
 		p.Head, p.HeadAt = p.TestRun.Commit, p.TestRun.At
 	}
-	if p.Last != nil {
+	if newest != nil {
 		epic := false
 		for _, m := range p.Merged {
 			epic = epic || m.Kind == KindMerge
 		}
-		p.Suggested = nextVersion(p.Last.Version, epic)
+		// A failed release may have made its tag already (RL-13), so the
+		// suggestion comes after every version tried.
+		high := newest.Version
+		for _, r := range all {
+			if !r.GoingBack && lessVersion(high, r.Version) {
+				high = r.Version
+			}
+		}
+		p.Suggested = nextVersion(high, epic)
 	}
 	switch {
 	case p.TestRun == nil:

@@ -34,7 +34,7 @@
   {{if $g.Releases}}<div class="card__body">{{range $g.Releases}}
     <div class="release">
       <h3>{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}} {{if .Outcome}}{{template "result-outcome" .Outcome}}{{else}}{{template "state" .TaskState}}{{end}}</h3>
-      <p class="muted">commit <code>{{.Commit}}</code> · pressed {{when .CreatedAt}} by {{.CreatedBy}} · <a href="/tasks/{{.TaskID}}">task #{{.TaskID}}</a></p>
+      <p class="muted">commit <code>{{.Commit}}</code> · pressed {{when .CreatedAt}} by {{index $.Names .CreatedBy}} · <a href="/tasks/{{.TaskID}}">task #{{.TaskID}}</a></p>
       {{if .Warnings}}<p class="muted">Warned: {{.Warnings}}</p>{{end}}
       {{if .Summary}}<p>{{.Summary}}</p>{{end}}
       {{if .Rescue}}<div class="alert alert--danger" role="alert"><p>Fix it in a terminal on the laptop, then look again. Every terminal command is in <code>docs/doc-rescue.md</code>.</p><input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command"></div>{{end}}

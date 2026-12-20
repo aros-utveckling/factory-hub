@@ -15,6 +15,7 @@ type releaseData struct {
 	Project store.Project
 	Page    *store.ReleasePage
 	Problem string
+	Names   map[string]string
 }
 
 func (s *Server) handleReleasePage(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +33,10 @@ func (s *Server) renderRelease(w http.ResponseWriter, r *http.Request, p store.P
 		return
 	}
 	data := releaseData{baseData: s.baseData(r), Project: p, Page: page, Problem: problem}
+	if data.Names, err = s.store.ActorNames(); err != nil {
+		serverError(w, err)
+		return
+	}
 	data.Active = "projects"
 	if problem != "" {
 		w.WriteHeader(http.StatusConflict)

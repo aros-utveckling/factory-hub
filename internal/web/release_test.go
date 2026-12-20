@@ -185,3 +185,37 @@ func TestR10_PlanningFromAFix(t *testing.T) {
 		t.Errorf("plan claim note %v", pc["note"])
 	}
 }
+
+// RL-17: after going back the page still knows the newest commit, says
+// what runs, and suggests the version after the newest new release.
+func TestR6_PageAfterGoingBack(t *testing.T) {
+	s := newTestedSetup(t)
+	s.testedAt(sha('a'), results(1, "pass")...)
+	s.mustPost("/projects/"+itoa(s.pid)+"/release", url.Values{"commit": {sha('a')}, "version": {"0.6.0"}})
+	s.releaseDone(fakeworker.Report{Outcome: "success", Summary: "released", Previous: "0.5.1", PreviousCommit: sha('9')})
+	page, _ := s.st.Release(s.pid)
+	s.mustPost("/projects/"+itoa(s.pid)+"/release/"+itoa(page.GoBackTo.ID)+"/go-back", nil)
+	s.releaseDone(fakeworker.Report{Outcome: "success", Summary: "went back"})
+	page, _ = s.st.Release(s.pid)
+	if page.Last.Version != "0.5.1" || !page.Last.GoingBack || page.GoBackTo != nil || page.Head != sha('a') || page.Suggested != "0.6.1" {
+		t.Fatalf("last %+v, go back %+v, head %q, suggested %q", page.Last, page.GoBackTo, page.Head, page.Suggested)
+	}
+	html := s.get("/projects/" + itoa(s.pid) + "/release").Body.String()
+	if !strings.Contains(html, "(gone back)") || !strings.Contains(html, "by alice@example.com") {
+		t.Errorf("page:\n%s", html)
+	}
+}
+
+// RL-13: a failed release may have made its tag, so the next suggestion
+// comes after it.
+func TestR1_SuggestionAfterAFailedRelease(t *testing.T) {
+	s := newTestedSetup(t)
+	s.testedAt(sha('a'), results(1, "pass")...)
+	s.mustPost("/projects/"+itoa(s.pid)+"/release", url.Values{"commit": {sha('a')}, "version": {"0.6.0"}})
+	s.releaseDone(fakeworker.Report{Outcome: "success", Summary: "released", Previous: "0.5.1", PreviousCommit: sha('9')})
+	s.mustPost("/projects/"+itoa(s.pid)+"/release", url.Values{"commit": {sha('a')}, "version": {"0.6.1"}})
+	s.releaseDone(fakeworker.Report{Outcome: "failure", Summary: "check failed, went back"})
+	if page, _ := s.st.Release(s.pid); page.Last.Version != "0.6.0" || page.Suggested != "0.6.2" {
+		t.Fatalf("last %s, suggested %q", page.Last.Version, page.Suggested)
+	}
+}
