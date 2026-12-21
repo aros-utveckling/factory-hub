@@ -141,6 +141,7 @@ func TestR9_AskFilesNeedTheTick(t *testing.T) {
 	rep := done(last)
 	rep.AskFiles = []fakeworker.AskFile{{Path: "reqs/req-x.md", Diff: "-old rule\n+new rule"}}
 	s.accepted(s.claimBuild(), rep)
+	s.finishReview(e)
 	page := s.get("/epics/" + itoa(e.ID)).Body.String()
 	at := strings.Index(page, "reqs/req-x.md")
 	if at < 0 || at > strings.Index(page, "Accept this commit") || !strings.Contains(page, "new rule") || !strings.Contains(page, `name="ask_ok" value="`+last+`"`) {
@@ -232,6 +233,7 @@ func TestR12_MergeBackToReview(t *testing.T) {
 	rep := done("c0ffee9")
 	rep.AskFiles = []fakeworker.AskFile{{Path: "reqs/req-x.md", Diff: "-old\n+epic"}}
 	s.accepted(s.claimBuild(), rep)
+	s.finishReview(e)
 	s.mustPost("/epics/"+itoa(e.ID)+"/accept", url.Values{"commit": {"c0ffee9"}, "ask_ok": {"c0ffee9"}})
 	c := s.claimNew("merge")
 	why := "Back to review: the ask files \"reqs/req-x.md\" are not exactly as you approved them."

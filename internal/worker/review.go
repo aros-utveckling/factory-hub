@@ -1,0 +1,257 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// ReviewClaim is a review claim's content (R3): the epic, its requirements
+// with their tests, each build task's text and the exact commit to review.
+// It holds nothing the builders said about their own work.
+type ReviewClaim struct {
+	Epic         ClaimEpic          `json:"epic"`
+	Requirements []ClaimRequirement `json:"requirements"`
+	Tasks        []struct {
+		TaskID   int64  `json:"task_id"`
+		Title    string `json:"title"`
+		Brief    string `json:"brief"`
+		Criteria string `json:"criteria"`
+		Tests    string `json:"tests"`
+		State    string `json:"state"`
+	} `json:"tasks"`
+	Commit          string `json:"commit"`
+	BaseBranch      string `json:"base_branch"`
+	TestCommand     string `json:"test_command"`
+	EarlierFindings []struct {
+		Number       int    `json:"number"`
+		Severity     string `json:"severity"`
+		Text         string `json:"text"`
+		ProofCommand string `json:"proof_command"`
+		ProofResult  string `json:"proof_result"`
+	} `json:"earlier_findings"`
+	FixAnswers []struct {
+		Finding int    `json:"finding"`
+		Answer  string `json:"answer"`
+	} `json:"fix_answers"`
+}
+
+// ReviewTried is what a review says it tried in each of the six areas.
+// Empty areas are sent as they are: the hub refuses them by name.
+type ReviewTried struct {
+	UntestedCases  string `json:"untested_cases"`
+	FalsePasses    string `json:"false_passes"`
+	WeakenedTests  string `json:"weakened_tests"`
+	BrokenRules    string `json:"broken_rules"`
+	OutsideChanges string `json:"outside_changes"`
+	Upgrade        string `json:"upgrade"`
+}
+
+// ReviewFinding is a finding of a review, blocking or minor.
+type ReviewFinding struct {
+	Severity string       `json:"severity"`
+	Text     string       `json:"text"`
+	Proof    *ReviewProof `json:"proof,omitempty"`
+}
+
+// ReviewProof is what was run and what happened.
+type ReviewProof struct {
+	Command string `json:"command"`
+	Result  string `json:"result"`
+}
+
+// reviewAnswer is what Claude hands the worker for a review.
+type reviewAnswer struct {
+	Summary  string          `json:"summary"`
+	Tried    *ReviewTried    `json:"tried"`
+	Findings []ReviewFinding `json:"findings"`
+}
+
+// buildReview checks only the form of a review's answer; the hub checks
+// the areas (R5).
+func buildReview(output json.RawMessage) (report, []string) {
+	var a reviewAnswer
+	if p := decodeAnswer(output, &a); p != nil {
+		return report{}, p
+	}
+	var p []string
+	if a.Tried == nil {
+		p = append(p, "tried: say what you tried in each of the six areas")
+	}
+	for i, f := range a.Findings {
+		if f.Severity != "blocking" && f.Severity != "minor" {
+			p = append(p, fmt.Sprintf("finding %d: severity must be blocking or minor", i+1))
+		}
+	}
+	if len(p) > 0 {
+		return report{}, p
+	}
+	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Reviewed."), Tried: a.Tried, ReviewFindings: a.Findings}, nil
+}
+
+// reviewBaseRef is the base branch's name in the review's box.
+func reviewBaseRef(runID int64) string {
+	return fmt.Sprintf("refs/remotes/in/r%d/base", runID)
+}
+
+// reviewPrompt is the task for a review run, built only from the claim.
+func reviewPrompt(c *Claim) string {
+	var b strings.Builder
+	rv := c.Review
+	p := c.Project
+	fmt.Fprintf(&b, "# Project\n\nName: %s\nBase branch: %s\nTest approach: %s\n", p.Name, rv.BaseBranch, p.TestApproach)
+	if rv.TestCommand != "" {
+		fmt.Fprintf(&b, "The project's test command: %s\n", rv.TestCommand)
+	} else {
+		b.WriteString("The project has no test command yet.\n")
+	}
+	b.WriteString("\n# The epic\n\n")
+	writeEpic(&b, rv.Epic)
+	b.WriteString("# Requirements\n\n")
+	for _, r := range rv.Requirements {
+		writeRequirement(&b, r)
+	}
+	b.WriteString("# The tasks that built it\n\n")
+	for _, t := range rv.Tasks {
+		fmt.Fprintf(&b, "## #%d %s (%s)\n\nBrief:\n%s\n\nAcceptance criteria:\n%s\n\nTests:\n%s\n\n", t.TaskID, t.Title, t.State, t.Brief, t.Criteria, t.Tests)
+	}
+	if len(rv.EarlierFindings) > 0 {
+		b.WriteString("# Earlier findings\n\n")
+		for _, f := range rv.EarlierFindings {
+			fmt.Fprintf(&b, "- Finding %d (%s): %s\n", f.Number, f.Severity, f.Text)
+			if f.ProofCommand != "" || f.ProofResult != "" {
+				fmt.Fprintf(&b, "  Proof: ran `%s`: %s\n", f.ProofCommand, f.ProofResult)
+			}
+		}
+		b.WriteString("\n")
+	}
+	if len(rv.FixAnswers) > 0 {
+		b.WriteString("# The fix's answers to those findings\n\n")
+		for _, a := range rv.FixAnswers {
+			fmt.Fprintf(&b, "- Finding %d: %s\n", a.Finding, a.Answer)
+		}
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, `# Your task: review commit %s
+
+Your working directory is the epic's work at commit %s. The base branch is %s in this repository: compare with it, for example git diff %s...HEAD.
+You have the tools Bash, Read, Edit, Write, Glob and Grep. You may run the project's test command and your own experiments. Nothing you change is kept: no commit, file or branch leaves the box. Only your answer does.
+
+Try to break the work in each of these six areas, and say what you tried in each (tried):
+1. Cases the tests don't cover (untested_cases).
+2. Results that say pass when they shouldn't (false_passes).
+3. Weakened tests: tests changed, skipped or deleted so they pass (weakened_tests).
+4. Broken rules from reqs/ (broken_rules).
+5. Changes outside the epic (outside_changes).
+6. Upgrading from the previous version (upgrade).
+
+Each finding is blocking or minor. Give proof for each blocking finding: the command you ran and what happened. A blocking finding without both is kept as minor.
+An empty list of findings is a good result. Do not invent problems.
+
+Put your whole answer in the structured output.
+`, rv.Commit, rv.Commit, reviewBaseRef(c.RunID), reviewBaseRef(c.RunID))
+	return b.String()
+}
+
+// reviewArgs is Claude's command line for a review: the build run's, with
+// the review's schema and role. The first call is always a new session,
+// never --resume; only a correction inside the same run resumes the
+// review's own session. The model is always opus, whatever the worker's
+// model is.
+func (r *buildRun) reviewArgs(session string, resume bool) []string {
+	a := r.buildArgs(session, resume)
+	out := make([]string, 0, len(a)+2)
+	for i := 0; i < len(a); i++ {
+		switch a[i] {
+		case "--json-schema":
+			out = append(out, a[i], reviewSchema)
+			i++
+		case "--append-system-prompt":
+			out = append(out, a[i], reviewRole(r.c.Project.Name))
+			i++
+		case "--model":
+			i++
+		default:
+			out = append(out, a[i])
+		}
+	}
+	return append(out, "--model", "opus")
+}
+
+// handleReview runs a review task in a box (R4). The box holds the commit
+// under review and the base branch. Nothing is pushed and no rescue
+// branch is made; only the report goes to the hub.
+func (w *Worker) handleReview(ctx context.Context, c *Claim) {
+	pb, why := w.workingBox(c)
+	if pb == nil {
+		w.giveBack(c.RunID, why+", so it can't review", w.clk.Now().Add(time.Hour))
+		return
+	}
+	r := w.newBuildRun(c, pb, c.Review.Epic.Branch)
+	r.reviewing = true
+	defer r.cleanup()
+	if reason := r.setup(ctx); reason != "" {
+		if w.ended(ctx, c.RunID) {
+			return
+		}
+		r.logf("%s", reason)
+		w.giveBack(c.RunID, reason, w.clk.Now().Add(15*time.Minute))
+		return
+	}
+	r.reviewWork(ctx)
+}
+
+// reviewWork runs Claude until its answer is accepted, or the run ends.
+func (r *buildRun) reviewWork(ctx context.Context) {
+	w := r.w
+	p := &pending{RunID: r.c.RunID, ProjectID: r.c.Project.ID, ProjectName: r.c.Project.Name, Kind: r.c.Kind, Session: newUUID()}
+	prompt := reviewPrompt(r.c)
+	resume := false
+	for {
+		r.logf("starting Claude in the box")
+		res := r.claude(ctx, r.reviewArgs(p.Session, resume), prompt)
+		resume = true
+		if w.stopped(ctx, p, res, nil) {
+			return
+		}
+		problems, fail := r.reviewReply(ctx, p, res)
+		switch {
+		case fail != "":
+			r.fail(ctx, p, fail)
+			return
+		case problems == nil:
+			return
+		}
+		if p.Corrections >= maxCorrections {
+			r.fail(ctx, p, fmt.Sprintf("The review was still not accepted after %d corrections: %s", maxCorrections, strings.Join(problems, "; ")))
+			return
+		}
+		p.Corrections++
+		r.logf("asking Claude for correction %d of %d: %s", p.Corrections, maxCorrections, strings.Join(problems, "; "))
+		prompt = buildCorrectionPrompt(problems)
+	}
+}
+
+// reviewReply checks the form of Claude's answer and sends the report. It
+// returns problems for Claude to fix (nil when the hub accepted), or a
+// failure summary.
+func (r *buildRun) reviewReply(ctx context.Context, p *pending, res claudeResult) ([]string, string) {
+	switch {
+	case res.Stopped == "time limit":
+		return nil, fmt.Sprintf("Claude ran past the run time limit of %s and was stopped.", r.w.cfg.RunLimit)
+	case res.IsError || res.Subtype != "success":
+		return nil, fmt.Sprintf("Claude ended with an error (%s): %s", res.Subtype, clip(res.Text+" "+res.Stderr, 300))
+	case len(res.Output) == 0 || string(res.Output) == "null":
+		return nil, "Claude ended without an answer."
+	}
+	rep, problems := buildReview(res.Output)
+	if problems != nil {
+		return problems, ""
+	}
+	b, _ := json.Marshal(rep)
+	p.Report = b
+	r.w.save(pendingFile, p)
+	return r.w.send(ctx, p), ""
+}

@@ -23,13 +23,17 @@ flowchart LR
 | `internal/roles` | role names (`user`, `admin`) |
 | `internal/version` | build info |
 
+## Epic review
+
+When an epic's builds are done, the hub creates one `review` task for its newest commit. A worker runs it in a box and reports what it tried and its findings. Then the epic goes to the human's review with the report. No commit means no review: the epic goes straight to the human, marked not reviewed. A merge that pushes the tested merge after changed ask files (RL-31) also goes straight back.
+
 ## Pages
 
 | Route | Shows |
 |---|---|
 | `/` | Needs you: proposed epics, epics in review, epics at the round limit, requirement drafts, human tests to do, failing tests without a fix (allow more), test runs with no results or open over 24 hours, failed tasks |
 | `/projects`, `/projects/{id}` | projects; a project's requirements, epics, planning form, session, tasks, test command with who and when |
-| `/epics/{id}` | proposal, breakdown versions and findings, tasks by state, build work and how to try it, the merge; approve, reject, edit, pause, cancel, go ahead, accept, send back |
+| `/epics/{id}` | proposal, breakdown versions and findings, tasks by state, build work and how to try it, the review report or why it was not reviewed, the merge; approve, reject, edit, pause, cancel, go ahead, accept, send back |
 | `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
 | `/projects/{id}/tests` | test worker, run now, latest run with results and logs, earlier runs, bugfix queue, held tests |
 | `/sessions/{id}` | conversation and drafts, updated every 2 s |

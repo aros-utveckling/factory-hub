@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/aros-utveckling/factory-hub/internal/fakeworker"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
@@ -51,4 +52,29 @@ func states2id(tasks []store.Task, title string) int64 {
 		}
 	}
 	return 0
+}
+
+// fullReview is a review report that tried every area and found nothing.
+func fullReview() fakeworker.Report {
+	return fakeworker.Report{Outcome: "success", Summary: "reviewed", Tried: fakeworker.FullTried()}
+}
+
+// claimReview claims with review among the kinds and wants a review task.
+func (s planSetup) claimReview() *fakeworker.Claim {
+	s.t.Helper()
+	c, r, err := s.wk.ClaimKinds(0, append([]string{"review"}, buildKinds...), "", "")
+	if err != nil || c == nil || c.Kind != "review" {
+		s.t.Fatalf("review claim: %+v %v %v", c, r, err)
+	}
+	return c
+}
+
+// finishReview claims the epic's review task and reports a full review, so
+// the epic goes to the human's review.
+func (s planSetup) finishReview(e store.Epic) {
+	s.t.Helper()
+	s.accepted(s.claimReview(), fullReview())
+	if st := s.epic(e.ID).State; st != store.EpicReview {
+		s.t.Fatalf("epic is %s after its review, want review", st)
+	}
 }

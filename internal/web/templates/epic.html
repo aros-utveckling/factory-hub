@@ -55,6 +55,20 @@
   </div>
 </div>
 {{end}}
+{{with .Review.NotReviewed}}<div class="alert alert--warning" role="status"><p>Not reviewed: {{.}}</p></div>{{end}}
+{{with .Review.Tried}}
+<div class="card">
+  <div class="card__head"><h2>Review report · run {{$.Review.RunID}}</h2></div>
+  <div class="card__body">
+    <h3>What the reviewer tried</h3>
+    <ul>{{range .}}<li><strong>{{.Words}}</strong>: <span class="pre">{{.Text}}</span></li>{{end}}</ul>
+    <h3>Findings</h3>
+    {{if $.Review.Findings}}<ul>{{range $.Review.Findings}}<li><strong>F{{.Number}}</strong> {{if eq .Severity "blocking"}}<span class="badge badge--danger">blocking</span>{{else}}<span class="badge">minor</span>{{end}}{{if .Downgraded}} <span class="badge badge--warning">kept as minor: no full proof</span>{{end}} {{.Text}}
+      {{if or .ProofCommand .ProofResult}}<div class="pre">Ran: {{.ProofCommand}}
+Result: {{.ProofResult}}</div>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}
+  </div>
+</div>
+{{end}}
 {{if eq $e.State "accepted" "done"}}{{with .Merge}}
 <div class="card">
   <div class="card__head"><h2>{{if eq $e.State "done"}}Merged{{else}}Merging{{end}}</h2></div>

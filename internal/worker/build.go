@@ -68,6 +68,9 @@ type buildRun struct {
 	merge *mergeRun
 	// review is set when a merge goes back to review (RL-31).
 	review *mergeReview
+	// reviewing is set for a review run: it starts at the claim's commit,
+	// resumes no rescue branch and keeps and pushes nothing.
+	reviewing bool
 
 	proxy     *boxProxy
 	box       *box
@@ -156,11 +159,20 @@ func (r *buildRun) setup(ctx context.Context) string {
 		base = "main"
 	}
 	// WK-38: the newest commit of the epic branch, or of the base branch.
-	tips, err := r.remoteTips(ctx, r.epic, r.rescue)
+	// A review starts at the commit it is for and has no rescue branch.
+	branches := []string{r.epic, r.rescue}
+	if r.reviewing {
+		branches = []string{r.epic}
+	}
+	tips, err := r.remoteTips(ctx, branches...)
 	if err != nil {
 		return "could not read the project's branches: " + cleanErr(err)
 	}
-	if r.start = tips[r.epic]; r.start == "" {
+	if r.reviewing {
+		if r.start, err = w.gitOut(ctx, repo, "rev-parse", "--verify", c.Review.Commit+"^{commit}"); err != nil {
+			return "the commit under review is not on the epic branch: " + cleanErr(err)
+		}
+	} else if r.start = tips[r.epic]; r.start == "" {
 		if r.start, err = w.gitOut(ctx, repo, "rev-parse", "--verify", "refs/remotes/origin/"+base+"^{commit}"); err != nil {
 			return "could not find the base branch: " + cleanErr(err)
 		}
@@ -187,11 +199,21 @@ func (r *buildRun) setup(ctx context.Context) string {
 	if err := w.safeGit(ctx, repo, "update-ref", r.refs+"/start", r.start); err != nil {
 		return "git: " + cleanErr(err)
 	}
+	if r.reviewing {
+		rescue = ""
+	}
 	if rescue != "" {
 		if err := w.safeGit(ctx, repo, "update-ref", r.refs+"/rescue", rescue); err != nil {
 			return "git: " + cleanErr(err)
 		}
 		refs = append(refs, r.refs+"/rescue")
+	}
+	if r.reviewing {
+		// The base branch is there to compare with.
+		if err := w.safeGit(ctx, repo, "update-ref", r.refs+"/base", "refs/remotes/origin/"+base); err != nil {
+			return "git: " + cleanErr(err)
+		}
+		refs = append(refs, r.refs+"/base")
 	}
 	if r.merge != nil {
 		// The accepted commit goes in too, for Claude to merge.
@@ -332,6 +354,9 @@ func (r *buildRun) save(ctx context.Context) error {
 // branch, the only branch a force-push may go to (WK-42, WK-44). take
 // false is for periodic saves, at least every 5 minutes.
 func (r *buildRun) pushRescue(ctx context.Context, take bool) error {
+	if r.reviewing {
+		return nil // a review keeps nothing
+	}
 	r.gitMu.Lock()
 	defer r.gitMu.Unlock()
 	sha, err := r.w.takeBundle(ctx, r.repo, r.dir, r.refs+"/saved")

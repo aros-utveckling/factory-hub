@@ -42,11 +42,26 @@ type boxEnv struct {
 	box      map[string]any
 	more     []map[string]any // other projects' boxes
 	limits   map[string]any
+	standIn  bool // boxes are made by the fake podman
 }
 
 func newBoxEnv(t *testing.T, runs ...run) *boxEnv {
 	t.Helper()
 	needBox(t)
+	return newBoxEnvAny(t, runs...)
+}
+
+// newStandInEnv is a boxEnv whose boxes are made by the fake podman
+// (fakepodman), so it needs no podman and no image.
+func newStandInEnv(t *testing.T, runs ...run) *boxEnv {
+	t.Helper()
+	b := newBoxEnvAny(t, runs...)
+	b.standIn = true
+	return b
+}
+
+func newBoxEnvAny(t *testing.T, runs ...run) *boxEnv {
+	t.Helper()
 	b := &boxEnv{env: newEnv(t), fake: t.TempDir()}
 	// RQ-22: a worker with an open writing session gets only its tasks.
 	if err := b.st.CloseSession(b.sid, "user:1"); err != nil {
@@ -115,6 +130,10 @@ func (b *boxEnv) shOut(n int) string {
 
 func (b *boxEnv) boxConfig(extra ...string) worker.Config {
 	b.t.Helper()
+	extra = append([]string{}, extra...)
+	if b.standIn {
+		extra = append([]string{worker.EnvPodman, bins.fakePodman}, extra...)
+	}
 	cfg := b.config(append([]string{worker.EnvBoxes, b.settings, worker.EnvBoxToken, boxToken}, extra...)...)
 	cfg.Self = bins.worker
 	cfg.Guard = []string{bins.worker, worker.GuardArg}

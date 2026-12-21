@@ -262,7 +262,7 @@ func acceptBuild(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 	if err := refreshReadiness(tx, task.ProjectID, ServerActor, now); err != nil {
 		return nil, nil, err
 	}
-	return newIDs, nil, reviewIfFinished(tx, task.EpicID, now)
+	return newIDs, nil, reviewIfFinished(tx, task.EpicID, rep.Commit, now)
 }
 
 // addNewTasks adds the build tasks a report brings (TQ-31). Each must meet
@@ -370,10 +370,13 @@ func addNewTasks(tx *sql.Tx, task Task, in []NewTaskInput, who, now string) (map
 	return ids, nil, nil
 }
 
-// reviewIfFinished moves an active or paused epic to review once every
-// build task in it is done, skipped or cancelled and no split or check
-// task is open (TQ-29).
-func reviewIfFinished(tx *sql.Tx, epicID int64, now string) error {
+// reviewIfFinished, once every build task in an epic is done, skipped or
+// cancelled and no split or check task is open, creates the epic's one
+// review task for its newest commit (TQ-29, R3). With no commit the epic
+// goes to the human, not reviewed.
+// newCommit is the commit of the report being accepted, not yet stored in
+// its run; it is the newest, so it wins over earlier runs' commits.
+func reviewIfFinished(tx *sql.Tx, epicID int64, newCommit, now string) error {
 	e, err := epicByID(tx, epicID)
 	if err != nil {
 		return err
@@ -392,7 +395,47 @@ func reviewIfFinished(tx *sql.Tx, epicID int64, now string) error {
 	if open > 0 || builds == 0 {
 		return nil
 	}
-	return setEpicState(tx, e, EpicReview, ServerActor, "all its work is finished", now, EpicActive, EpicPaused)
+	_, commit, err := reviewRun(tx, epicID)
+	if err != nil {
+		return err
+	}
+	if newCommit != "" {
+		commit = newCommit
+	}
+	if commit == "" {
+		return skipReview(tx, epicID, "no commit", ServerActor, now)
+	}
+	var openReviews int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM tasks WHERE epic_id = ? AND kind = 'review' AND state NOT IN ('done', 'cancelled')`, epicID).Scan(&openReviews); err != nil {
+		return err
+	}
+	if openReviews > 0 {
+		return nil
+	}
+	id, err := insertTask(tx, Task{Kind: KindReview, ProjectID: e.ProjectID, EpicID: e.ID, Cycle: e.Cycle, Priority: 3,
+		Title: fmt.Sprintf("Review E%d", e.Number)}, TaskReady, ServerActor, now)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE tasks SET review_commit = ? WHERE id = ?`, commit, id)
+	return err
+}
+
+// skipReview sends an active or paused epic to the human's review without
+// a review run, and says why (R3).
+func skipReview(tx *sql.Tx, epicID int64, reason, who, now string) error {
+	e, err := epicByID(tx, epicID)
+	if err != nil {
+		return err
+	}
+	if e.State != EpicActive && e.State != EpicPaused {
+		return nil
+	}
+	if err := setEpicState(tx, e, EpicReview, who, "not reviewed: "+reason, now, EpicActive, EpicPaused); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE epics SET not_reviewed = ? WHERE id = ?`, reason, e.ID)
+	return err
 }
 
 // TaskChange is a worker's change to a task's text (TQ-3).

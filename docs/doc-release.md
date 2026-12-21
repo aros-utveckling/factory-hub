@@ -73,7 +73,7 @@ Box settings: `never_paths`, `ask_paths` (old `protect_paths` counts as never).
 | List | Epic work | Fix | Merge |
 |---|---|---|---|
 | never | refused | refused | refused |
-| ask | allowed on the epic branch, shown first on review | refused; it may ask for planning | only with the tick for exactly the accepted commit, checked again by the worker. If main changed the same file, the tested merge goes to the epic branch and the epic is back in review: tick and accept again |
+| ask | allowed on the epic branch, shown first on the human's review (after the `review` task) | refused; it may ask for planning | only with the tick for exactly the accepted commit, checked again by the worker. If main changed the same file, the tested merge goes to the epic branch and the epic goes straight back to the human's review, with no new `review` task: tick and accept again |
 
 **Plainly:** the never files in `internal/worker` are protected only as files. Other worker code that an ask change brings in runs in the same program and can get around them. The real protection is the human reading the ask diff before ticking.
 

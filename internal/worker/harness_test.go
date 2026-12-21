@@ -28,7 +28,7 @@ import (
 // claude program that spends no usage. The worker package itself never
 // imports the hub's packages; only these tests do.
 
-var bins struct{ worker, fakeClaude string }
+var bins struct{ worker, fakeClaude, fakePodman string }
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "factory-worker-test")
@@ -37,7 +37,8 @@ func TestMain(m *testing.M) {
 	}
 	bins.worker = filepath.Join(dir, "factory-worker")
 	bins.fakeClaude = filepath.Join(dir, "claude")
-	for out, pkg := range map[string]string{bins.worker: "../../cmd/factory-worker", bins.fakeClaude: "./fakeclaude"} {
+	bins.fakePodman = filepath.Join(dir, "podman")
+	for out, pkg := range map[string]string{bins.worker: "../../cmd/factory-worker", bins.fakeClaude: "./fakeclaude", bins.fakePodman: "./fakepodman"} {
 		// Static, as both also run inside boxes.
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")

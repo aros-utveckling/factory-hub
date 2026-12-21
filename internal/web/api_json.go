@@ -27,6 +27,7 @@ type claimReply struct {
 	Triage      *triageJSON    `json:"triage,omitempty"`
 	Fix         *fixJSON       `json:"fix,omitempty"`
 	Release     *releaseJSON   `json:"release,omitempty"`
+	Review      *reviewJSON    `json:"review,omitempty"`
 }
 
 // releaseJSON is a release claim's content (RL-8): nothing else from the
@@ -430,6 +431,9 @@ func claimJSON(c *store.Claim) claimReply {
 	if r := c.Release; r != nil {
 		out.Release = &releaseJSON{Version: r.Version, Commit: r.Commit, GoingBack: r.GoingBack}
 	}
+	if r := c.Review; r != nil {
+		out.Review = reviewToJSON(r)
+	}
 	if b := c.Breakdown; b != nil {
 		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Cycle: c.Task.Cycle, StartFrom: b.StartFrom, Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,
 			Requirements: []requirementJSON{}, Capabilities: nonNil(b.Capabilities), Feedback: nonNil(b.Feedback),
@@ -521,4 +525,59 @@ func findingsToJSON(fs []store.Finding) []findingJSON {
 		out = append(out, findingJSON{Number: f.Number, Version: f.Version, Severity: sev, About: about, Text: f.Text})
 	}
 	return out
+}
+
+// reviewJSON is a review claim's content (R3): the epic, its requirements
+// with their tests, each build task's text and the exact commit. It has no
+// run summaries, skip reasons or comment answers. EarlierFindings and
+// FixAnswers are empty until a review follows a fix.
+type reviewJSON struct {
+	Epic            epicJSON            `json:"epic"`
+	Requirements    []requirementJSON   `json:"requirements"`
+	Tasks           []reviewTaskJSON    `json:"tasks"`
+	Commit          string              `json:"commit"`
+	BaseBranch      string              `json:"base_branch"`
+	TestCommand     string              `json:"test_command"`
+	EarlierFindings []reviewFindingJSON `json:"earlier_findings"`
+	FixAnswers      []fixAnswerJSON     `json:"fix_answers"`
+}
+
+type reviewTaskJSON struct {
+	TaskID   int64  `json:"task_id"`
+	Title    string `json:"title"`
+	Brief    string `json:"brief"`
+	Criteria string `json:"criteria"`
+	Tests    string `json:"tests"`
+	State    string `json:"state"`
+}
+
+type reviewFindingJSON struct {
+	Number       int    `json:"number"`
+	Severity     string `json:"severity"`
+	Text         string `json:"text"`
+	ProofCommand string `json:"proof_command"`
+	ProofResult  string `json:"proof_result"`
+}
+
+type fixAnswerJSON struct {
+	Finding int    `json:"finding"`
+	Answer  string `json:"answer"`
+}
+
+func reviewToJSON(r *store.ReviewContext) *reviewJSON {
+	rj := &reviewJSON{Epic: epicToJSON(r.Epic), Requirements: []requirementJSON{}, Tasks: []reviewTaskJSON{}, Commit: r.Commit,
+		BaseBranch: r.BaseBranch, TestCommand: r.TestCommand, EarlierFindings: []reviewFindingJSON{}, FixAnswers: []fixAnswerJSON{}}
+	for _, q := range r.Requirements {
+		rj.Requirements = append(rj.Requirements, requirementToJSON(q))
+	}
+	for _, t := range r.Tasks {
+		rj.Tasks = append(rj.Tasks, reviewTaskJSON{TaskID: t.ID, Title: t.Title, Brief: t.Brief, Criteria: t.Criteria, Tests: t.Tests, State: t.State})
+	}
+	for _, f := range r.EarlierFindings {
+		rj.EarlierFindings = append(rj.EarlierFindings, reviewFindingJSON{Number: f.Number, Severity: f.Severity, Text: f.Text, ProofCommand: f.ProofCommand, ProofResult: f.ProofResult})
+	}
+	for _, a := range r.FixAnswers {
+		rj.FixAnswers = append(rj.FixAnswers, fixAnswerJSON{Finding: a.Finding, Answer: a.Answer})
+	}
+	return rj
 }

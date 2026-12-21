@@ -102,6 +102,7 @@ type Claim struct {
 	Test    *TestClaim      `json:"test"`
 	Triage  *TriageClaim    `json:"triage"`
 	Fix     *FixClaim       `json:"fix"`
+	Review  *ReviewClaim    `json:"review"`
 	Release *ReleaseClaim   `json:"release"`
 }
 

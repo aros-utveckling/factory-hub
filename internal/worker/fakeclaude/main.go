@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -170,10 +171,12 @@ func main() {
 			"usageScopes":    map[string]any{"others": map[string]any{"abc123": map[string]any{"utilization": 1, "at_limit": true}}},
 		}})
 	}
+	var shOut []byte
 	if r.Sh != "" {
 		c := exec.Command("sh", "-c", r.Sh)
 		out, _ := c.CombinedOutput()
 		os.WriteFile(filepath.Join(home, fmt.Sprintf("sh-%d.out", n)), out, 0o644)
+		shOut = out
 	}
 	if r.Hang {
 		for {
@@ -197,6 +200,11 @@ func main() {
 	}
 
 	out := r.Output
+	if bytes.Contains(out, []byte("{{sh}}")) {
+		// The command's output, escaped to sit inside a JSON string.
+		q, _ := json.Marshal(string(shOut))
+		out = bytes.ReplaceAll(out, []byte("{{sh}}"), q[1:len(q)-1])
+	}
 	if r.ReadFile != "" {
 		text := "could not read " + r.ReadFile
 		if b, err := os.ReadFile(r.ReadFile); err == nil {

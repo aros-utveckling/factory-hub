@@ -133,6 +133,8 @@ type Claim struct {
 	Triage  json.RawMessage `json:"triage"`
 	Fix     json.RawMessage `json:"fix"`
 	Release json.RawMessage `json:"release"`
+	// Review holds a review claim's content as sent (R3).
+	Review json.RawMessage `json:"review"`
 }
 
 // TestPart is a test claim's content.
@@ -204,6 +206,9 @@ type Report struct {
 	Rescue         string `json:"rescue,omitempty"`
 	Previous       string `json:"previous,omitempty"`
 	PreviousCommit string `json:"previous_commit,omitempty"`
+	// review (R5)
+	Tried          *Tried          `json:"tried,omitempty"`
+	ReviewFindings []ReviewFinding `json:"review_findings,omitempty"`
 }
 
 // AskFile is an ask file a build's commit changes (RL-29).
@@ -392,4 +397,33 @@ type GiveBack struct {
 // GiveBack hands a held task back without it counting as a failure.
 func (w *Worker) GiveBack(runID int64, g GiveBack) (Response, error) {
 	return w.Do(http.MethodPost, fmt.Sprintf("/api/worker/runs/%d/give-back", runID), g)
+}
+
+// Tried is what a review report says it tried in each of the six areas.
+type Tried struct {
+	UntestedCases  string `json:"untested_cases"`
+	FalsePasses    string `json:"false_passes"`
+	WeakenedTests  string `json:"weakened_tests"`
+	BrokenRules    string `json:"broken_rules"`
+	OutsideChanges string `json:"outside_changes"`
+	Upgrade        string `json:"upgrade"`
+}
+
+// FullTried says something in every area.
+func FullTried() *Tried {
+	return &Tried{UntestedCases: "tried odd inputs", FalsePasses: "tried a failing run", WeakenedTests: "read the test diffs",
+		BrokenRules: "read reqs/", OutsideChanges: "read the diff against base", Upgrade: "upgraded an old database"}
+}
+
+// ReviewFinding is a finding of a review report.
+type ReviewFinding struct {
+	Severity string       `json:"severity"`
+	Text     string       `json:"text"`
+	Proof    *ReviewProof `json:"proof,omitempty"`
+}
+
+// ReviewProof is what was run and what happened.
+type ReviewProof struct {
+	Command string `json:"command"`
+	Result  string `json:"result"`
 }

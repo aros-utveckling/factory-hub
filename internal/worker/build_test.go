@@ -23,6 +23,7 @@ func TestC31_StartsFromEpicOrBaseBranch(t *testing.T) {
 	b := newBoxEnv(t,
 		run{Sh: "git log --format=%s && " + commit("one.txt", "one", "T1 first task"), Output: doneAnswer("test -f one.txt")},
 		run{Sh: "git log --format=%s && " + commit("two.txt", "two", "T2 second task"), Output: doneAnswer("test -f one.txt && test -f two.txt")},
+		run{Output: fullReview()},
 	)
 	base := b.branchTip("main")
 	eid, ids := b.epic("epic/e1-snake", "First", "Second")
@@ -50,9 +51,12 @@ func TestC31_StartsFromEpicOrBaseBranch(t *testing.T) {
 	b.waitFor("rescue branches to go", 20*time.Second, func() bool {
 		return b.branchTip("factory/t"+itoa(ids[0])) == "" && b.branchTip("factory/t"+itoa(ids[1])) == ""
 	})
-	if e, _ := b.st.Epic(eid); e.State != store.EpicReview {
-		t.Errorf("epic is %s, want review", e.State)
-	}
+	// The builds are done: the worker reviews the epic in a box, and only
+	// then is the epic in the human's review.
+	b.waitFor("the epic to reach review", 60*time.Second, func() bool {
+		e, _ := b.st.Epic(eid)
+		return e.State == store.EpicReview
+	})
 }
 
 // C24: with the container engine stopped, and then with a box whose
