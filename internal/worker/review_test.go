@@ -158,3 +158,108 @@ func (b *boxEnv) waitReviewTask(eid int64) int64 {
 	})
 	return id
 }
+
+// finding is one review finding with its proof.
+func finding(severity, text, command, result string) map[string]any {
+	f := map[string]any{"severity": severity, "text": text}
+	if command != "" || result != "" {
+		f["proof"] = map[string]string{"command": command, "result": result}
+	}
+	return f
+}
+
+// finishedReview builds the epic, then waits for its review task to be done
+// and returns the stored review.
+func (b *boxEnv) finishedReview(branch string) (int64, store.ReviewReport) {
+	b.t.Helper()
+	eid, _, rt := b.buildAndReview(branch)
+	if rt.State != store.TaskDone {
+		b.t.Fatalf("review task is %s\n%s", rt.State, b.log.String())
+	}
+	rr, err := b.st.EpicReview(eid)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return eid, rr
+}
+
+func TestReviewProof(t *testing.T) {
+	needSocket(t)
+
+	t.Run("T18: the reviewer can run the tests in its box", func(t *testing.T) {
+		out := finding("minor", "ran the tests", "sh -c 'echo suite-says-ok-4711'", "{{sh}}")
+		b := newStandInEnv(t, run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")},
+			run{Sh: "sh -c 'echo suite-says-ok-4711'", Output: fullReview(out)})
+		_, rr := b.finishedReview("epic/e1-t18")
+		if len(rr.Findings) != 1 || !strings.Contains(rr.Findings[0].ProofResult, "suite-says-ok-4711") {
+			t.Errorf("the finding's proof lacks the test output: %+v", rr.Findings)
+		}
+	})
+
+	t.Run("T34: the box holds the commit under review and the base branch", func(t *testing.T) {
+		script := `echo "HEAD=$(git rev-parse HEAD)"; git diff "$(git for-each-ref --format='%(refname)' | grep '/base$' | head -1)...HEAD"`
+		f := finding("minor", "recorded the box", script, "{{sh}}")
+		b := newStandInEnv(t, run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")},
+			run{Sh: script, Output: fullReview(f)})
+		eid, rr := b.finishedReview("epic/e1-t34")
+		if len(rr.Findings) != 1 {
+			t.Fatalf("findings: %+v", rr.Findings)
+		}
+		got := rr.Findings[0].ProofResult
+		commitID := b.reviewTask(eid).ReviewCommit
+		if commitID == "" || !strings.HasPrefix(got, "HEAD="+commitID+"\n") {
+			t.Errorf("the recorded commit is not %q:\n%s", commitID, got)
+		}
+		want := gitIn(t, b.repo, "diff", "main...epic/e1-t34")
+		if want == "" || strings.TrimSpace(strings.TrimPrefix(got, "HEAD="+commitID+"\n")) != strings.TrimSpace(want) {
+			t.Errorf("the recorded diff differs from the epic's changes:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	t.Run("T20: a missing area is refused", func(t *testing.T) {
+		bad := fullReview()
+		bad["tried"].(map[string]string)["weakened_tests"] = ""
+		b := newStandInEnv(t, run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")},
+			run{Output: bad}, run{WaitFile: b0Gate, Output: fullReview()})
+		eid, ids := b.epic("epic/e1-t20", "First")
+		b.start(b.boxConfig())
+		b.waitState(ids[0], 60*time.Second, store.TaskDone, store.TaskFailed)
+		rid := b.waitReviewTask(eid)
+		b.waitFor("the correction call", 60*time.Second, func() bool { return len(b.boxCalls()) >= 3 })
+		calls := b.boxCalls()
+		if !strings.Contains(calls[2].Stdin, "weakened tests") {
+			t.Errorf("the correction does not name the area:\n%s", calls[2].Stdin)
+		}
+		if st := b.task(rid).State; st != store.TaskRunning {
+			t.Errorf("the review task is %s, want running", st)
+		}
+		for _, r := range b.runs(rid) {
+			if r.EndedAt != "" || r.Outcome != "" {
+				t.Errorf("the run has a report: %+v", r)
+			}
+		}
+		if rr, _ := b.st.EpicReview(eid); rr.Tried != nil {
+			t.Errorf("a refused report was stored: %+v", rr)
+		}
+		b.openGate()
+		if rt := b.waitState(rid, 60*time.Second, store.TaskDone, store.TaskFailed); rt.State != store.TaskDone {
+			t.Errorf("the corrected review ended %s\n%s", rt.State, b.log.String())
+		}
+	})
+
+	t.Run("T21: no proof means minor", func(t *testing.T) {
+		full := finding("blocking", "has proof", "make test", "FAIL")
+		bare := finding("blocking", "no command", "", "something happened")
+		b := newStandInEnv(t, run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")},
+			run{Output: fullReview(full, bare)})
+		_, rr := b.finishedReview("epic/e1-t21")
+		if len(rr.Findings) != 2 {
+			t.Fatalf("findings: %+v", rr.Findings)
+		}
+		if rr.Findings[0].Severity != "blocking" || rr.Findings[1].Severity != "minor" || !rr.Findings[1].Downgraded {
+			t.Errorf("severities: %+v", rr.Findings)
+		}
+	})
+}
+
+const b0Gate = "/opt/fake/go"
