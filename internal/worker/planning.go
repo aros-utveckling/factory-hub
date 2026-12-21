@@ -279,6 +279,7 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"fixed":{"type":"string","description":"What was fixed in earlier rounds."},` +
 	`"left":{"type":"string","description":"What is left."},` +
 	`"check_yourself":{"type":"string","description":"What the human should check themselves."},` +
+	`"review_verdicts":{"type":"array","description":"Round 2 only: a verdict on each earlier blocking finding.","items":{"type":"object","additionalProperties":false,"required":["finding","solved","note"],"properties":{"finding":{"type":"integer"},"solved":{"type":"boolean"},"note":{"type":"string"}}}},` +
 	`"ask_file_notes":{"type":"array","description":"One plain explanation for each ask file in the claim.","items":{"type":"object","additionalProperties":false,"required":["path","explanation"],"properties":{"path":{"type":"string"},"explanation":{"type":"string"}}}},` +
 	`"tried":{"type":"object","additionalProperties":false,"required":["untested_cases","false_passes","weakened_tests","broken_rules","outside_changes","upgrade"],"properties":{` +
 	`"untested_cases":{"type":"string","description":"What you tried for cases the tests don't cover."},` +

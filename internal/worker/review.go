@@ -37,6 +37,7 @@ type ReviewClaim struct {
 		Answer  string `json:"answer"`
 	} `json:"fix_answers"`
 	AskFiles []string `json:"ask_files"`
+	Round    int      `json:"round"`
 }
 
 // ReviewTried is what a review says it tried in each of the six areas.
@@ -69,6 +70,13 @@ type AskFileNote struct {
 	Explanation string `json:"explanation"`
 }
 
+// ReviewVerdict judges an earlier blocking finding in round 2.
+type ReviewVerdict struct {
+	Finding int    `json:"finding"`
+	Solved  bool   `json:"solved"`
+	Note    string `json:"note"`
+}
+
 // reviewAnswer is what Claude hands the worker for a review.
 type reviewAnswer struct {
 	Summary       string          `json:"summary"`
@@ -80,6 +88,7 @@ type reviewAnswer struct {
 	Left          string          `json:"left"`
 	CheckYourself string          `json:"check_yourself"`
 	AskFileNotes  []AskFileNote   `json:"ask_file_notes"`
+	Verdicts      []ReviewVerdict `json:"review_verdicts"`
 }
 
 // buildReview checks only the form of a review's answer; the hub checks
@@ -105,7 +114,7 @@ func buildReview(output json.RawMessage) (report, []string) {
 		return report{}, p
 	}
 	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Reviewed."), Tried: a.Tried, ReviewFindings: a.Findings,
-		Changes: a.Changes, Found: a.Found, Fixed: a.Fixed, Left: a.Left, CheckYourself: a.CheckYourself, AskFileNotes: a.AskFileNotes}, nil
+		Changes: a.Changes, Found: a.Found, Fixed: a.Fixed, Left: a.Left, CheckYourself: a.CheckYourself, AskFileNotes: a.AskFileNotes, ReviewVerdicts: a.Verdicts}, nil
 }
 
 // reviewBaseRef is the base branch's name in the review's box.
@@ -155,6 +164,13 @@ func reviewPrompt(c *Claim) string {
 		b.WriteString("# Ask files this epic changed\n\nThe human must approve each of these files. Explain each one in ask_file_notes.\n\n")
 		for _, f := range rv.AskFiles {
 			fmt.Fprintf(&b, "- %s\n", f)
+		}
+		b.WriteString("\n")
+	}
+	if rv.Round > 0 {
+		fmt.Fprintf(&b, "# Round\n\nThis is review round %d.\n", rv.Round)
+		if rv.Round >= 2 {
+			b.WriteString("Give a verdict in review_verdicts for each earlier blocking finding above: finding number, solved (true or false) and a note. Judge the fix's answers too: an answer that a finding is wrong may be right. What is fixed and what is left, in fixed and left, must reflect your verdicts.\n")
 		}
 		b.WriteString("\n")
 	}

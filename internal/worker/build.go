@@ -37,6 +37,17 @@ type BuildClaim struct {
 	} `json:"dependencies"`
 	TestCommand string `json:"test_command"`
 	Instruction string `json:"instruction"`
+	// ReviewFindings are the blocking findings a fix task holds (R6).
+	ReviewFindings []ClaimReviewFinding `json:"review_findings"`
+}
+
+// ClaimReviewFinding is a review finding with its proof.
+type ClaimReviewFinding struct {
+	Number       int    `json:"number"`
+	Severity     string `json:"severity"`
+	Text         string `json:"text"`
+	ProofCommand string `json:"proof_command"`
+	ProofResult  string `json:"proof_result"`
 }
 
 // ClaimComment is a human's comment on a build task. Answer is set when an

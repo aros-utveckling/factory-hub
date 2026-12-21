@@ -759,6 +759,7 @@ type report struct {
 	Commit         string          `json:"commit,omitempty"`
 	SkipReason     string          `json:"skip_reason,omitempty"`
 	CommentAnswers []CommentAnswer `json:"comment_answers,omitempty"`
+	FindingAnswers []FindingAnswer `json:"finding_answers,omitempty"`
 	TaskChange     *TaskChange     `json:"task_change,omitempty"`
 	NewTasks       []NewTask       `json:"new_tasks,omitempty"`
 	TestCommand    *string         `json:"test_command,omitempty"`
@@ -786,6 +787,7 @@ type report struct {
 	Left           string          `json:"left,omitempty"`
 	CheckYourself  string          `json:"check_yourself,omitempty"`
 	AskFileNotes   []AskFileNote   `json:"ask_file_notes,omitempty"`
+	ReviewVerdicts []ReviewVerdict `json:"review_verdicts,omitempty"`
 }
 
 // AskFile is an ask file the epic branch changes, with its diff (RL-29).
