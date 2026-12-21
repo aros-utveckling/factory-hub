@@ -1,6 +1,7 @@
 package worker_test
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -220,7 +221,10 @@ func TestReviewProof(t *testing.T) {
 		bad := fullReview()
 		bad["tried"].(map[string]string)["weakened_tests"] = ""
 		b := newStandInEnv(t, run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")},
-			run{Output: bad}, run{WaitFile: b0Gate, Output: fullReview()})
+			run{Output: bad}, run{Output: fullReview()})
+		// The stand-in's fake Claude runs on the host, so the gate is a host path.
+		b.boxScript(run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")},
+			run{Output: bad}, run{WaitFile: filepath.Join(b.fake, "go"), Output: fullReview()})
 		eid, ids := b.epic("epic/e1-t20", "First")
 		b.start(b.boxConfig())
 		b.waitState(ids[0], 60*time.Second, store.TaskDone, store.TaskFailed)
@@ -261,5 +265,3 @@ func TestReviewProof(t *testing.T) {
 		}
 	})
 }
-
-const b0Gate = "/opt/fake/go"
