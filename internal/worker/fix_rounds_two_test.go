@@ -100,9 +100,15 @@ func TestFixRoundsTwo(t *testing.T) {
 		if e, _ := b.st.Epic(eid); e.State != store.EpicActive {
 			t.Errorf("the epic is %s, want active", e.State)
 		}
-		fixes := b.fixTasks(eid)
-		if !strings.Contains(fixes[1].Brief, "problem C") || !strings.Contains(fixes[1].Brief, "RESULT-C-3") {
-			t.Errorf("the new fix brief lacks the new finding:\n%s", fixes[1].Brief)
+		// The list's order is not the creation order: find the new one.
+		found := false
+		for _, f := range b.fixTasks(eid) {
+			if strings.Contains(f.Brief, "problem C") && strings.Contains(f.Brief, "RESULT-C-3") {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no fix brief holds the new finding")
 		}
 	})
 
