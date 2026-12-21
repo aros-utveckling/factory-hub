@@ -11,6 +11,7 @@
     {{if not $e.Final}}<a class="btn" href="/epics/{{$e.ID}}/edit">{{icon "pencil"}}Edit</a>{{end}}
     {{if eq $e.State "active"}}<form method="post" action="/epics/{{$e.ID}}/pause"><button class="btn">Pause</button></form>{{end}}
     {{if eq $e.State "paused"}}<form method="post" action="/epics/{{$e.ID}}/resume"><button class="btn btn--primary">Resume</button></form>{{end}}
+    {{if and .OpenReview (eq $e.State "active" "paused")}}<form method="post" action="/epics/{{$e.ID}}/skip-review" title="The epic then goes to your review, not reviewed."><button class="btn">Skip the review</button></form>{{end}}
     {{if eq $e.State "proposed" "approved" "active" "paused" "review"}}<form method="post" action="/epics/{{$e.ID}}/cancel"><button class="btn btn--danger">Cancel epic</button></form>{{end}}
   </div>
 </div>
