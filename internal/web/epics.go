@@ -67,6 +67,9 @@ type epicData struct {
 	ReviewNote string
 	// Review is the newest review report and why the review was skipped.
 	Review store.ReviewReport
+	// OpenReview is true when the epic has a review task that is waiting,
+	// ready or running, which the human may skip.
+	OpenReview bool
 	// Changes links to the epic's changes on GitHub, by commit, so it keeps
 	// working once the branch is merged; empty for other hosts (TQ-37).
 	Changes string
@@ -138,6 +141,9 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 		g := taskGroup{State: state}
 		for _, t := range tasks {
 			if t.EpicID == e.ID && t.State == state {
+				if t.Kind == store.KindReview && (state == store.TaskRunning || state == store.TaskReady || state == store.TaskWaiting) {
+					data.OpenReview = true
+				}
 				g.Tasks = append(g.Tasks, t)
 			}
 		}

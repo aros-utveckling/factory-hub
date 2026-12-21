@@ -215,6 +215,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /epics/{epic}/accept", s.epicAction(acceptEpic))
 	ui("POST /epics/{epic}/pause", s.epicAction(simple((*store.Store).PauseEpic)))
 	ui("POST /epics/{epic}/resume", s.epicAction(simple((*store.Store).ResumeEpic)))
+	ui("POST /epics/{epic}/skip-review", s.epicAction(simple((*store.Store).SkipReview)))
 	ui("POST /epics/{epic}/cancel", s.epicAction(simple((*store.Store).CancelEpic)))
 	ui("POST /epics/{epic}/go-ahead", s.epicAction(simple((*store.Store).GoAhead)))
 	ui("POST /epics/{epic}/more-rounds", s.epicAction(simple((*store.Store).AllowMoreRounds)))

@@ -509,6 +509,15 @@ func (s *Store) SendBackEpic(epicID int64, feedback, who string) error {
 		if err := setEpicState(tx, e, EpicApproved, who, feedback, now, EpicReview, EpicAccepted); err != nil {
 			return err
 		}
+		failedReviews, err := queryTasks(tx, `SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND kind = 'review' AND state = 'failed'`, e.ID)
+		if err != nil {
+			return err
+		}
+		for _, t := range failedReviews {
+			if err := cancelTask(tx, t, who, "epic sent back", now); err != nil {
+				return err
+			}
+		}
 		e.Cycle++
 		e.State = EpicApproved
 		if _, err := tx.Exec(`UPDATE epics SET cycle = ?, rounds_allowed = ?, accepted_commit = '', ask_approved_commit = '', not_reviewed = '' WHERE id = ?`, e.Cycle, limits.RoundLimit, e.ID); err != nil {
