@@ -272,8 +272,15 @@ Put your whole answer in the structured output: summary, findings and verdicts (
 
 // reviewSchema is the form of a review's answer (R5): what was tried in
 // each of six areas, and the findings, each with optional proof.
-const reviewSchema = `{"type":"object","additionalProperties":false,"required":["summary","tried","findings"],"properties":{` +
+const reviewSchema = `{"type":"object","additionalProperties":false,"required":["summary","tried","findings","changes","found","fixed","left","check_yourself","ask_file_notes"],"properties":{` +
 	`"summary":{"type":"string","description":"One line for the log: what the review found."},` +
+	`"changes":{"type":"string","description":"What this epic changes for the human."},` +
+	`"found":{"type":"string","description":"What the review found."},` +
+	`"fixed":{"type":"string","description":"What was fixed in earlier rounds."},` +
+	`"left":{"type":"string","description":"What is left."},` +
+	`"check_yourself":{"type":"string","description":"What the human should check themselves."},` +
+	`"review_verdicts":{"type":"array","description":"Round 2 only: a verdict on each earlier blocking finding.","items":{"type":"object","additionalProperties":false,"required":["finding","solved","note"],"properties":{"finding":{"type":"integer"},"solved":{"type":"boolean"},"note":{"type":"string"}}}},` +
+	`"ask_file_notes":{"type":"array","description":"One plain explanation for each ask file in the claim.","items":{"type":"object","additionalProperties":false,"required":["path","explanation"],"properties":{"path":{"type":"string"},"explanation":{"type":"string"}}}},` +
 	`"tried":{"type":"object","additionalProperties":false,"required":["untested_cases","false_passes","weakened_tests","broken_rules","outside_changes","upgrade"],"properties":{` +
 	`"untested_cases":{"type":"string","description":"What you tried for cases the tests don't cover."},` +
 	`"false_passes":{"type":"string","description":"What you tried for results that say pass when they shouldn't."},` +

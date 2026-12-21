@@ -145,7 +145,8 @@ func TestReviewReport(t *testing.T) {
 		{Severity: "minor", Text: "nit"},
 	}
 	s.accepted(c, ok)
-	if got := s.epic(e.ID); got.State != store.EpicReview {
+	// A blocking finding with a full proof gives one fix task (R6): the epic stays active.
+	if got := s.epic(e.ID); got.State != store.EpicActive || len(s.tasksOf(e.ID, store.KindBuild)) != 4 {
 		t.Fatalf("epic %s after its review", got.State)
 	}
 	rr, err := s.st.EpicReview(e.ID)
@@ -154,9 +155,6 @@ func TestReviewReport(t *testing.T) {
 	}
 	if f := rr.Findings; f[0].Severity != "blocking" || f[1].Severity != "minor" || !f[1].Downgraded || f[2].Downgraded {
 		t.Errorf("findings %+v", f)
-	}
-	if h := s.get("/").Body.String(); !strings.Contains(h, "built: accept or send back") {
-		t.Error("the reviewed epic is not in Needs you")
 	}
 }
 
@@ -232,7 +230,7 @@ func TestReviewPage(t *testing.T) {
 	c := s.claimReview()
 	rep := fullReview()
 	rep.ReviewFindings = []fakeworker.ReviewFinding{
-		{Severity: "blocking", Text: "FINDING-ONE", Proof: &fakeworker.ReviewProof{Command: "CMD-ONE", Result: "RESULT-ONE"}},
+		{Severity: "minor", Text: "FINDING-ONE", Proof: &fakeworker.ReviewProof{Command: "CMD-ONE", Result: "RESULT-ONE"}},
 		{Severity: "blocking", Text: "FINDING-TWO", Proof: &fakeworker.ReviewProof{Result: "RESULT-TWO"}},
 	}
 	s.accepted(c, rep)
@@ -255,5 +253,71 @@ func TestReviewPage(t *testing.T) {
 	r := s.get("/tasks/" + itoa(id))
 	if r.Code != 200 || !strings.Contains(r.Body.String(), "abab0002") {
 		t.Errorf("task page %d", r.Code)
+	}
+}
+
+// The summary's parts and the ask file notes: each missing part and each
+// missing or odd explanation is refused with its name; a full report is
+// stored and the claim lists the ask files.
+func TestReviewSummary(t *testing.T) {
+	s := newPlanSetup(t, 0)
+	e, _ := s.activeEpic("Snake")
+	for i := 0; i < 2; i++ {
+		s.accepted(s.claimBuild(), done("ffff000"+itoa(int64(i))))
+	}
+	last := done("ffff0009")
+	last.AskFiles = []fakeworker.AskFile{{Path: "reqs/a.md", Diff: "+a"}, {Path: "reqs/b.md", Diff: "+b"}}
+	s.accepted(s.claimBuild(), last)
+	c := s.claimReview()
+	rv := decode(t, c.Review)
+	if got := rv["ask_files"].([]any); len(got) != 2 || got[0] != "reqs/a.md" || got[1] != "reqs/b.md" {
+		t.Fatalf("ask_files %v", got)
+	}
+
+	both := []string{"reqs/a.md", "reqs/b.md"}
+	for _, part := range []string{"changes", "found", "fixed", "left", "check_yourself"} {
+		rep := fullReview().FullParts(both...)
+		switch part {
+		case "changes":
+			rep.Changes = " "
+		case "found":
+			rep.Found = ""
+		case "fixed":
+			rep.Fixed = ""
+		case "left":
+			rep.Left = ""
+		case "check_yourself":
+			rep.CheckYourself = ""
+		}
+		if r := s.refused(c, rep); !strings.Contains(string(r.Body), part+": nothing said") {
+			t.Errorf("%s: reason %s", part, r.Body)
+		}
+	}
+	for name, tc := range map[string]struct {
+		notes []fakeworker.AskFileNote
+		want  string
+	}{
+		"missing": {[]fakeworker.AskFileNote{{Path: "reqs/a.md", Explanation: "x"}}, "no explanation for reqs/b.md"},
+		"empty":   {[]fakeworker.AskFileNote{{Path: "reqs/a.md", Explanation: "x"}, {Path: "reqs/b.md", Explanation: " "}}, "explanation for reqs/b.md is empty"},
+		"other":   {[]fakeworker.AskFileNote{{Path: "reqs/a.md", Explanation: "x"}, {Path: "reqs/b.md", Explanation: "y"}, {Path: "reqs/c.md", Explanation: "z"}}, "reqs/c.md is not an ask file"},
+	} {
+		rep := fullReview().FullParts()
+		rep.AskFileNotes = tc.notes
+		if r := s.refused(c, rep); !strings.Contains(string(r.Body), tc.want) {
+			t.Errorf("%s: reason %s", name, r.Body)
+		}
+	}
+	s.accepted(c, fullReview().FullParts(both...))
+	rr, err := s.st.EpicReview(e.ID)
+	if err != nil || rr.Commit != "ffff0009" || len(rr.Parts) != 6 || len(rr.AskNotes) != 2 {
+		t.Fatalf("review %+v %v", rr, err)
+	}
+	for i, k := range []string{"changes", "tried", "found", "fixed", "left", "check_yourself"} {
+		if rr.Parts[i].Key != k {
+			t.Errorf("part %d is %s, want %s", i, rr.Parts[i].Key, k)
+		}
+	}
+	if rr.Parts[0].Text != "it adds the snake" || rr.AskNotes["reqs/b.md"] != "explains reqs/b.md" {
+		t.Errorf("texts %+v %v", rr.Parts, rr.AskNotes)
 	}
 }

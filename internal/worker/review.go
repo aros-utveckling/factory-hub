@@ -36,6 +36,8 @@ type ReviewClaim struct {
 		Finding int    `json:"finding"`
 		Answer  string `json:"answer"`
 	} `json:"fix_answers"`
+	AskFiles []string `json:"ask_files"`
+	Round    int      `json:"round"`
 }
 
 // ReviewTried is what a review says it tried in each of the six areas.
@@ -62,11 +64,31 @@ type ReviewProof struct {
 	Result  string `json:"result"`
 }
 
+// AskFileNote is the reviewer's explanation of one changed ask file.
+type AskFileNote struct {
+	Path        string `json:"path"`
+	Explanation string `json:"explanation"`
+}
+
+// ReviewVerdict judges an earlier blocking finding in round 2.
+type ReviewVerdict struct {
+	Finding int    `json:"finding"`
+	Solved  bool   `json:"solved"`
+	Note    string `json:"note"`
+}
+
 // reviewAnswer is what Claude hands the worker for a review.
 type reviewAnswer struct {
-	Summary  string          `json:"summary"`
-	Tried    *ReviewTried    `json:"tried"`
-	Findings []ReviewFinding `json:"findings"`
+	Summary       string          `json:"summary"`
+	Tried         *ReviewTried    `json:"tried"`
+	Findings      []ReviewFinding `json:"findings"`
+	Changes       string          `json:"changes"`
+	Found         string          `json:"found"`
+	Fixed         string          `json:"fixed"`
+	Left          string          `json:"left"`
+	CheckYourself string          `json:"check_yourself"`
+	AskFileNotes  []AskFileNote   `json:"ask_file_notes"`
+	Verdicts      []ReviewVerdict `json:"review_verdicts"`
 }
 
 // buildReview checks only the form of a review's answer; the hub checks
@@ -80,6 +102,9 @@ func buildReview(output json.RawMessage) (report, []string) {
 	if a.Tried == nil {
 		p = append(p, "tried: say what you tried in each of the six areas")
 	}
+	if a.AskFileNotes == nil {
+		p = append(p, "ask_file_notes: give a list, empty if no ask file changed")
+	}
 	for i, f := range a.Findings {
 		if f.Severity != "blocking" && f.Severity != "minor" {
 			p = append(p, fmt.Sprintf("finding %d: severity must be blocking or minor", i+1))
@@ -88,7 +113,8 @@ func buildReview(output json.RawMessage) (report, []string) {
 	if len(p) > 0 {
 		return report{}, p
 	}
-	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Reviewed."), Tried: a.Tried, ReviewFindings: a.Findings}, nil
+	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Reviewed."), Tried: a.Tried, ReviewFindings: a.Findings,
+		Changes: a.Changes, Found: a.Found, Fixed: a.Fixed, Left: a.Left, CheckYourself: a.CheckYourself, AskFileNotes: a.AskFileNotes, ReviewVerdicts: a.Verdicts}, nil
 }
 
 // reviewBaseRef is the base branch's name in the review's box.
@@ -134,6 +160,20 @@ func reviewPrompt(c *Claim) string {
 		}
 		b.WriteString("\n")
 	}
+	if len(rv.AskFiles) > 0 {
+		b.WriteString("# Ask files this epic changed\n\nThe human must approve each of these files. Explain each one in ask_file_notes.\n\n")
+		for _, f := range rv.AskFiles {
+			fmt.Fprintf(&b, "- %s\n", f)
+		}
+		b.WriteString("\n")
+	}
+	if rv.Round > 0 {
+		fmt.Fprintf(&b, "# Round\n\nThis is review round %d.\n", rv.Round)
+		if rv.Round >= 2 {
+			b.WriteString("Give a verdict in review_verdicts for each earlier blocking finding above: finding number, solved (true or false) and a note. Judge the fix's answers too: an answer that a finding is wrong may be right. What is fixed and what is left, in fixed and left, must reflect your verdicts.\n")
+		}
+		b.WriteString("\n")
+	}
 	fmt.Fprintf(&b, `# Your task: review commit %s
 
 Your working directory is the epic's work at commit %s. The base branch is %s in this repository: compare with it, for example git diff %s...HEAD.
@@ -149,6 +189,15 @@ Try to break the work in each of these six areas, and say what you tried in each
 
 Each finding is blocking or minor. Give proof for each blocking finding: the command you ran and what happened. A blocking finding without both is kept as minor.
 An empty list of findings is a good result. Do not invent problems.
+
+Then write the summary for the human, in plain words, one text each:
+- changes: what this epic changes for them.
+- found: what you found.
+- fixed: what was fixed in earlier rounds. In the first round nothing was fixed: say so.
+- left: what is left. In the first round nothing is left from earlier rounds: say so, and name what you found now.
+- check_yourself: what they should check themselves.
+In ask_file_notes, give one plain explanation for each ask file listed above, written for the human who approves it. List no other file. With no ask file, give an empty list.
+Every text must say something.
 
 Put your whole answer in the structured output.
 `, rv.Commit, rv.Commit, reviewBaseRef(c.RunID), reviewBaseRef(c.RunID))

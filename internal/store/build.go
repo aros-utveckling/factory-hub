@@ -20,6 +20,8 @@ type BuildContext struct {
 	Capabilities []string
 	TestCommand  string
 	Instruction  string // TQ-60
+	// ReviewFindings are the blocking findings a fix task holds (R6).
+	ReviewFindings []ReviewFinding
 }
 
 // DependencyOutcome is what a build task's dependency ended with.
@@ -74,6 +76,9 @@ func (s *Store) buildContext(task Task) (*BuildContext, error) {
 		return nil, err
 	}
 	bc.TestCommand = p.TestCommand
+	if bc.ReviewFindings, err = fixFindings(s.db, task.ID); err != nil {
+		return nil, err
+	}
 	return bc, nil
 }
 
@@ -134,7 +139,7 @@ func checkBuildFields(rep *Report) []string {
 	rep.SkipReason = strings.TrimSpace(rep.SkipReason)
 	rep.TrySteps = strings.TrimSpace(rep.TrySteps)
 	if rep.Outcome == OutcomeFailure {
-		if rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "" {
+		if rep.SkipReason != "" || len(rep.FindingAnswers) > 0 || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "" {
 			p = append(p, "a failure report carries only a summary and maybe a commit")
 		}
 		return p
@@ -241,6 +246,9 @@ func applyWorkReport(tx *sql.Tx, task Task, runID int64, rep *Report, comments [
 // TQ-16, TQ-31, TQ-49, TQ-50, RQ-30, TQ-63). It returns the problems that
 // refuse it, or a *CommentsError.
 func acceptBuild(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string) (map[string]int64, []string, error) {
+	if problems, err := checkFindingAnswers(tx, task, rep.FindingAnswers); err != nil || len(problems) > 0 {
+		return nil, problems, err
+	}
 	comments, answers, problems, err := checkCommentAnswers(tx, task, rep)
 	if err != nil || len(problems) > 0 {
 		return nil, problems, err
@@ -251,6 +259,11 @@ func acceptBuild(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 	}
 	if err := applyWorkReport(tx, task, runID, rep, comments, answers, who, now); err != nil {
 		return nil, nil, err
+	}
+	for _, a := range rep.FindingAnswers {
+		if _, err := tx.Exec(`INSERT INTO fix_answers(task_id, run_id, finding, answer) VALUES (?, ?, ?, ?)`, task.ID, runID, a.Finding, clipText(strings.TrimSpace(a.Answer), 20000)); err != nil {
+			return nil, nil, err
+		}
 	}
 	to, note := TaskDone, fmt.Sprintf("run %d succeeded", runID)
 	if rep.SkipReason != "" {
@@ -412,7 +425,12 @@ func reviewIfFinished(tx *sql.Tx, epicID int64, newCommit, now string) error {
 	if openReviews > 0 {
 		return nil
 	}
-	id, err := insertTask(tx, Task{Kind: KindReview, ProjectID: e.ProjectID, EpicID: e.ID, Cycle: e.Cycle, Priority: 3,
+	var done int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM tasks t WHERE t.epic_id = ? AND t.cycle = ? AND t.kind = 'review' AND t.state = 'done'
+		AND EXISTS (SELECT 1 FROM runs r JOIN review_tried x ON x.run_id = r.id WHERE r.task_id = t.id)`, epicID, e.Cycle).Scan(&done); err != nil {
+		return err
+	}
+	id, err := insertTask(tx, Task{Kind: KindReview, ProjectID: e.ProjectID, EpicID: e.ID, Cycle: e.Cycle, Round: done + 1, Priority: 3,
 		Title: fmt.Sprintf("Review E%d", e.Number)}, TaskReady, ServerActor, now)
 	if err != nil {
 		return err

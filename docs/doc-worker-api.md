@@ -82,11 +82,13 @@ sequenceDiagram
 
 ## Review claim and report
 
-- Claim: `"review": {epic, requirements (with tests), tasks (task_id, title, brief, criteria, tests, state), commit, base_branch, test_command, earlier_findings: [{number, severity, text, proof_command, proof_result}], fix_answers: [{finding, answer}]}`. It holds no run summaries, skip reasons or comment answers. `earlier_findings` and `fix_answers` are empty lists for now.
+- Claim: `"review": {epic, requirements (with tests), tasks (task_id, title, brief, criteria, tests, state), commit, base_branch, test_command, earlier_findings: [{number, severity, text, proof_command, proof_result}], fix_answers: [{finding, answer}], ask_files: [path]}`. It holds no run summaries, skip reasons or comment answers. From round 2 on, `round` is 2, `earlier_findings` holds every finding of the round before and `fix_answers` the fix task's answers; in round 1 they are empty lists. `ask_files` lists the ask files the reviewed commit changes.
 - The worker starts a new Claude session with the model `opus`, with `commit` checked out and the base branch available. It keeps and pushes nothing.
-- Report: `tried` with six non-empty strings (`untested_cases`, `false_passes`, `weakened_tests`, `broken_rules`, `outside_changes`, `upgrade`), and `review_findings`: a list of `{severity: blocking|minor, text, proof: {command, result}}`. No `commit`.
+- Report: `tried` with six non-empty strings (`untested_cases`, `false_passes`, `weakened_tests`, `broken_rules`, `outside_changes`, `upgrade`), and `review_findings`: a list of `{severity: blocking|minor, text, proof: {command, result}}`. No `commit`. Also five non-empty texts (`changes`, `found`, `fixed`, `left`, `check_yourself`) and `ask_file_notes`: one `{path, explanation}` for each ask file in the claim, no other path. A missing part or note is refused, naming it.
 - A report with an empty area is refused with the area named, and the task stays running. A blocking finding without both proof parts is stored as minor.
-- A success moves the epic to the human's review.
+- A round 2 report also has `review_verdicts`: one `{finding, solved, note}` for each blocking finding of the round before. A round 1 report has none. A missing verdict is refused, naming the finding.
+- A success moves the epic to the human's review, unless the review is round 1 and has a blocking finding: then the hub makes one build task "Fix review findings (round 1)" and the epic stays active. Round 2 always goes to the human.
+- A fix task's build claim has `review_findings` (`number`, `severity`, `text`, `proof_command`, `proof_result`). Its done or skip report may carry `finding_answers`: `{finding, answer}` saying a finding is wrong, and why. Each names one of its findings, once, with an answer. No other build report may carry them.
 
 ## Report
 

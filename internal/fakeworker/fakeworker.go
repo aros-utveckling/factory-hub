@@ -209,6 +209,16 @@ type Report struct {
 	// review (R5)
 	Tried          *Tried          `json:"tried,omitempty"`
 	ReviewFindings []ReviewFinding `json:"review_findings,omitempty"`
+	Changes        string          `json:"changes,omitempty"`
+	Found          string          `json:"found,omitempty"`
+	Fixed          string          `json:"fixed,omitempty"`
+	Left           string          `json:"left,omitempty"`
+	CheckYourself  string          `json:"check_yourself,omitempty"`
+	AskFileNotes   []AskFileNote   `json:"ask_file_notes,omitempty"`
+	// review (R6): a round 2 review judges each earlier blocking finding.
+	ReviewVerdicts []ReviewVerdict `json:"review_verdicts,omitempty"`
+	// build (R6): a fix task answers that a finding is wrong, and why.
+	FindingAnswers []FindingAnswer `json:"finding_answers,omitempty"`
 }
 
 // AskFile is an ask file a build's commit changes (RL-29).
@@ -415,6 +425,23 @@ func FullTried() *Tried {
 		BrokenRules: "read reqs/", OutsideChanges: "read the diff against base", Upgrade: "upgraded an old database"}
 }
 
+// AskFileNote explains one changed ask file in a review report.
+type AskFileNote struct {
+	Path        string `json:"path"`
+	Explanation string `json:"explanation"`
+}
+
+// FullParts sets the five texts of the reviewer's summary and explains
+// each of the given ask file paths.
+func (r Report) FullParts(askPaths ...string) Report {
+	r.Changes, r.Found, r.Fixed, r.Left, r.CheckYourself = "it adds the snake", "nothing wrong", "nothing yet", "nothing", "play one game"
+	r.AskFileNotes = nil
+	for _, p := range askPaths {
+		r.AskFileNotes = append(r.AskFileNotes, AskFileNote{Path: p, Explanation: "explains " + p})
+	}
+	return r
+}
+
 // ReviewFinding is a finding of a review report.
 type ReviewFinding struct {
 	Severity string       `json:"severity"`
@@ -426,4 +453,17 @@ type ReviewFinding struct {
 type ReviewProof struct {
 	Command string `json:"command"`
 	Result  string `json:"result"`
+}
+
+// ReviewVerdict is a round 2 review's judgement of an earlier blocking finding.
+type ReviewVerdict struct {
+	Finding int    `json:"finding"`
+	Solved  bool   `json:"solved"`
+	Note    string `json:"note"`
+}
+
+// FindingAnswer says a finding is wrong, and why.
+type FindingAnswer struct {
+	Finding int    `json:"finding"`
+	Answer  string `json:"answer"`
 }

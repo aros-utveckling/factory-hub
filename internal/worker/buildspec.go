@@ -15,6 +15,7 @@ type buildAnswer struct {
 	ProjectTestCommand string          `json:"project_test_command"`
 	TrySteps           string          `json:"try_steps"`
 	CommentAnswers     []CommentAnswer `json:"comment_answers"`
+	FindingAnswers     []FindingAnswer `json:"finding_answers"`
 	TaskChange         *TaskChange     `json:"task_change"`
 	NewTasks           []NewTask       `json:"new_tasks"`
 	ChangedTests       []ChangedTest   `json:"changed_tests"` // fix only
@@ -25,6 +26,12 @@ type buildAnswer struct {
 // CommentAnswer answers a human's comment (TQ-49).
 type CommentAnswer struct {
 	Comment int64  `json:"comment"`
+	Answer  string `json:"answer"`
+}
+
+// FindingAnswer says a review finding is wrong, and why (R6).
+type FindingAnswer struct {
+	Finding int    `json:"finding"`
 	Answer  string `json:"answer"`
 }
 
@@ -50,6 +57,7 @@ const buildSchema = `{"type":"object","additionalProperties":false,"required":["
 	`"project_test_command":{"type":"string","description":"The command that runs the project's whole test suite, if the project has none yet. It must write JUnit XML to $FACTORY_RESULTS."},` +
 	`"try_steps":{"type":"string","description":"How a human can try the epic so far."},` +
 	`"comment_answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["comment","answer"],"properties":{"comment":{"type":"integer"},"answer":{"type":"string"}}}},` +
+	`"finding_answers":{"type":"array","description":"Only for a task with review findings: say a finding is wrong, and why, instead of fixing it.","items":{"type":"object","additionalProperties":false,"required":["finding","answer"],"properties":{"finding":{"type":"integer"},"answer":{"type":"string"}}}},` +
 	`"task_change":{"type":"object","additionalProperties":false,"required":["brief","criteria","reason"],"properties":{"brief":{"type":"string"},"criteria":{"type":"string"},"reason":{"type":"string"}},"description":"Only if the task is wrong: its whole new brief and acceptance criteria, and why."},` +
 	`"new_tasks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","title","brief","criteria","priority"],"properties":{` +
 	`"key":{"type":"string","description":"A short key, unique in this list."},"title":{"type":"string"},"brief":{"type":"string"},"criteria":{"type":"string"},"tests":{"type":"string"},` +
@@ -98,13 +106,18 @@ func (a *buildAnswer) check(fix bool) []string {
 			p = append(p, fmt.Sprintf("comment answer %d is empty", i+1))
 		}
 	}
+	for i, f := range a.FindingAnswers {
+		if strings.TrimSpace(f.Answer) == "" {
+			p = append(p, fmt.Sprintf("finding answer %d is empty", i+1))
+		}
+	}
 	return p
 }
 
 // report is the hub report for a done or skipped answer; the commit is
 // added after the work checks.
 func (a *buildAnswer) report() report {
-	r := report{Outcome: "success", Summary: a.Summary, CommentAnswers: a.CommentAnswers, TaskChange: a.TaskChange,
+	r := report{Outcome: "success", Summary: a.Summary, CommentAnswers: a.CommentAnswers, FindingAnswers: a.FindingAnswers, TaskChange: a.TaskChange,
 		NewTasks: a.NewTasks, TrySteps: strings.TrimSpace(a.TrySteps)}
 	if a.Outcome == "skipped" {
 		r.SkipReason = a.SkipReason
@@ -210,6 +223,16 @@ func buildPrompt(c *Claim, resumed bool) string {
 		b.WriteString("None.\n")
 	}
 	writeComments(&b, bc.Comments)
+	if len(bc.ReviewFindings) > 0 {
+		b.WriteString("\n## Review findings to fix\n\n")
+		for _, f := range bc.ReviewFindings {
+			fmt.Fprintf(&b, "- Finding %d (%s): %s\n", f.Number, f.Severity, f.Text)
+			if f.ProofCommand != "" || f.ProofResult != "" {
+				fmt.Fprintf(&b, "  Proof: ran `%s`: %s\n", f.ProofCommand, f.ProofResult)
+			}
+		}
+		b.WriteString("\nFix each finding. If you think a finding is wrong, do not change the code for it: answer in finding_answers (finding number and answer) that it is wrong, and why. These answers are the only words of yours the next review sees.\n")
+	}
 	if len(bc.Dependencies) > 0 {
 		b.WriteString("\n## Tasks this one depends on\n\n")
 		for _, d := range bc.Dependencies {
