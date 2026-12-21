@@ -100,6 +100,7 @@ func TestA26_OnlyTheHumanDecidesOnEpics(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		s.accepted(s.claimBuild(), done("abc"+itoa(int64(i))))
 	}
+	s.finishReview(e3)
 	if s.epic(e3.ID).State != store.EpicReview {
 		t.Fatal("not in review")
 	}

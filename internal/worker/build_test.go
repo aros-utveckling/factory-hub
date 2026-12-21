@@ -50,8 +50,30 @@ func TestC31_StartsFromEpicOrBaseBranch(t *testing.T) {
 	b.waitFor("rescue branches to go", 20*time.Second, func() bool {
 		return b.branchTip("factory/t"+itoa(ids[0])) == "" && b.branchTip("factory/t"+itoa(ids[1])) == ""
 	})
+	// The builds are done: a review task waits for the epic, which is still
+	// active. The review is finished here through the store, as a reviewing
+	// worker would, and only then the epic is in the human's review.
+	if e, _ := b.st.Epic(eid); e.State != store.EpicActive {
+		t.Errorf("epic is %s before its review, want active", e.State)
+	}
+	b.finishReview(eid)
 	if e, _ := b.st.Epic(eid); e.State != store.EpicReview {
 		t.Errorf("epic is %s, want review", e.State)
+	}
+}
+
+// finishReview claims the epic's review task and reports a full review.
+func (b *boxEnv) finishReview(eid int64) {
+	b.t.Helper()
+	c, err := b.st.Claim(b.wid, b.token, store.ClaimRequest{Kinds: []string{store.KindReview}})
+	if err != nil || c == nil || c.Task.Kind != store.KindReview || c.Task.EpicID != eid {
+		b.t.Fatalf("review claim: %+v %v", c, err)
+	}
+	full := "tried it"
+	rep := store.Report{Outcome: store.OutcomeSuccess, Summary: "reviewed",
+		Tried: &store.ReviewTried{UntestedCases: full, FalsePasses: full, WeakenedTests: full, BrokenRules: full, OutsideChanges: full, Upgrade: full}}
+	if _, err := b.st.SubmitReport(b.wid, c.Run.ID, rep); err != nil {
+		b.t.Fatal(err)
 	}
 }
 

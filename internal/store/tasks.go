@@ -33,11 +33,12 @@ const (
 	KindTest   = "test"
 	KindTriage = "triage"
 	KindFix    = "fix"
+	KindReview = "review"
 )
 
 // claimableKinds are the kinds this hub hands out. A claim naming another
 // kind gets nothing of it (TQ-62).
-var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge, KindTriage, KindFix, KindRelease}
+var claimableKinds = []string{KindWrite, KindPlan, KindSplit, KindCheck, KindBuild, KindMerge, KindReview, KindTriage, KindFix, KindRelease}
 
 // Run outcomes.
 const (
@@ -67,6 +68,7 @@ type Task struct {
 	Brief          string
 	Criteria       string
 	Tests          string // build: the tests it adds
+	ReviewCommit   string // review: the exact commit it is for
 }
 
 // Run is one attempt at a task.
@@ -111,7 +113,7 @@ func slotOf(kind string) string {
 }
 
 // cancellableKinds may be cancelled directly by the human (TQ-43).
-var cancellableKinds = map[string]bool{KindWrite: true, KindPlan: true, KindTest: true, KindTriage: true, KindFix: true, KindRelease: true}
+var cancellableKinds = map[string]bool{KindWrite: true, KindPlan: true, KindTest: true, KindTriage: true, KindFix: true, KindRelease: true, KindReview: true}
 
 // ErrNotYourRun means a worker tried to renew or report on a run it does
 // not hold (TQ-19).
@@ -264,6 +266,7 @@ type Claim struct {
 	Triage      *TriageContext    // kind triage (RQ-32)
 	Fix         *FixContext       // kind fix (TQ-34)
 	Release     *ReleaseContext   // kind release (RL-8)
+	Review      *ReviewContext    // kind review (R3)
 }
 
 // ClaimRequest is what a worker says with a claim (TQ-62): the kinds it
@@ -485,11 +488,12 @@ func nextTaskFor(tx *sql.Tx, workerID int64, kinds []string, caps *[]string, rec
 		AND (t.kind NOT IN ('split', 'check') OR t.cycle = 1 OR ? = 1)
 		AND (t.kind <> 'build' OR e.state = 'active')
 		AND (t.kind <> 'merge' OR e.state = 'accepted')
+		AND (t.kind <> 'review' OR e.state = 'active')
 		AND (t.kind NOT IN ('merge', 'fix') OR NOT EXISTS (SELECT 1 FROM tasks m
 			WHERE m.project_id = t.project_id AND m.kind IN ('merge', 'fix') AND m.state = 'running'))
 		AND t.kind IN (?`+strings.Repeat(", ?", len(other)-1)+`)
-		ORDER BY CASE t.kind WHEN 'merge' THEN 0 WHEN 'triage' THEN 1 WHEN 'plan' THEN 2 WHEN 'check' THEN 3
-			WHEN 'split' THEN 4 WHEN 'fix' THEN 5 WHEN 'build' THEN 6 ELSE 9 END,
+		ORDER BY CASE t.kind WHEN 'merge' THEN 0 WHEN 'review' THEN 1 WHEN 'triage' THEN 2 WHEN 'plan' THEN 3 WHEN 'check' THEN 4
+			WHEN 'split' THEN 5 WHEN 'fix' THEN 6 WHEN 'build' THEN 7 ELSE 9 END,
 			COALESCE(e.priority, 0) DESC, t.priority DESC, t.created_at, t.id
 		LIMIT 1`, args...).Scan(&taskID, &kind)
 	if err == sql.ErrNoRows {
@@ -580,6 +584,10 @@ func (s *Store) claimContent(runID int64) (*Claim, error) {
 		}
 	case KindFix:
 		if c.Fix, err = s.fixContext(task); err != nil {
+			return nil, err
+		}
+	case KindReview:
+		if c.Review, err = s.reviewContext(task); err != nil {
 			return nil, err
 		}
 	case KindRelease:
@@ -703,6 +711,9 @@ type Report struct {
 	// release: the release that ran before, for going back (RL-17).
 	Previous       string `json:"previous,omitempty"`
 	PreviousCommit string `json:"previous_commit,omitempty"`
+	// review (R5): what was tried in each area, and the findings.
+	Tried          *ReviewTried         `json:"tried,omitempty"`
+	ReviewFindings []ReviewFindingInput `json:"review_findings,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -783,6 +794,8 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				problems, err = acceptTriage(tx, task, runID, &rep, who, ts(now))
 			case KindFix:
 				problems, err = acceptFix(tx, task, runID, &rep, who, ts(now))
+			case KindReview:
+				err = acceptReview(tx, task, runID, &rep, who, ts(now))
 			default:
 				err = fmt.Errorf("no report rule for kind %s", task.Kind)
 			}
@@ -1030,6 +1043,9 @@ func checkReport(kind string, rep *Report) []string {
 	if kind == KindMerge && (rep.Outcome == OutcomeSuccess || rep.Outcome == OutcomeFailure) {
 		p = append(p, checkMergeFields(rep)...)
 	}
+	if kind == KindReview {
+		p = append(p, checkReviewFields(rep)...)
+	}
 	if kind == KindRelease {
 		p = append(p, checkReleaseFields(rep)...)
 	} else if len(rep.Steps) > 0 || rep.Rescue != "" || rep.Previous != "" {
@@ -1056,6 +1072,7 @@ func checkReport(kind string, rep *Report) []string {
 		KindTest:   len(rep.Results) > 0,
 		KindTriage: len(rep.Fixes) > 0 || len(rep.AddTo) > 0 || len(rep.NotFixed) > 0,
 		KindFix:    len(rep.ChangedTests) > 0,
+		KindReview: rep.Tried != nil || len(rep.ReviewFindings) > 0,
 	}
 	if kind != KindBuild && kind != KindFix && (rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "") {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a build report", kind))
@@ -1086,6 +1103,10 @@ func (s *Store) Cancel(taskID int64, who string) error {
 		now := ts(s.Now())
 		if err := cancelTask(tx, task, who, "cancelled", now); err != nil {
 			return err
+		}
+		if task.Kind == KindReview {
+			// The review will not happen: the human gets the epic as it is.
+			return skipReview(tx, task.EpicID, "review cancelled", who, now)
 		}
 		// A running write task has ended: messages it never received go
 		// into the next one at once (RQ-21). A ready one received nothing,
@@ -1130,12 +1151,12 @@ func (s *Store) Retry(taskID int64, who string) error {
 }
 
 const taskCols = `id, kind, project_id, COALESCE(session_id, 0), state, priority, failed_attempts, created_at,
-	COALESCE(epic_id, 0), round, cycle, COALESCE(breakdown_id, 0), title, brief, criteria, tests`
+	COALESCE(epic_id, 0), round, cycle, COALESCE(breakdown_id, 0), title, brief, criteria, tests, review_commit`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := row.Scan(&t.ID, &t.Kind, &t.ProjectID, &t.SessionID, &t.State, &t.Priority, &t.FailedAttempts, &t.CreatedAt,
-		&t.EpicID, &t.Round, &t.Cycle, &t.BreakdownID, &t.Title, &t.Brief, &t.Criteria, &t.Tests)
+		&t.EpicID, &t.Round, &t.Cycle, &t.BreakdownID, &t.Title, &t.Brief, &t.Criteria, &t.Tests, &t.ReviewCommit)
 	return t, err
 }
 

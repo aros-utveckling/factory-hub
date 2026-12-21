@@ -39,6 +39,7 @@ func (s planSetup) reviewEpic(goal string) store.Epic {
 	for i := 0; i < 3; i++ {
 		s.accepted(s.claimBuild(), done("c0ffee"+itoa(int64(i))))
 	}
+	s.finishReview(e)
 	if e = s.epic(e.ID); e.State != store.EpicReview {
 		s.t.Fatalf("epic is %s, want review", e.State)
 	}

@@ -204,7 +204,7 @@ func acceptMerge(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 		if err := setEpicState(tx, e, EpicReview, ServerActor, rep.Review.Reason, now, EpicAccepted); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`UPDATE epics SET accepted_commit = '', ask_approved_commit = '' WHERE id = ?`, e.ID)
+		_, err := tx.Exec(`UPDATE epics SET accepted_commit = '', ask_approved_commit = '', not_reviewed = '' WHERE id = ?`, e.ID)
 		return err
 	}
 	if err := setTaskState(tx, task.ID, TaskRunning, TaskDone, who, fmt.Sprintf("run %d merged %s", runID, rep.Commit), now); err != nil {

@@ -22,6 +22,7 @@ func (s planSetup) builtEpic(goal string) (store.Epic, string) {
 		last = strings.Repeat(string(rune('a'+i)), 8) + itoa(e.ID)
 		s.accepted(s.claimBuild(), done(last))
 	}
+	s.finishReview(e)
 	if e = s.epic(e.ID); e.State != store.EpicReview {
 		s.t.Fatalf("epic is %s, want review", e.State)
 	}
@@ -251,12 +252,14 @@ func TestA23_HistoryAfterSendBackAndAccept(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		s.accepted(s.claimBuild(), done("2345bcde"))
 	}
+	s.finishReview(e)
 	s.mustPost("/epics/"+itoa(e.ID)+"/send-back", url.Values{"feedback": {"Add a pause key."}})
 	s.accepted(s.claimNew("split"), splitReport())
 	s.accepted(s.claimNew("check"), passReport())
 	for i := 0; i < 3; i++ {
 		s.accepted(s.claimBuild(), done("3456cdef"))
 	}
+	s.finishReview(e)
 	s.accept(s.epic(e.ID), "3456cdef")
 
 	epicPage := s.get("/epics/" + itoa(e.ID)).Body.String()

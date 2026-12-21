@@ -94,7 +94,8 @@ func TestA28_PauseStopsNewClaims(t *testing.T) {
 	s.claimBuild()
 }
 
-// A29: an epic moves to review once all its build tasks are finished; one
+// A29: an epic gets its review once all its build tasks are finished, then
+// goes to the human; one
 // with a failed task stays active.
 func TestA29_EpicToReviewWhenFinished(t *testing.T) {
 	s := newPlanSetup(t, 0)
@@ -111,9 +112,10 @@ func TestA29_EpicToReviewWhenFinished(t *testing.T) {
 		t.Fatalf("claimed task %d", c.TaskID)
 	}
 	s.accepted(c, done("abc123"))
-	if st := s.epic(e.ID).State; st != store.EpicReview {
-		t.Errorf("first epic is %s, want review", st)
+	if st := s.epic(e.ID).State; st != store.EpicActive || len(s.tasksOf(e.ID, store.KindReview)) != 1 {
+		t.Errorf("first epic is %s, want active with its review task", st)
 	}
+	s.finishReview(e)
 	c = s.claimBuild()
 	s.accepted(c, done("def456"))
 	if st := s.epic(f.ID).State; st != store.EpicActive {
@@ -346,6 +348,7 @@ func TestA37_ReviewEpicPage(t *testing.T) {
 		}
 		s.accepted(c, rep)
 	}
+	s.finishReview(e)
 	e = s.epic(e.ID)
 	if e.State != store.EpicReview {
 		t.Fatalf("epic is %s, want review", e.State)

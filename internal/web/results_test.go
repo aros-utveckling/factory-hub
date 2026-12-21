@@ -43,6 +43,7 @@ func (s planSetup) mergeEpicFor(n int64, inWork func()) store.Epic {
 		last = "c0de" + itoa(e.ID) + itoa(int64(i))
 		s.accepted(s.claimBuild(), done(last))
 	}
+	s.finishReview(e)
 	s.accept(s.epic(e.ID), last)
 	s.accepted(s.claimNew("merge"), merged("m3rge"+itoa(e.ID)))
 	return s.epic(e.ID)

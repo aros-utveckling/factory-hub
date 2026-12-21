@@ -40,6 +40,8 @@ type Epic struct {
 	Cycle int
 	// AcceptedCommit is the commit the human accepted; the merge uses it.
 	AcceptedCommit string
+	// NotReviewed is why the epic went to the human without a review, or "".
+	NotReviewed string
 
 	Requirements []EpicRequirement
 	DependsOn    []EpicRef
@@ -509,7 +511,7 @@ func (s *Store) SendBackEpic(epicID int64, feedback, who string) error {
 		}
 		e.Cycle++
 		e.State = EpicApproved
-		if _, err := tx.Exec(`UPDATE epics SET cycle = ?, rounds_allowed = ?, accepted_commit = '', ask_approved_commit = '' WHERE id = ?`, e.Cycle, limits.RoundLimit, e.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE epics SET cycle = ?, rounds_allowed = ?, accepted_commit = '', ask_approved_commit = '', not_reviewed = '' WHERE id = ?`, e.Cycle, limits.RoundLimit, e.ID); err != nil {
 			return err
 		}
 		if _, err := createEpicTask(tx, KindSplit, e, 1, 0, who, now); err != nil {
@@ -586,7 +588,7 @@ func (s *Store) Epics(projectID int64) ([]Epic, error) { return loadEpics(s.db, 
 // loadEpics loads one epic (epicID > 0) or all of a project's.
 func loadEpics(q querier, projectID, epicID int64) ([]Epic, error) {
 	rows, err := q.Query(`SELECT id, project_id, number, state, title, goal, criteria, test_note, priority, branch, COALESCE(plan_task_id, 0), rounds_allowed, created_at,
-		cycle, accepted_commit,
+		cycle, accepted_commit, not_reviewed,
 		(SELECT COUNT(*) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'build' AND t.state IN ('done', 'skipped')),
 		(SELECT COUNT(*) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'build' AND t.state <> 'cancelled'),
 		(SELECT COALESCE(MAX(round), 0) FROM tasks t WHERE t.epic_id = epics.id AND t.kind = 'split' AND t.cycle = epics.cycle)
@@ -598,7 +600,7 @@ func loadEpics(q querier, projectID, epicID int64) ([]Epic, error) {
 	for rows.Next() {
 		var e Epic
 		if err := rows.Scan(&e.ID, &e.ProjectID, &e.Number, &e.State, &e.Title, &e.Goal, &e.Criteria, &e.TestNote, &e.Priority, &e.Branch, &e.PlanTaskID,
-			&e.RoundsAllowed, &e.CreatedAt, &e.Cycle, &e.AcceptedCommit, &e.Finished, &e.Total, &e.Round); err != nil {
+			&e.RoundsAllowed, &e.CreatedAt, &e.Cycle, &e.AcceptedCommit, &e.NotReviewed, &e.Finished, &e.Total, &e.Round); err != nil {
 			rows.Close()
 			return nil, err
 		}
