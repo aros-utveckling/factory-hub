@@ -82,7 +82,7 @@ sequenceDiagram
 
 ## Review claim and report
 
-- Claim: `"review": {epic, requirements (with tests), tasks (`task_id`, title, brief, criteria, tests, state), commit, base_branch, test_command, earlier_findings: [{number, severity, text, proof_command, proof_result}], fix_answers: [{finding, answer}]}`. It holds no run summaries, skip reasons or comment answers. `earlier_findings` and `fix_answers` are empty lists for now.
+- Claim: `"review": {epic, requirements (with tests), tasks (task_id, title, brief, criteria, tests, state), commit, base_branch, test_command, earlier_findings: [{number, severity, text, proof_command, proof_result}], fix_answers: [{finding, answer}]}`. It holds no run summaries, skip reasons or comment answers. `earlier_findings` and `fix_answers` are empty lists for now.
 - The worker starts a new Claude session with the model `opus`, with `commit` checked out and the base branch available. It keeps and pushes nothing.
 - Report: `tried` with six non-empty strings (`untested_cases`, `false_passes`, `weakened_tests`, `broken_rules`, `outside_changes`, `upgrade`), and `review_findings`: a list of `{severity: blocking|minor, text, proof: {command, result}}`. No `commit`.
 - A report with an empty area is refused with the area named, and the task stays running. A blocking finding without both proof parts is stored as minor.
