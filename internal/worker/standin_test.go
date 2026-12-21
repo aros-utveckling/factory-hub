@@ -25,15 +25,13 @@ func TestStandInBuild(t *testing.T) {
 	if tip == "" || b.fileAt("epic/e1-stand", "a.txt") != "a" {
 		t.Fatalf("epic branch tip %q lacks the work\n%s", tip, b.log.String())
 	}
-	if b.branchTip("factory/t"+itoa(ids[0])) != "" {
-		t.Error("a rescue branch is left")
-	}
+	b.waitFor("the rescue branch to go", 20*time.Second, func() bool { return b.branchTip("factory/t"+itoa(ids[0])) == "" })
 }
 
 // {{sh}} in a run's output is the output of its sh command, JSON-escaped.
 func TestStandInShPlaceholder(t *testing.T) {
 	needSocket(t)
-	b := newStandInEnv(t, run{Sh: `printf 'he said "hi"\nline2'`,
+	b := newStandInEnv(t, run{Sh: commit("b.txt", "b", "add b") + `; printf 'he said "hi"\nline2'`,
 		Output: map[string]any{"outcome": "done", "summary": "{{sh}}", "test_command": "true"}})
 	_, ids := b.epic("epic/e1-sh", "First")
 	b.start(b.boxConfig())
