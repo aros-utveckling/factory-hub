@@ -57,6 +57,13 @@ flowchart LR
 | Test | the reported test command runs on the committed work in a fresh box: no login, the project's hosts only, 10 minutes |
 | End | done or skipped deletes the rescue branch. Failure or a stop keeps it. |
 
+## A review
+
+- Runs in the same box as a build, at the claim's commit, with the base branch as `refs/remotes/in/r<run>/base`.
+- Always a new session and the model `opus`, whatever the worker's model.
+- Nothing is pushed: no epic branch, base branch or rescue branch. Only the report goes to the hub.
+- Tests use a stand-in for the box and a fake Claude, so no podman is needed.
+
 ## A merge
 
 ```mermaid

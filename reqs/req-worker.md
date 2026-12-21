@@ -3,7 +3,7 @@
 ## Scope
 
 - In: `factory-worker`, the program that claims tasks from the hub, runs Claude Code and reports back. It lives in this repo as `cmd/factory-worker`.
-- All task kinds. `build`, `merge` and `fix` runs also follow `req-worker-build.md`.
+- All task kinds. `build`, `merge`, `fix` and `review` runs also follow `req-worker-build.md`.
 - What the hub does is in `req-task-queue.md` and `req-requirements.md`, which also define the shared terms.
 
 ## Terms
@@ -46,6 +46,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - WK-16: A `write` run must be able to read the project's repo but not change it.
 - WK-26: Settings, hooks and tool servers found in a project's repo must not run or widen what Claude may do, unless the human has allowed them in the local settings.
 - WK-27: If a Claude run fails for a temporary reason (no network, a server error, overload, or a rate limit that is not a usage limit) or because Claude's login has expired, the worker must give back the task, not report failure, and wait 1, 2, 4, 8, then 15 minutes between tries. For an expired login, the reason must say that the human must log in again.
+- WK-62: A `review` run must start a new Claude session, always with the model `opus`. It must follow the weekly pace like other AI tasks (WK-18) and be claimed only by a worker with a working box. A report that the hub refuses goes back to Claude as in WK-10.
 - WK-29: `plan`, `split` and `check` runs must be read-only, with the same limits as `write` runs. They must follow the weekly pace (WK-18). Past the pace, the worker must claim only `write` tasks.
 - WK-28: The worker must refuse to start unless `CLAUDE_CONFIG_DIR` names an existing folder by its full path, and the error must name the setting. If the optional setting `FACTORY_WORKER_ACCOUNT` is set and `claude auth status` reports another email, the worker must refuse to start; if it reports none, the worker must log that the account could not be checked. The worker must never log an email in full.
 

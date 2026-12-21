@@ -40,6 +40,13 @@
 - WK-44: When a run ends without success, its work so far must be kept on the rescue branch, also uncommitted work. The next run of that task must be able to continue from it. It must be deleted when the task is `done`, `skipped` or `cancelled`.
 - WK-45: If the hub refuses a report because of unanswered comments, Claude must get them and act on them. This does not count as a correction (WK-10).
 
+### Reviewing
+
+- WK-58: A `review` run must follow WK-30 to WK-37, in a box with the claim's exact commit checked out and the base branch available. It must start in a new Claude session, never resume one, and always use the model `opus`, whatever model the worker is set to, also in the box. Claude must be able to run the project's test command and its own experiments there.
+- WK-59: A `review` run must keep and push nothing: not to the epic branch, the base branch or a rescue branch. WK-39 to WK-44 do not apply. Only its report must leave the box and go to the hub.
+- WK-60: The review prompt must tell Claude to try to break the work in six areas (cases the tests don't cover, results that say pass when they shouldn't, weakened tests, broken rules from `reqs/`, changes outside the epic, upgrading from the previous version), to say what it tried in each, and to give proof (what was run and what happened) for every blocking finding. The worker must check only the form of the answer. If the hub refuses the report, WK-10 applies.
+- WK-61: The tests of a `review` run must run without podman, using a stand-in for the box and a fake Claude.
+
 ### Merging
 
 - WK-46: If the base branch has not moved since the epic branch last had all of it, the worker must merge without Claude.
@@ -82,6 +89,7 @@ Checks use a real box and a fake Claude, except C25.
 | C47 | a `fix` prompt and claim | the worker builds the prompt | it explains WK-52 and WK-56, including that an unreliable test may be repaired without changing what it checks, and the report form has a place to name changed tests with a reason | 52, 56 |
 | C48 | a fix that sets a new test command that writes no results for its tests; then one whose own command fails a covered test; then both corrected | the worker checks each | the first two go back to Claude with the output and nothing is pushed; the corrected ones are pushed | 57 |
 | C49 | protected paths `deploy`, `internal/worker`, `vendor` and `go.work`, with `deploy` also allowed | work changes, adds, deletes or moves out a file under them, adds `vendor/x` or `go.work`, or puts a link or a submodule in place of a protected folder; also files named `deploy-notes.md` and `internal/workerx/a.go` | each protected change is refused by build, fix and merge and named, the look-alikes are not, and the role prompt names the paths | 43, 51 |
+| C50 | an epic whose builds are done, and a fake Claude that edits a file, commits and reports; the worker is set to haiku | the `review` task runs, with the stand-in for the box | the fake Claude got a new session and the model `opus`; the epic branch, the base branch and the rescue branches are unchanged; the hub has the report; the prompt names all six areas | 58, 59, 60, 61 |
 
 ## Open questions
 

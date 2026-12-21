@@ -1,8 +1,8 @@
 # Worker
 
-`factory-worker` claims `release`, `write`, `triage`, `plan`, `split`, `check`, `build`, `fix` and `merge` tasks from the hub, and `test` tasks in a second loop, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
+`factory-worker` claims `release`, `write`, `triage`, `plan`, `split`, `check`, `build`, `fix`, `review` and `merge` tasks from the hub, and `test` tasks in a second loop, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
 
-Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and `merge` and tells the hub why and until when. A merge that needs no Claude runs anyway; during a pause the worker asks for one each minute. The hub shows this on the Workers page and on the worker's own page. `write`, `triage`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build` and `fix` run in a box, asked for only when a box passed its start check: see the worker build doc, also for `merge` and `test`.
+Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and `merge` and tells the hub why and until when. A merge that needs no Claude runs anyway; during a pause the worker asks for one each minute. The hub shows this on the Workers page and on the worker's own page. `write`, `triage`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build`, `fix` and `review` run in a box, asked for only when a box passed its start check: see the worker build doc, also for `merge` and `test`.
 
 ## Install
 
