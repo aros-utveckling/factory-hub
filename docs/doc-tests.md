@@ -48,7 +48,18 @@ Run `FACTORY_RESULTS=dir scripts/test-results.sh [project dir]` (no network). It
 
 | File | Holds |
 |---|---|
-| `go-test.xml` | one case per Go test and subtest |
+| `go-test.xml` | one case per Go test and subtest. A test that started but never finished (killed, a panic elsewhere, a timeout) gets an `<error>` case ("test did not finish"), never a pass; the suite's `errors` attribute counts them |
+| `go-test.json` | the raw `go test -json` stream, written as it arrives |
 | `suite.xml` | one case, `T10: the whole test suite passes` |
 
-The T10 case fails if a test failed (with or without a T number), a package does not build, or a package fails without a failing test (a panic, a timeout). Its log lists "Failed tests:", "Build errors:" and "Failed packages:". A test skipped with "podman" in its message does not fail the suite; it is listed under "Skipped, podman missing:" (in the failure, or in the log of a passing case). Exit code: 0 pass, 1 fail, 2 if `FACTORY_RESULTS` is unset.
+The T10 case fails if a test failed (with or without a T number), a package does not build, or a package fails without a failing test (a panic, a timeout). Its log lists "Failed tests:", "Build errors:" and "Failed packages:". A test skipped with "podman" in its message does not fail the suite; it is listed under "Skipped, podman missing:" (in the failure, or in the log of a passing case).
+
+The log has its own section for each further reason the case fails:
+
+- "go test was killed:" go test ended by a signal, or test-results itself got SIGTERM or SIGINT and stopped it.
+- "go test ended with an error:" a non-zero exit code that no failed test or build error explains (with the exit code and stderr).
+- "No tests ran:" no test has a run event (a project that builds but has no tests).
+- "Packages without a final result:" a package has events but no final pass, fail or skip.
+- "Unfinished tests:" each test (with its package) that started but has no result.
+
+On SIGTERM or SIGINT, test-results sends SIGTERM to go test's process group (SIGKILL after 3 seconds), still writes the XML, and exits 1. Leftover processes in the group are killed at the end. Exit code: 0 pass, 1 fail, 2 if `FACTORY_RESULTS` is unset.

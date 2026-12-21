@@ -28,6 +28,7 @@ type event struct {
 
 type testResult struct {
 	Pkg, Name, Result string
+	Ran               bool
 	Output            strings.Builder
 }
 
@@ -46,6 +47,14 @@ type Report struct {
 	pkgs   map[string]*pkgResult
 	order  []string
 	Stderr string
+	Exit   Exit
+}
+
+// Exit says how go test ended.
+type Exit struct {
+	Code    int    // go test's exit code
+	Signal  string // signal that ended go test, if any
+	Stopped string // signal test-results itself received, if any
 }
 
 // Parse reads test2json events. Lines that are not JSON are kept as package
@@ -96,6 +105,8 @@ func Parse(r io.Reader) (*Report, error) {
 			p.Tests = append(p.Tests, t)
 		}
 		switch ev.Action {
+		case "run":
+			t.Ran = true
 		case "output":
 			t.Output.WriteString(ev.Output)
 		case "pass", "fail", "skip":
@@ -115,6 +126,10 @@ func (r *Report) pkg(name string) *pkgResult {
 	return p
 }
 
+func (t *testResult) unfinished() bool {
+	return t.Ran && t.Result == ""
+}
+
 func isPodmanSkip(t *testResult) bool {
 	return t.Result == "skip" && strings.Contains(strings.ToLower(t.Output.String()), "podman")
 }
@@ -127,18 +142,27 @@ type Summary struct {
 
 // Summarize builds the suite verdict and its log.
 func (r *Report) Summarize() Summary {
-	var failedTests, builds, failedPkgs, podman []string
+	var failedTests, builds, failedPkgs, podman, noResult, unfinished []string
+	anyRan := false
 	for _, n := range r.order {
 		p := r.pkgs[n]
 		hasFailedTest := false
 		for _, t := range p.Tests {
+			if t.Ran {
+				anyRan = true
+			}
 			switch {
+			case t.unfinished():
+				unfinished = append(unfinished, p.Name+" "+t.Name)
 			case t.Result == "fail":
 				hasFailedTest = true
 				failedTests = append(failedTests, p.Name+" "+t.Name)
 			case isPodmanSkip(t):
 				podman = append(podman, p.Name+" "+t.Name)
 			}
+		}
+		if p.Result == "" && !p.Failed {
+			noResult = append(noResult, p.Name)
 		}
 		if p.Build.Len() > 0 && (p.Failed || p.Result == "fail") {
 			builds = append(builds, p.Name+":\n"+p.Build.String())
@@ -165,7 +189,35 @@ func (r *Report) Summarize() Summary {
 	section("Build errors:", builds)
 	section("Failed packages:", failedPkgs)
 	section("Skipped, podman missing:", podman)
-	return Summary{Passed: len(failedTests)+len(builds)+len(failedPkgs) == 0, Log: b.String()}
+	extra := 0
+	if r.Exit.Signal != "" || r.Exit.Stopped != "" {
+		msg := "go test was killed by signal " + r.Exit.Signal
+		if r.Exit.Signal == "" {
+			msg = "go test was stopped"
+		}
+		if r.Exit.Stopped != "" {
+			msg += "; test-results received " + r.Exit.Stopped + " and stopped go test"
+		}
+		extra++
+		section("go test was killed:", []string{msg})
+	}
+	if r.Exit.Code != 0 && len(failedTests) == 0 && len(builds) == 0 {
+		extra++
+		section("go test ended with an error:", []string{fmt.Sprintf("exit code %d\n%s", r.Exit.Code, strings.TrimSpace(r.Stderr))})
+	}
+	if !anyRan {
+		extra++
+		section("No tests ran:", []string{"no test has a run event"})
+	}
+	if len(noResult) > 0 {
+		extra++
+		section("Packages without a final result:", noResult)
+	}
+	if len(unfinished) > 0 {
+		extra++
+		section("Unfinished tests:", unfinished)
+	}
+	return Summary{Passed: len(failedTests)+len(builds)+len(failedPkgs)+extra == 0, Log: b.String()}
 }
 
 type junitFailure struct {
@@ -175,17 +227,23 @@ type junitFailure struct {
 type junitSkipped struct {
 	Message string `xml:"message,attr,omitempty"`
 }
+type junitError struct {
+	Message string `xml:"message,attr"`
+	Text    string `xml:",chardata"`
+}
 type junitCase struct {
 	Name      string        `xml:"name,attr"`
 	Classname string        `xml:"classname,attr"`
 	Failure   *junitFailure `xml:"failure,omitempty"`
 	Skipped   *junitSkipped `xml:"skipped,omitempty"`
+	Error     *junitError   `xml:"error,omitempty"`
 	SystemOut string        `xml:"system-out,omitempty"`
 }
 type junitSuite struct {
 	Name     string      `xml:"name,attr"`
 	Tests    int         `xml:"tests,attr"`
 	Failures int         `xml:"failures,attr"`
+	Errors   int         `xml:"errors,attr"`
 	Skipped  int         `xml:"skipped,attr"`
 	Cases    []junitCase `xml:"testcase"`
 }
@@ -225,11 +283,14 @@ func (r *Report) WriteXML(dir string, s Summary) error {
 		js := junitSuite{Name: p.Name}
 		for _, t := range p.Tests {
 			c := junitCase{Name: t.Name, Classname: p.Name}
-			switch t.Result {
-			case "fail":
+			switch {
+			case t.unfinished():
+				c.Error = &junitError{Message: "test did not finish", Text: xmlSafe(t.Output.String())}
+				js.Errors++
+			case t.Result == "fail":
 				c.Failure = &junitFailure{Message: "test failed", Text: xmlSafe(t.Output.String())}
 				js.Failures++
-			case "skip":
+			case t.Result == "skip":
 				c.Skipped = &junitSkipped{Message: xmlSafe(skipMessage(t))}
 				js.Skipped++
 			}

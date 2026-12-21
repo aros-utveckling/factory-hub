@@ -5,8 +5,13 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/suiterun"
 )
@@ -36,12 +41,53 @@ func run() (int, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 2, err
 	}
+	raw, err := os.Create(filepath.Join(dir, "go-test.json"))
+	if err != nil {
+		return 2, err
+	}
+	defer raw.Close()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("go", "test", "-json", "./...")
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if _, ok := err.(*exec.ExitError); !ok {
-			return 2, fmt.Errorf("run go test: %w", err)
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, raw), &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 5 * time.Second
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sigs)
+	if err := cmd.Start(); err != nil {
+		return 2, fmt.Errorf("run go test: %w", err)
+	}
+	pgid := cmd.Process.Pid
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var stopped string
+	var werr error
+	select {
+	case werr = <-done:
+	case sig := <-sigs:
+		stopped = sig.String()
+		if s, ok := sig.(syscall.Signal); ok {
+			stopped = s.String()
+		}
+		syscall.Kill(-pgid, syscall.SIGTERM)
+		select {
+		case werr = <-done:
+		case <-time.After(3 * time.Second):
+			syscall.Kill(-pgid, syscall.SIGKILL)
+			werr = <-done
+		}
+	}
+	// Clean up orphans; ESRCH is fine.
+	syscall.Kill(-pgid, syscall.SIGKILL)
+	exit := suiterun.Exit{Stopped: stopped}
+	if werr != nil {
+		ee, ok := werr.(*exec.ExitError)
+		if !ok {
+			return 2, fmt.Errorf("run go test: %w", werr)
+		}
+		exit.Code = ee.ExitCode()
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			exit.Signal = ws.Signal().String()
 		}
 	}
 	rep, err := suiterun.Parse(&stdout)
@@ -49,6 +95,7 @@ func run() (int, error) {
 		return 2, err
 	}
 	rep.Stderr = stderr.String()
+	rep.Exit = exit
 	sum := rep.Summarize()
 	if err := rep.WriteXML(dir, sum); err != nil {
 		return 2, err
