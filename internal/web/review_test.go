@@ -1,10 +1,12 @@
 package web
 
 import (
+	"errors"
 	"html"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/fakeworker"
 	"github.com/aros-utveckling/factory-hub/internal/store"
@@ -256,4 +258,87 @@ func TestReviewPage(t *testing.T) {
 	if r.Code != 200 || !strings.Contains(r.Body.String(), "abab0002") {
 		t.Errorf("task page %d", r.Code)
 	}
+}
+
+// failedReviewSetup builds an epic whose builds are done and claims its
+// review, with the given attempt limit.
+func failedReviewSetup(t *testing.T, limit int) (planSetup, store.Epic, *fakeworker.Claim) {
+	s := newPlanSetup(t, 0)
+	s.st.SetLimits(15, limit, 30)
+	e, _ := s.activeEpic("Snake")
+	for i := 0; i < 3; i++ {
+		s.accepted(s.claimBuild(), done("1e1e000"+itoa(int64(i))))
+	}
+	return s, e, s.claimReview()
+}
+
+func TestReviewFailedAtLimit(t *testing.T) {
+	t.Run("T30: a review failed at its limit reaches the human's page not reviewed", func(t *testing.T) {
+		s, e, c := failedReviewSetup(t, 1)
+		s.accepted(c, fakeworker.Report{Outcome: "failure", Summary: "SUMMARYMARK claude broke"})
+		rv := s.tasksOf(e.ID, store.KindReview)
+		if len(rv) != 1 || rv[0].State != store.TaskFailed {
+			t.Fatalf("review tasks %+v", rv)
+		}
+		got := s.epic(e.ID)
+		if got.State != store.EpicReview || !strings.HasPrefix(got.NotReviewed, "review failed: ") || !strings.Contains(got.NotReviewed, "SUMMARYMARK") {
+			t.Fatalf("epic %s, not reviewed %q", got.State, got.NotReviewed)
+		}
+		body := s.get("/epics/" + itoa(e.ID)).Body.String()
+		if !strings.Contains(body, "Not reviewed") || !strings.Contains(body, "SUMMARYMARK") {
+			t.Errorf("the page lacks the not-reviewed note")
+		}
+		s.mustPost("/epics/"+itoa(e.ID)+"/accept", url.Values{"commit": {"1e1e0002"}})
+		if got := s.epic(e.ID); got.State != store.EpicAccepted {
+			t.Fatalf("epic %s after accept", got.State)
+		}
+		if n := len(s.tasksOf(e.ID, store.KindMerge)); n != 1 {
+			t.Errorf("%d merge tasks", n)
+		}
+	})
+	t.Run("limit 2 retries the review", func(t *testing.T) {
+		s, e, c := failedReviewSetup(t, 2)
+		s.accepted(c, fakeworker.Report{Outcome: "failure", Summary: "once"})
+		rv := s.tasksOf(e.ID, store.KindReview)
+		if got := s.epic(e.ID); got.State != store.EpicActive || len(rv) != 1 || rv[0].State != store.TaskReady {
+			t.Fatalf("epic %s, reviews %+v", got.State, rv)
+		}
+	})
+	t.Run("an expired lease at the limit", func(t *testing.T) {
+		s, e, _ := failedReviewSetup(t, 1)
+		s.clk.Advance(16 * time.Minute)
+		s.srv.Sweep()
+		if got := s.epic(e.ID); got.State != store.EpicReview || got.NotReviewed != "review failed: lease expired" {
+			t.Fatalf("epic %s, not reviewed %q", got.State, got.NotReviewed)
+		}
+	})
+	t.Run("send back after a failed review, and refused retry", func(t *testing.T) {
+		s, e, c := failedReviewSetup(t, 1)
+		s.accepted(c, fakeworker.Report{Outcome: "failure", Summary: "boom"})
+		id := s.tasksOf(e.ID, store.KindReview)[0].ID
+		if err := s.st.Retry(id, "user:1"); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("retry: %v", err)
+		}
+		if task := s.task(id); task.State != store.TaskFailed {
+			t.Fatalf("task %s after refused retry", task.State)
+		}
+		s.mustPost("/epics/"+itoa(e.ID)+"/send-back", url.Values{"feedback": {"again"}})
+		if task := s.task(id); task.State != store.TaskCancelled {
+			t.Fatalf("failed review is %s after send back", task.State)
+		}
+		s.accepted(s.claimNew("split"), splitReport())
+		s.accepted(s.claimNew("check"), passReport())
+		for i := 0; i < 3; i++ {
+			s.accepted(s.claimBuild(), done("2e2e000"+itoa(int64(i))))
+		}
+		var ready int
+		for _, r := range s.tasksOf(e.ID, store.KindReview) {
+			if r.State == store.TaskReady {
+				ready++
+			}
+		}
+		if ready != 1 {
+			t.Errorf("%d ready review tasks after the new builds", ready)
+		}
+	})
 }
