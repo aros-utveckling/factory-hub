@@ -145,7 +145,8 @@ func TestReviewReport(t *testing.T) {
 		{Severity: "minor", Text: "nit"},
 	}
 	s.accepted(c, ok)
-	if got := s.epic(e.ID); got.State != store.EpicReview {
+	// A blocking finding with a full proof gives one fix task (R6): the epic stays active.
+	if got := s.epic(e.ID); got.State != store.EpicActive || len(s.tasksOf(e.ID, store.KindBuild)) != 4 {
 		t.Fatalf("epic %s after its review", got.State)
 	}
 	rr, err := s.st.EpicReview(e.ID)
@@ -154,9 +155,6 @@ func TestReviewReport(t *testing.T) {
 	}
 	if f := rr.Findings; f[0].Severity != "blocking" || f[1].Severity != "minor" || !f[1].Downgraded || f[2].Downgraded {
 		t.Errorf("findings %+v", f)
-	}
-	if h := s.get("/").Body.String(); !strings.Contains(h, "built: accept or send back") {
-		t.Error("the reviewed epic is not in Needs you")
 	}
 }
 
@@ -232,7 +230,7 @@ func TestReviewPage(t *testing.T) {
 	c := s.claimReview()
 	rep := fullReview()
 	rep.ReviewFindings = []fakeworker.ReviewFinding{
-		{Severity: "blocking", Text: "FINDING-ONE", Proof: &fakeworker.ReviewProof{Command: "CMD-ONE", Result: "RESULT-ONE"}},
+		{Severity: "minor", Text: "FINDING-ONE", Proof: &fakeworker.ReviewProof{Command: "CMD-ONE", Result: "RESULT-ONE"}},
 		{Severity: "blocking", Text: "FINDING-TWO", Proof: &fakeworker.ReviewProof{Result: "RESULT-TWO"}},
 	}
 	s.accepted(c, rep)

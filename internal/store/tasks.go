@@ -721,6 +721,10 @@ type Report struct {
 	Left          string          `json:"left,omitempty"`
 	CheckYourself string          `json:"check_yourself,omitempty"`
 	AskFileNotes  []ReviewAskNote `json:"ask_file_notes,omitempty"`
+	// review (R6): a round 2 review judges each earlier blocking finding.
+	ReviewVerdicts []ReviewVerdict `json:"review_verdicts,omitempty"`
+	// build (R6): a fix task says a finding is wrong, and why.
+	FindingAnswers []FixAnswer `json:"finding_answers,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -1079,10 +1083,13 @@ func checkReport(kind string, rep *Report) []string {
 		KindTest:   len(rep.Results) > 0,
 		KindTriage: len(rep.Fixes) > 0 || len(rep.AddTo) > 0 || len(rep.NotFixed) > 0,
 		KindFix:    len(rep.ChangedTests) > 0,
-		KindReview: rep.Tried != nil || len(rep.ReviewFindings) > 0 || rep.Changes != "" || rep.Found != "" || rep.Fixed != "" || rep.Left != "" || rep.CheckYourself != "" || len(rep.AskFileNotes) > 0,
+		KindReview: rep.Tried != nil || len(rep.ReviewFindings) > 0 || rep.Changes != "" || rep.Found != "" || rep.Fixed != "" || rep.Left != "" || rep.CheckYourself != "" || len(rep.AskFileNotes) > 0 || len(rep.ReviewVerdicts) > 0,
 	}
 	if kind != KindBuild && kind != KindFix && (rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "") {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a build report", kind))
+	}
+	if kind != KindBuild && len(rep.FindingAnswers) > 0 {
+		p = append(p, fmt.Sprintf("this %s report carries finding_answers of a build report", kind))
 	}
 	for k, set := range has {
 		if set && (k != kind || rep.Outcome == OutcomeFailure) {

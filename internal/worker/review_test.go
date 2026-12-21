@@ -23,6 +23,16 @@ func fullReview(findings ...map[string]any) map[string]any {
 		"broken_rules": "read reqs/", "outside_changes": "read the diff against base", "upgrade": "an old database"}}
 }
 
+// allTasks lists the project's tasks.
+func (b *boxEnv) allTasks() []store.Task {
+	b.t.Helper()
+	ts, err := b.st.Tasks(b.pid)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return ts
+}
+
 // reviewTask is the epic's review task.
 func (b *boxEnv) reviewTask(eid int64) store.Task {
 	b.t.Helper()
@@ -257,7 +267,23 @@ func TestReviewProof(t *testing.T) {
 		bare := finding("blocking", "no command", "", "something happened")
 		b := newStandInEnv(t, run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")},
 			run{Output: fullReview(full, bare)})
-		_, rr := b.finishedReview("epic/e1-t21")
+		// A blocking finding makes a fix task and the epic stays active (R6):
+		// wait for the review task, not for the epic's review state.
+		eid, ids := b.epic("epic/e1-t21", "First")
+		b.start(b.boxConfig())
+		b.waitState(ids[0], 60*time.Second, store.TaskDone, store.TaskFailed)
+		b.waitFor("the review to be done", 60*time.Second, func() bool {
+			for _, tk := range b.allTasks() {
+				if tk.Kind == store.KindReview && tk.EpicID == eid && tk.State == store.TaskDone {
+					return true
+				}
+			}
+			return false
+		})
+		rr, err := b.st.EpicReview(eid)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(rr.Findings) != 2 {
 			t.Fatalf("findings: %+v", rr.Findings)
 		}

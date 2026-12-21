@@ -98,13 +98,27 @@ type ReviewFinding struct {
 	Text         string
 	ProofCommand string
 	ProofResult  string
-	Downgraded   bool // it said blocking but gave no full proof
+	Downgraded   bool   // it said blocking but gave no full proof
+	Note         string // the later review's verdict note, for Fixed and Left
 }
 
-// FixAnswer is a fix task's answer to an earlier finding (filled by E5).
+// maxReviewRounds is how many reviews an epic gets in a cycle (R6): a
+// blocking finding in a round below it becomes a fix task.
+const maxReviewRounds = 2
+
+// FixAnswer is a fix task's answer to an earlier finding: the finding is
+// wrong, and why (R6).
 type FixAnswer struct {
-	Finding int
-	Answer  string
+	Finding int    `json:"finding"`
+	Answer  string `json:"answer"`
+}
+
+// ReviewVerdict is a round 2 review's judgement of one blocking finding
+// of the round before.
+type ReviewVerdict struct {
+	Finding int    `json:"finding"`
+	Solved  bool   `json:"solved"`
+	Note    string `json:"note"`
 }
 
 // ReviewContext is the extra content of a review claim (R3).
@@ -116,7 +130,9 @@ type ReviewContext struct {
 	BaseBranch   string
 	TestCommand  string
 	AskFiles     []string // the ask files the reviewed commit changes
-	// EarlierFindings and FixAnswers are empty until a review follows a fix.
+	// Round, EarlierFindings and FixAnswers: from round 2 on, the findings
+	// of the round before and the fix task's answers to them.
+	Round           int
 	EarlierFindings []ReviewFinding
 	FixAnswers      []FixAnswer
 }
@@ -126,7 +142,7 @@ func (s *Store) reviewContext(task Task) (*ReviewContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	rc := &ReviewContext{Epic: e, Commit: task.ReviewCommit, EarlierFindings: []ReviewFinding{}, FixAnswers: []FixAnswer{}}
+	rc := &ReviewContext{Epic: e, Commit: task.ReviewCommit, Round: reviewRound(task), EarlierFindings: []ReviewFinding{}, FixAnswers: []FixAnswer{}}
 	if rc.Requirements, err = epicRequirementVersions(s.db, e); err != nil {
 		return nil, err
 	}
@@ -145,7 +161,82 @@ func (s *Store) reviewContext(task Task) (*ReviewContext, error) {
 	if rc.AskFiles, err = reviewAskPaths(s.db, task); err != nil {
 		return nil, err
 	}
+	if rc.Round > 1 {
+		earlier, err := earlierReviewRun(s.db, task)
+		if err != nil {
+			return nil, err
+		}
+		if earlier != 0 {
+			if rc.EarlierFindings, err = reviewFindingsOf(s.db, earlier, false); err != nil {
+				return nil, err
+			}
+			if rc.FixAnswers, err = fixAnswersFor(s.db, earlier); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return rc, nil
+}
+
+// reviewRound is the round a review task is for; tasks from before rounds
+// existed count as round 1.
+func reviewRound(task Task) int {
+	if task.Round < 1 {
+		return 1
+	}
+	return task.Round
+}
+
+// earlierReviewRun is the newest review run with a stored report in the
+// task's epic and cycle, other than the task's own, or 0.
+func earlierReviewRun(q querier, task Task) (int64, error) {
+	var id sql.NullInt64
+	err := q.QueryRow(`SELECT MAX(r.id) FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.epic_id = ? AND t.cycle = ? AND t.kind = 'review' AND t.id <> ?
+		AND EXISTS (SELECT 1 FROM review_tried x WHERE x.run_id = r.id)`, task.EpicID, task.Cycle, task.ID).Scan(&id)
+	return id.Int64, err
+}
+
+// reviewFindingsOf loads a review run's findings, or only its blocking ones.
+func reviewFindingsOf(q querier, runID int64, blockingOnly bool) ([]ReviewFinding, error) {
+	query := `SELECT run_id, number, severity, text, proof_command, proof_result, downgraded FROM review_findings WHERE run_id = ?`
+	if blockingOnly {
+		query += ` AND severity = 'blocking'`
+	}
+	rows, err := q.Query(query+` ORDER BY number`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ReviewFinding{}
+	for rows.Next() {
+		var f ReviewFinding
+		if err := rows.Scan(&f.RunID, &f.Number, &f.Severity, &f.Text, &f.ProofCommand, &f.ProofResult, &f.Downgraded); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// fixAnswersFor lists the answers of the fix task that holds the findings
+// of a review run.
+func fixAnswersFor(q querier, reviewRunID int64) ([]FixAnswer, error) {
+	rows, err := q.Query(`SELECT a.finding, a.answer FROM fix_answers a JOIN tasks t ON t.id = a.task_id
+		WHERE t.fixes_run = ? ORDER BY a.finding`, reviewRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FixAnswer{}
+	for rows.Next() {
+		var a FixAnswer
+		if err := rows.Scan(&a.Finding, &a.Answer); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // reviewAskPaths lists the ask files of the build run whose commit the
@@ -201,6 +292,9 @@ func checkReviewFields(rep *Report) []string {
 			p = append(p, fmt.Sprintf("%s: nothing said for %s", t.key, t.words))
 		}
 	}
+	for i := range rep.ReviewVerdicts {
+		rep.ReviewVerdicts[i].Note = strings.TrimSpace(rep.ReviewVerdicts[i].Note)
+	}
 	for i := range rep.ReviewFindings {
 		f := &rep.ReviewFindings[i]
 		f.Severity, f.Text = strings.TrimSpace(f.Severity), strings.TrimSpace(f.Text)
@@ -225,10 +319,55 @@ func acceptReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now stri
 	if err != nil {
 		return nil, err
 	}
-	if problems := checkAskNotes(paths, rep.AskFileNotes); len(problems) > 0 {
+	problems := checkAskNotes(paths, rep.AskFileNotes)
+	earlier, err := earlierReviewRun(tx, task)
+	if err != nil {
+		return nil, err
+	}
+	vp, err := checkVerdicts(tx, task, earlier, rep.ReviewVerdicts)
+	if err != nil {
+		return nil, err
+	}
+	if problems = append(problems, vp...); len(problems) > 0 {
 		return problems, nil
 	}
 	return nil, storeReview(tx, task, runID, rep, who, now)
+}
+
+// checkVerdicts wants, in round 2, one verdict for each blocking finding
+// of the round before, and in round 1 none.
+func checkVerdicts(q querier, task Task, earlier int64, verdicts []ReviewVerdict) ([]string, error) {
+	var p []string
+	if reviewRound(task) < 2 || earlier == 0 {
+		if len(verdicts) > 0 {
+			p = append(p, "review_verdicts: a round 1 review has no earlier findings to judge")
+		}
+		return p, nil
+	}
+	blocking, err := reviewFindingsOf(q, earlier, true)
+	if err != nil {
+		return nil, err
+	}
+	want := map[int]bool{}
+	for _, f := range blocking {
+		want[f.Number] = true
+	}
+	have := map[int]bool{}
+	for _, v := range verdicts {
+		switch {
+		case !want[v.Finding]:
+			p = append(p, fmt.Sprintf("review_verdicts: finding %d is not a blocking finding of the round before", v.Finding))
+		case have[v.Finding]:
+			p = append(p, fmt.Sprintf("review_verdicts: finding %d is judged twice", v.Finding))
+		}
+		have[v.Finding] = true
+	}
+	for _, f := range blocking {
+		if !have[f.Number] {
+			p = append(p, fmt.Sprintf("review_verdicts: no verdict for blocking finding %d of the round before", f.Number))
+		}
+	}
+	return p, nil
 }
 
 // checkAskNotes wants one non-empty explanation for each changed ask file
@@ -291,6 +430,11 @@ func storeReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 			return err
 		}
 	}
+	for _, v := range rep.ReviewVerdicts {
+		if _, err := tx.Exec(`INSERT INTO review_verdicts(run_id, finding, solved, note) VALUES (?, ?, ?, ?)`, runID, v.Finding, v.Solved, clipText(v.Note, 20000)); err != nil {
+			return err
+		}
+	}
 	if err := setTaskState(tx, task.ID, TaskRunning, TaskDone, who, fmt.Sprintf("run %d succeeded", runID), now); err != nil {
 		return err
 	}
@@ -298,7 +442,15 @@ func storeReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 	if err != nil {
 		return err
 	}
-	// E5 changes this: blocking findings will send the epic to a fix.
+	if reviewRound(task) < maxReviewRounds {
+		blocking, err := reviewFindingsOf(tx, runID, true)
+		if err != nil {
+			return err
+		}
+		if len(blocking) > 0 {
+			return createFixTask(tx, e, task, runID, blocking, now)
+		}
+	}
 	if err := setEpicState(tx, e, EpicReview, ServerActor, fmt.Sprintf("reviewed by run %d", runID), now, EpicActive, EpicPaused); err != nil {
 		return err
 	}
@@ -306,9 +458,91 @@ func storeReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 	return err
 }
 
+// createFixTask makes the one build task that holds a review's blocking
+// findings (R6). The epic stays active, or paused if it was.
+func createFixTask(tx *sql.Tx, e Epic, review Task, runID int64, blocking []ReviewFinding, now string) error {
+	if e.State != EpicActive && e.State != EpicPaused {
+		return conflict(fmt.Sprintf("epic E%d is %s and cannot get a fix task", e.Number, e.State))
+	}
+	round := reviewRound(review)
+	var b strings.Builder
+	b.WriteString("The review of this epic found these blocking problems. Fix each one, or answer in finding_answers that it is wrong, and why.\n")
+	for _, f := range blocking {
+		fmt.Fprintf(&b, "\nFinding %d: %s\nProof command: %s\nProof result: %s\n", f.Number, f.Text, f.ProofCommand, f.ProofResult)
+	}
+	id, err := insertTask(tx, Task{Kind: KindBuild, ProjectID: e.ProjectID, EpicID: e.ID, Cycle: e.Cycle, Priority: 4,
+		Title:    fmt.Sprintf("Fix review findings (round %d)", round),
+		Brief:    strings.TrimSpace(b.String()),
+		Criteria: "Each finding listed in the brief is fixed, or answered in finding_answers as wrong, with a reason."}, TaskReady, ServerActor, now)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET fixes_run = ? WHERE id = ?`, runID, id); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE epics SET not_reviewed = '' WHERE id = ?`, e.ID)
+	return err
+}
+
+// fixFindings returns the blocking findings a fix task holds, or none for
+// any other task.
+func fixFindings(q querier, taskID int64) ([]ReviewFinding, error) {
+	var run sql.NullInt64
+	if err := q.QueryRow(`SELECT fixes_run FROM tasks WHERE id = ?`, taskID).Scan(&run); err != nil {
+		return nil, err
+	}
+	if !run.Valid {
+		return nil, nil
+	}
+	return reviewFindingsOf(q, run.Int64, true)
+}
+
+// checkFindingAnswers lists what is wrong with a build report's answers to
+// findings: only a fix task may send them, each naming one of its findings.
+func checkFindingAnswers(tx *sql.Tx, task Task, answers []FixAnswer) ([]string, error) {
+	if len(answers) == 0 {
+		return nil, nil
+	}
+	var fixes sql.NullInt64
+	if err := tx.QueryRow(`SELECT fixes_run FROM tasks WHERE id = ?`, task.ID).Scan(&fixes); err != nil {
+		return nil, err
+	}
+	if !fixes.Valid {
+		return []string{"finding_answers: this task holds no review findings"}, nil
+	}
+	findings, err := fixFindings(tx, task.ID)
+	if err != nil {
+		return nil, err
+	}
+	known := map[int]bool{}
+	for _, f := range findings {
+		known[f.Number] = true
+	}
+	var p []string
+	seen := map[int]bool{}
+	for _, a := range answers {
+		switch {
+		case !known[a.Finding]:
+			p = append(p, fmt.Sprintf("finding_answers: finding %d is not one of this task's findings", a.Finding))
+		case seen[a.Finding]:
+			p = append(p, fmt.Sprintf("finding_answers: finding %d is answered twice", a.Finding))
+		case strings.TrimSpace(a.Answer) == "":
+			p = append(p, fmt.Sprintf("finding_answers: the answer to finding %d is empty", a.Finding))
+		}
+		seen[a.Finding] = true
+	}
+	return p, nil
+}
+
 // ReviewReport is the newest review of an epic, for its page.
 type ReviewReport struct {
-	RunID       int64
+	RunID int64
+	Round int
+	// Fixed is the earlier blocking findings judged solved; Left those
+	// judged not solved plus this round's blocking findings. Note is the
+	// verdict's note.
+	Fixed       []ReviewFinding
+	Left        []ReviewFinding
 	Commit      string // the commit that was reviewed
 	Parts       []ReviewPartText
 	AskNotes    map[string]string // ask file path -> explanation
@@ -347,8 +581,11 @@ func (s *Store) EpicReview(epicID int64) (ReviewReport, error) {
 		return rr, nil
 	}
 	rr.RunID = id.Int64
-	if err := s.db.QueryRow(`SELECT t.review_commit FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?`, rr.RunID).Scan(&rr.Commit); err != nil {
+	if err := s.db.QueryRow(`SELECT t.review_commit, t.round FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?`, rr.RunID).Scan(&rr.Commit, &rr.Round); err != nil {
 		return rr, err
+	}
+	if rr.Round < 1 {
+		rr.Round = 1
 	}
 	parts := map[string]string{}
 	prows, err := s.db.Query(`SELECT part, text FROM review_parts WHERE run_id = ?`, rr.RunID)
@@ -410,5 +647,45 @@ func (s *Store) EpicReview(epicID int64) (ReviewReport, error) {
 		}
 		rr.Findings = append(rr.Findings, f)
 	}
-	return rr, frows.Err()
+	if err := frows.Err(); err != nil {
+		return rr, err
+	}
+	frows.Close()
+	return rr, s.fixedAndLeft(&rr)
+}
+
+// fixedAndLeft fills Fixed and Left from the verdicts on the round before.
+func (s *Store) fixedAndLeft(rr *ReviewReport) error {
+	rr.Fixed, rr.Left = []ReviewFinding{}, []ReviewFinding{}
+	var earlier sql.NullInt64
+	if err := s.db.QueryRow(`SELECT MAX(r.id) FROM runs r JOIN tasks t ON t.id = r.task_id
+		JOIN tasks me ON me.id = (SELECT task_id FROM runs WHERE id = ?)
+		WHERE t.epic_id = me.epic_id AND t.cycle = me.cycle AND t.kind = 'review' AND r.id < ?
+		AND EXISTS (SELECT 1 FROM review_tried x WHERE x.run_id = r.id)`, rr.RunID, rr.RunID).Scan(&earlier); err != nil {
+		return err
+	}
+	if earlier.Valid && rr.Round > 1 {
+		blocking, err := reviewFindingsOf(s.db, earlier.Int64, true)
+		if err != nil {
+			return err
+		}
+		for _, f := range blocking {
+			var solved bool
+			err := s.db.QueryRow(`SELECT solved, note FROM review_verdicts WHERE run_id = ? AND finding = ?`, rr.RunID, f.Number).Scan(&solved, &f.Note)
+			if err != nil && err != sql.ErrNoRows {
+				return err
+			}
+			if err == nil && solved {
+				rr.Fixed = append(rr.Fixed, f)
+			} else {
+				rr.Left = append(rr.Left, f)
+			}
+		}
+	}
+	for _, f := range rr.Findings {
+		if f.Severity == SeverityBlocking {
+			rr.Left = append(rr.Left, f)
+		}
+	}
+	return nil
 }

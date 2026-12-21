@@ -142,6 +142,8 @@ type buildJSON struct {
 	Dependencies []dependencyJSON  `json:"dependencies"`
 	TestCommand  string            `json:"test_command"`
 	Instruction  string            `json:"instruction"`
+	// ReviewFindings: the blocking findings a fix task holds (R6).
+	ReviewFindings []reviewFindingJSON `json:"review_findings,omitempty"`
 }
 
 // commentJSON is a comment on a build task. Answer is set once a report
@@ -404,6 +406,9 @@ func claimJSON(c *store.Claim) claimReply {
 			bj.Dependencies = append(bj.Dependencies, dependencyJSON{TaskID: d.TaskID, Title: d.Title, State: d.State,
 				Summaries: nonNil(d.Summaries), SkipReasons: nonNil(d.SkipReasons)})
 		}
+		for _, f := range b.ReviewFindings {
+			bj.ReviewFindings = append(bj.ReviewFindings, reviewFindingJSON{Number: f.Number, Severity: f.Severity, Text: f.Text, ProofCommand: f.ProofCommand, ProofResult: f.ProofResult})
+		}
 		out.Build = bj
 	}
 	if t := c.Test; t != nil {
@@ -541,6 +546,7 @@ type reviewJSON struct {
 	EarlierFindings []reviewFindingJSON `json:"earlier_findings"`
 	FixAnswers      []fixAnswerJSON     `json:"fix_answers"`
 	AskFiles        []string            `json:"ask_files"`
+	Round           int                 `json:"round"`
 }
 
 type reviewTaskJSON struct {
@@ -567,7 +573,7 @@ type fixAnswerJSON struct {
 
 func reviewToJSON(r *store.ReviewContext) *reviewJSON {
 	rj := &reviewJSON{Epic: epicToJSON(r.Epic), Requirements: []requirementJSON{}, Tasks: []reviewTaskJSON{}, Commit: r.Commit,
-		BaseBranch: r.BaseBranch, TestCommand: r.TestCommand, EarlierFindings: []reviewFindingJSON{}, FixAnswers: []fixAnswerJSON{}, AskFiles: append([]string{}, r.AskFiles...)}
+		BaseBranch: r.BaseBranch, TestCommand: r.TestCommand, EarlierFindings: []reviewFindingJSON{}, FixAnswers: []fixAnswerJSON{}, AskFiles: append([]string{}, r.AskFiles...), Round: r.Round}
 	for _, q := range r.Requirements {
 		rj.Requirements = append(rj.Requirements, requirementToJSON(q))
 	}

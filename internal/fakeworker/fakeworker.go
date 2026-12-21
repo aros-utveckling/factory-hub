@@ -215,6 +215,10 @@ type Report struct {
 	Left           string          `json:"left,omitempty"`
 	CheckYourself  string          `json:"check_yourself,omitempty"`
 	AskFileNotes   []AskFileNote   `json:"ask_file_notes,omitempty"`
+	// review (R6): a round 2 review judges each earlier blocking finding.
+	ReviewVerdicts []ReviewVerdict `json:"review_verdicts,omitempty"`
+	// build (R6): a fix task answers that a finding is wrong, and why.
+	FindingAnswers []FindingAnswer `json:"finding_answers,omitempty"`
 }
 
 // AskFile is an ask file a build's commit changes (RL-29).
@@ -449,4 +453,17 @@ type ReviewFinding struct {
 type ReviewProof struct {
 	Command string `json:"command"`
 	Result  string `json:"result"`
+}
+
+// ReviewVerdict is a round 2 review's judgement of an earlier blocking finding.
+type ReviewVerdict struct {
+	Finding int    `json:"finding"`
+	Solved  bool   `json:"solved"`
+	Note    string `json:"note"`
+}
+
+// FindingAnswer says a finding is wrong, and why.
+type FindingAnswer struct {
+	Finding int    `json:"finding"`
+	Answer  string `json:"answer"`
 }
