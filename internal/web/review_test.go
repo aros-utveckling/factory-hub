@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"html"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -339,6 +340,94 @@ func TestReviewFailedAtLimit(t *testing.T) {
 		}
 		if ready != 1 {
 			t.Errorf("%d ready review tasks after the new builds", ready)
+		}
+	})
+}
+
+// The human skips a review that is waiting or running (R8).
+func TestSkipReview(t *testing.T) {
+	skipPath := func(e store.Epic) string { return "/epics/" + itoa(e.ID) + "/skip-review" }
+	finish := func(t *testing.T, s planSetup, e store.Epic) {
+		t.Helper()
+		body := s.get("/epics/" + itoa(e.ID)).Body.String()
+		if !strings.Contains(strings.ToLower(body), "not reviewed") || !strings.Contains(body, "skipped by the human") {
+			t.Errorf("the epic page does not say it was skipped by the human")
+		}
+		before := len(s.tasksOf(e.ID, store.KindMerge))
+		s.accept(e, "ccdd0002")
+		if n := len(s.tasksOf(e.ID, store.KindMerge)); before != 0 || n != 1 {
+			t.Errorf("merge tasks before %d, after %d", before, n)
+		}
+	}
+	build := func(s planSetup) store.Epic {
+		e, _ := s.activeEpic("Snake")
+		for i := 0; i < 3; i++ {
+			s.accepted(s.claimBuild(), done("ccdd000"+itoa(int64(i))))
+		}
+		return e
+	}
+
+	t.Run("T37: skipping a running review", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		e := build(s)
+		c := s.claimReview()
+		s.mustPost(skipPath(e), url.Values{})
+		got := s.epic(e.ID)
+		if got.State != store.EpicReview || got.NotReviewed != "skipped by the human" {
+			t.Fatalf("epic %s, not reviewed %q", got.State, got.NotReviewed)
+		}
+		r, err := s.wk.Report(c.RunID, fullReview())
+		if err != nil || r.Status == 200 {
+			t.Fatalf("late report accepted: %v %v", r, err)
+		}
+		got = s.epic(e.ID)
+		if got.State != store.EpicReview || got.NotReviewed != "skipped by the human" {
+			t.Fatalf("after the late report: epic %s, not reviewed %q", got.State, got.NotReviewed)
+		}
+		if rv, err := s.st.EpicReview(e.ID); err != nil || len(rv.Tried) != 0 {
+			t.Errorf("a review report was stored: %+v %v", rv, err)
+		}
+		finish(t, s, e)
+	})
+
+	t.Run("T38: skipping a review nobody has claimed", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		e := build(s)
+		s.mustPost(skipPath(e), url.Values{})
+		if got := s.epic(e.ID); got.State != store.EpicReview || got.NotReviewed != "skipped by the human" {
+			t.Fatalf("epic %s, not reviewed %q", got.State, got.NotReviewed)
+		}
+		c, r, err := s.wk.ClaimKinds(0, append([]string{"review"}, buildKinds...), "", "")
+		if err != nil || c != nil {
+			t.Fatalf("claim after the skip: %+v %v %v", c, r, err)
+		}
+		finish(t, s, e)
+	})
+
+	t.Run("the skip button shows only with an open review", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		e, _ := s.activeEpic("Snake")
+		if strings.Contains(s.get("/epics/"+itoa(e.ID)).Body.String(), skipPath(e)) {
+			t.Error("skip button without a review task")
+		}
+		if w := s.post(skipPath(e), url.Values{}); w.Code != http.StatusConflict {
+			t.Errorf("skip without a review = %d", w.Code)
+		}
+		for i := 0; i < 3; i++ {
+			s.accepted(s.claimBuild(), done("ccdd000"+itoa(int64(i))))
+		}
+		if !strings.Contains(s.get("/epics/"+itoa(e.ID)).Body.String(), `action="`+skipPath(e)+`"`) {
+			t.Error("no skip button with a ready review")
+		}
+		s.mustPost(skipPath(e), url.Values{})
+		if strings.Contains(s.get("/epics/"+itoa(e.ID)).Body.String(), skipPath(e)) {
+			t.Error("skip button in review")
+		}
+		if w := s.post(skipPath(e), url.Values{}); w.Code != http.StatusConflict {
+			t.Errorf("second skip = %d", w.Code)
+		}
+		if got := s.epic(e.ID); got.State != store.EpicReview {
+			t.Errorf("epic %s", got.State)
 		}
 	})
 }

@@ -1144,6 +1144,38 @@ func (s *Store) Cancel(taskID int64, who string) error {
 	})
 }
 
+// SkipReview cancels the epic's open review task and sends the epic to the
+// human's review, marked not reviewed (R8).
+func (s *Store) SkipReview(epicID int64, who string) error {
+	return s.write(func(tx *sql.Tx) error {
+		e, err := epicByID(tx, epicID)
+		if err != nil {
+			return err
+		}
+		if e.State != EpicActive && e.State != EpicPaused {
+			return conflict(fmt.Sprintf("epic E%d is %s; only an active or paused epic has a review to skip", e.Number, e.State))
+		}
+		var id int64
+		err = tx.QueryRow(`SELECT id FROM tasks WHERE epic_id = ? AND kind = ? AND state IN (?, ?, ?) ORDER BY id DESC LIMIT 1`,
+			epicID, KindReview, TaskWaiting, TaskReady, TaskRunning).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return conflict(fmt.Sprintf("epic E%d has no review that is waiting or running", e.Number))
+		}
+		if err != nil {
+			return err
+		}
+		task, err := taskByID(tx, id)
+		if err != nil {
+			return err
+		}
+		now := ts(s.Now())
+		if err := cancelTask(tx, task, who, "review skipped", now); err != nil {
+			return err
+		}
+		return skipReview(tx, epicID, "skipped by the human", who, now)
+	})
+}
+
 func cancelTask(tx *sql.Tx, task Task, who, note, now string) error {
 	switch task.State {
 	case TaskWaiting, TaskReady, TaskRunning, TaskFailed:
