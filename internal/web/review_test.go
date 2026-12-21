@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html"
 	"net/url"
 	"strings"
 	"testing"
@@ -185,7 +186,7 @@ func TestReviewClaimOrder(t *testing.T) {
 // With no commit at all there is no review: the epic goes to the human,
 // marked not reviewed. Cancelling a review does the same.
 func TestReviewSkipped(t *testing.T) {
-	t.Run("no commit", func(t *testing.T) {
+	t.Run("T39: no commit goes straight to the human, not reviewed", func(t *testing.T) {
 		s := newPlanSetup(t, 0)
 		e, _ := s.activeEpic("Snake")
 		for i := 0; i < 3; i++ {
@@ -194,6 +195,10 @@ func TestReviewSkipped(t *testing.T) {
 		got := s.epic(e.ID)
 		if got.State != store.EpicReview || got.NotReviewed != "no commit" || len(s.tasksOf(e.ID, store.KindReview)) != 0 {
 			t.Fatalf("epic %s, not reviewed %q", got.State, got.NotReviewed)
+		}
+		body := strings.ToLower(s.get("/epics/" + itoa(e.ID)).Body.String())
+		if !strings.Contains(body, "not reviewed") || !strings.Contains(body, "no commit") {
+			t.Errorf("the epic page does not say it was not reviewed for no commit")
 		}
 	})
 	t.Run("cancelled review", func(t *testing.T) {
@@ -214,4 +219,41 @@ func TestReviewSkipped(t *testing.T) {
 			t.Errorf("not reviewed %q after a send back", got.NotReviewed)
 		}
 	})
+}
+
+// The epic page lists a review's areas and findings with their proof, and a
+// review task's page renders.
+func TestReviewPage(t *testing.T) {
+	s := newPlanSetup(t, 0)
+	e, _ := s.activeEpic("Snake")
+	for i := 0; i < 3; i++ {
+		s.accepted(s.claimBuild(), done("abab000"+itoa(int64(i))))
+	}
+	c := s.claimReview()
+	rep := fullReview()
+	rep.ReviewFindings = []fakeworker.ReviewFinding{
+		{Severity: "blocking", Text: "FINDING-ONE", Proof: &fakeworker.ReviewProof{Command: "CMD-ONE", Result: "RESULT-ONE"}},
+		{Severity: "blocking", Text: "FINDING-TWO", Proof: &fakeworker.ReviewProof{Result: "RESULT-TWO"}},
+	}
+	s.accepted(c, rep)
+	body := s.get("/epics/" + itoa(e.ID)).Body.String()
+	rr, err := s.st.EpicReview(e.ID)
+	if err != nil || len(rr.Tried) != 6 {
+		t.Fatalf("review %+v %v", rr, err)
+	}
+	for _, a := range rr.Tried {
+		if a.Text == "" || !strings.Contains(body, html.EscapeString(a.Words)) || !strings.Contains(body, html.EscapeString(a.Text)) {
+			t.Errorf("page lacks area %q", a.Words)
+		}
+	}
+	for _, want := range []string{"FINDING-ONE", "CMD-ONE", "RESULT-ONE", "FINDING-TWO", "RESULT-TWO", "kept as minor"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	id := s.tasksOf(e.ID, store.KindReview)[0].ID
+	r := s.get("/tasks/" + itoa(id))
+	if r.Code != 200 || !strings.Contains(r.Body.String(), "abab0002") {
+		t.Errorf("task page %d", r.Code)
+	}
 }

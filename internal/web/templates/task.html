@@ -48,6 +48,7 @@
   </div>
 </div>
 {{end}}
+{{if eq $t.Kind "review"}}<div class="card"><div class="card__body">Review of commit <code class="wrap">{{$t.ReviewCommit}}</code></div></div>{{end}}
 {{if .Plan}}<div class="card"><div class="card__body">Requirements to plan: {{range .Plan}}<a href="/projects/{{$.Project.ID}}/requirements/{{.}}">R{{.}}</a> {{end}}</div></div>{{end}}
 <div class="card">
   <div class="card__head"><h2>Runs</h2></div>
