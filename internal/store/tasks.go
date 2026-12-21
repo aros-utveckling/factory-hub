@@ -714,6 +714,13 @@ type Report struct {
 	// review (R5): what was tried in each area, and the findings.
 	Tried          *ReviewTried         `json:"tried,omitempty"`
 	ReviewFindings []ReviewFindingInput `json:"review_findings,omitempty"`
+	// review (R7): the summary's texts and one explanation per ask file.
+	Changes       string          `json:"changes,omitempty"`
+	Found         string          `json:"found,omitempty"`
+	Fixed         string          `json:"fixed,omitempty"`
+	Left          string          `json:"left,omitempty"`
+	CheckYourself string          `json:"check_yourself,omitempty"`
+	AskFileNotes  []ReviewAskNote `json:"ask_file_notes,omitempty"`
 }
 
 // ReportAnswer is the answer to an accepted report. The same bytes are
@@ -795,7 +802,7 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 			case KindFix:
 				problems, err = acceptFix(tx, task, runID, &rep, who, ts(now))
 			case KindReview:
-				err = acceptReview(tx, task, runID, &rep, who, ts(now))
+				problems, err = acceptReview(tx, task, runID, &rep, who, ts(now))
 			default:
 				err = fmt.Errorf("no report rule for kind %s", task.Kind)
 			}
@@ -1072,7 +1079,7 @@ func checkReport(kind string, rep *Report) []string {
 		KindTest:   len(rep.Results) > 0,
 		KindTriage: len(rep.Fixes) > 0 || len(rep.AddTo) > 0 || len(rep.NotFixed) > 0,
 		KindFix:    len(rep.ChangedTests) > 0,
-		KindReview: rep.Tried != nil || len(rep.ReviewFindings) > 0,
+		KindReview: rep.Tried != nil || len(rep.ReviewFindings) > 0 || rep.Changes != "" || rep.Found != "" || rep.Fixed != "" || rep.Left != "" || rep.CheckYourself != "" || len(rep.AskFileNotes) > 0,
 	}
 	if kind != KindBuild && kind != KindFix && (rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "") {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a build report", kind))

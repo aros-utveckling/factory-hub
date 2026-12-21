@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"github.com/aros-utveckling/factory-hub/internal/fakeworker"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
@@ -56,7 +57,7 @@ func states2id(tasks []store.Task, title string) int64 {
 
 // fullReview is a review report that tried every area and found nothing.
 func fullReview() fakeworker.Report {
-	return fakeworker.Report{Outcome: "success", Summary: "reviewed", Tried: fakeworker.FullTried()}
+	return fakeworker.Report{Outcome: "success", Summary: "reviewed", Tried: fakeworker.FullTried()}.FullParts()
 }
 
 // claimReview claims with review among the kinds and wants a review task.
@@ -73,7 +74,14 @@ func (s planSetup) claimReview() *fakeworker.Claim {
 // the epic goes to the human's review.
 func (s planSetup) finishReview(e store.Epic) {
 	s.t.Helper()
-	s.accepted(s.claimReview(), fullReview())
+	c := s.claimReview()
+	var rv struct {
+		AskFiles []string `json:"ask_files"`
+	}
+	if err := json.Unmarshal(c.Review, &rv); err != nil {
+		s.t.Fatal(err)
+	}
+	s.accepted(c, fullReview().FullParts(rv.AskFiles...))
 	if st := s.epic(e.ID).State; st != store.EpicReview {
 		s.t.Fatalf("epic is %s after its review, want review", st)
 	}

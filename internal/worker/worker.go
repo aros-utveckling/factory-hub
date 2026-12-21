@@ -780,6 +780,12 @@ type report struct {
 	// review (R5)
 	Tried          *ReviewTried    `json:"tried,omitempty"`
 	ReviewFindings []ReviewFinding `json:"review_findings,omitempty"`
+	Changes        string          `json:"changes,omitempty"`
+	Found          string          `json:"found,omitempty"`
+	Fixed          string          `json:"fixed,omitempty"`
+	Left           string          `json:"left,omitempty"`
+	CheckYourself  string          `json:"check_yourself,omitempty"`
+	AskFileNotes   []AskFileNote   `json:"ask_file_notes,omitempty"`
 }
 
 // AskFile is an ask file the epic branch changes, with its diff (RL-29).

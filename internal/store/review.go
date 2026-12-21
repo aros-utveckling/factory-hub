@@ -23,6 +23,29 @@ var ReviewAreas = []ReviewArea{
 	{"upgrade", "upgrading from the previous version"},
 }
 
+// ReviewPart is one of the six parts of the reviewer's summary (R7). Key
+// is the field of the report; Words says it for people.
+type ReviewPart struct {
+	Key   string
+	Words string
+}
+
+// ReviewParts lists the six parts in page order. "tried" is the six areas.
+var ReviewParts = []ReviewPart{
+	{"changes", "what this epic changes for you"},
+	{"tried", "what the reviewer tried"},
+	{"found", "what it found"},
+	{"fixed", "what was fixed in earlier rounds"},
+	{"left", "what is left"},
+	{"check_yourself", "what to check yourself"},
+}
+
+// ReviewAskNote is the explanation of one changed ask file.
+type ReviewAskNote struct {
+	Path        string `json:"path"`
+	Explanation string `json:"explanation"`
+}
+
 // ReviewTried is what a review report says it tried in each area.
 type ReviewTried struct {
 	UntestedCases  string `json:"untested_cases"`
@@ -92,6 +115,7 @@ type ReviewContext struct {
 	Commit       string
 	BaseBranch   string
 	TestCommand  string
+	AskFiles     []string // the ask files the reviewed commit changes
 	// EarlierFindings and FixAnswers are empty until a review follows a fix.
 	EarlierFindings []ReviewFinding
 	FixAnswers      []FixAnswer
@@ -118,7 +142,35 @@ func (s *Store) reviewContext(task Task) (*ReviewContext, error) {
 		return nil, err
 	}
 	rc.BaseBranch, rc.TestCommand = p.BaseBranch, p.TestCommand
+	if rc.AskFiles, err = reviewAskPaths(s.db, task); err != nil {
+		return nil, err
+	}
 	return rc, nil
+}
+
+// reviewAskPaths lists the ask files of the build run whose commit the
+// review task is for, in path order.
+func reviewAskPaths(q querier, task Task) ([]string, error) {
+	out := []string{}
+	var id int64
+	err := q.QueryRow(`SELECT r.id FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.epic_id = ? AND r.outcome = 'success' AND r.commit_sha = ?
+		AND (t.kind = 'build' OR (t.kind = 'merge' AND r.review <> ''))
+		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, task.EpicID, task.ReviewCommit).Scan(&id)
+	if err == sql.ErrNoRows {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	files, err := askFilesOf(q, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		out = append(out, f.Path)
+	}
+	return out, nil
 }
 
 // checkReviewFields lists what is wrong with a review report's own fields
@@ -137,6 +189,16 @@ func checkReviewFields(rep *Report) []string {
 				a := ReviewAreas[i]
 				p = append(p, fmt.Sprintf("tried: nothing said for %s (%s)", a.Words, a.Key))
 			}
+		}
+	}
+	for _, t := range []struct {
+		key, words string
+		v          *string
+	}{{"changes", ReviewParts[0].Words, &rep.Changes}, {"found", ReviewParts[2].Words, &rep.Found}, {"fixed", ReviewParts[3].Words, &rep.Fixed},
+		{"left", ReviewParts[4].Words, &rep.Left}, {"check_yourself", ReviewParts[5].Words, &rep.CheckYourself}} {
+		*t.v = strings.TrimSpace(*t.v)
+		if *t.v == "" {
+			p = append(p, fmt.Sprintf("%s: nothing said for %s", t.key, t.words))
 		}
 	}
 	for i := range rep.ReviewFindings {
@@ -158,7 +220,58 @@ func checkReviewFields(rep *Report) []string {
 // acceptReview keeps a review's tried areas and findings, marks the task
 // done and sends the epic to the human's review (R3, R5). A blocking
 // finding without both parts of its proof is kept as minor.
-func acceptReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string) error {
+func acceptReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string) ([]string, error) {
+	paths, err := reviewAskPaths(tx, task)
+	if err != nil {
+		return nil, err
+	}
+	if problems := checkAskNotes(paths, rep.AskFileNotes); len(problems) > 0 {
+		return problems, nil
+	}
+	return nil, storeReview(tx, task, runID, rep, who, now)
+}
+
+// checkAskNotes wants one non-empty explanation for each changed ask file
+// and none for any other path.
+func checkAskNotes(paths []string, notes []ReviewAskNote) []string {
+	var p []string
+	want := map[string]bool{}
+	for _, path := range paths {
+		want[path] = true
+	}
+	have := map[string]bool{}
+	for i := range notes {
+		n := &notes[i]
+		n.Path, n.Explanation = strings.TrimSpace(n.Path), strings.TrimSpace(n.Explanation)
+		switch {
+		case !want[n.Path]:
+			p = append(p, fmt.Sprintf("ask_file_notes: %s is not an ask file this epic changed", n.Path))
+		case have[n.Path]:
+			p = append(p, fmt.Sprintf("ask_file_notes: %s is explained twice", n.Path))
+		case n.Explanation == "":
+			p = append(p, fmt.Sprintf("ask_file_notes: the explanation for %s is empty", n.Path))
+		}
+		have[n.Path] = true
+	}
+	for _, path := range paths {
+		if !have[path] {
+			p = append(p, fmt.Sprintf("ask_file_notes: no explanation for %s", path))
+		}
+	}
+	return p
+}
+
+func storeReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string) error {
+	for _, pt := range []struct{ k, v string }{{"changes", rep.Changes}, {"found", rep.Found}, {"fixed", rep.Fixed}, {"left", rep.Left}, {"check_yourself", rep.CheckYourself}} {
+		if _, err := tx.Exec(`INSERT INTO review_parts(run_id, part, text) VALUES (?, ?, ?)`, runID, pt.k, clipText(pt.v, 20000)); err != nil {
+			return err
+		}
+	}
+	for _, n := range rep.AskFileNotes {
+		if _, err := tx.Exec(`INSERT INTO review_ask_notes(run_id, path, explanation) VALUES (?, ?, ?)`, runID, n.Path, clipText(n.Explanation, 20000)); err != nil {
+			return err
+		}
+	}
 	for i, f := range rep.Tried.fields() {
 		if _, err := tx.Exec(`INSERT INTO review_tried(run_id, area, text) VALUES (?, ?, ?)`, runID, ReviewAreas[i].Key, *f); err != nil {
 			return err
@@ -196,9 +309,18 @@ func acceptReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now stri
 // ReviewReport is the newest review of an epic, for its page.
 type ReviewReport struct {
 	RunID       int64
+	Commit      string // the commit that was reviewed
+	Parts       []ReviewPartText
+	AskNotes    map[string]string // ask file path -> explanation
 	Tried       []ReviewTriedArea
 	Findings    []ReviewFinding
 	NotReviewed string // why the epic skipped the review, or ""
+}
+
+// ReviewPartText is one part of the summary with its text. For "tried"
+// the text is empty: the page shows Tried.
+type ReviewPartText struct {
+	Key, Words, Text string
 }
 
 // ReviewTriedArea is one area with what was tried.
@@ -225,6 +347,40 @@ func (s *Store) EpicReview(epicID int64) (ReviewReport, error) {
 		return rr, nil
 	}
 	rr.RunID = id.Int64
+	if err := s.db.QueryRow(`SELECT t.review_commit FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?`, rr.RunID).Scan(&rr.Commit); err != nil {
+		return rr, err
+	}
+	parts := map[string]string{}
+	prows, err := s.db.Query(`SELECT part, text FROM review_parts WHERE run_id = ?`, rr.RunID)
+	if err != nil {
+		return rr, err
+	}
+	for prows.Next() {
+		var k, t string
+		if err := prows.Scan(&k, &t); err != nil {
+			prows.Close()
+			return rr, err
+		}
+		parts[k] = t
+	}
+	prows.Close()
+	for _, p := range ReviewParts {
+		rr.Parts = append(rr.Parts, ReviewPartText{Key: p.Key, Words: p.Words, Text: parts[p.Key]})
+	}
+	rr.AskNotes = map[string]string{}
+	nrows, err := s.db.Query(`SELECT path, explanation FROM review_ask_notes WHERE run_id = ?`, rr.RunID)
+	if err != nil {
+		return rr, err
+	}
+	for nrows.Next() {
+		var k, t string
+		if err := nrows.Scan(&k, &t); err != nil {
+			nrows.Close()
+			return rr, err
+		}
+		rr.AskNotes[k] = t
+	}
+	nrows.Close()
 	texts := map[string]string{}
 	rows, err := s.db.Query(`SELECT area, text FROM review_tried WHERE run_id = ?`, rr.RunID)
 	if err != nil {

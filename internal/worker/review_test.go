@@ -17,7 +17,8 @@ func fullReview(findings ...map[string]any) map[string]any {
 	if findings == nil {
 		findings = []map[string]any{}
 	}
-	return map[string]any{"summary": "reviewed", "findings": findings, "tried": map[string]string{
+	return map[string]any{"summary": "reviewed", "findings": findings, "changes": "it adds a", "found": "nothing", "fixed": "nothing yet", "left": "nothing",
+		"check_yourself": "open a", "ask_file_notes": []map[string]string{}, "tried": map[string]string{
 		"untested_cases": "odd inputs", "false_passes": "a failing run", "weakened_tests": "read the test diffs",
 		"broken_rules": "read reqs/", "outside_changes": "read the diff against base", "upgrade": "an old database"}}
 }
@@ -262,6 +263,53 @@ func TestReviewProof(t *testing.T) {
 		}
 		if rr.Findings[0].Severity != "blocking" || rr.Findings[1].Severity != "minor" || !rr.Findings[1].Downgraded {
 			t.Errorf("severities: %+v", rr.Findings)
+		}
+	})
+}
+
+func TestReviewSummaryT28(t *testing.T) {
+	needSocket(t)
+
+	t.Run("T28: missing parts are refused", func(t *testing.T) {
+		build := run{Sh: commit("reqs-a.txt", "a", "add a") + " && mkdir -p reqs && printf one > reqs/one.md && printf two > reqs/two.md && git add reqs && git commit -qm 'ask files'", Output: doneAnswer("test -f reqs/one.md")}
+		note := func(p string) map[string]string { return map[string]string{"path": p, "explanation": "plain words about " + p} }
+		noCheck := fullReview()
+		noCheck["check_yourself"] = ""
+		noCheck["ask_file_notes"] = []map[string]string{note("reqs/one.md"), note("reqs/two.md")}
+		oneNote := fullReview()
+		oneNote["ask_file_notes"] = []map[string]string{note("reqs/one.md")}
+		full := fullReview()
+		full["ask_file_notes"] = []map[string]string{note("reqs/one.md"), note("reqs/two.md")}
+		b := newStandInEnv(t, build, run{Output: noCheck})
+		b.box["ask_paths"] = []string{"reqs"}
+		b.writeSettings()
+		b.boxScript(build, run{Output: noCheck}, run{Output: oneNote}, run{WaitFile: filepath.Join(b.fake, "go"), Output: full})
+		eid, ids := b.epic("epic/e1-t28", "First")
+		b.start(b.boxConfig())
+		b.waitState(ids[0], 60*time.Second, store.TaskDone, store.TaskFailed)
+		rid := b.waitReviewTask(eid)
+		b.waitFor("two corrections", 60*time.Second, func() bool { return len(b.boxCalls()) >= 4 })
+		calls := b.boxCalls()
+		if !strings.Contains(calls[2].Stdin, "check_yourself") {
+			t.Errorf("the first correction does not name the part:\n%s", calls[2].Stdin)
+		}
+		if !strings.Contains(calls[3].Stdin, "reqs/two.md") {
+			t.Errorf("the second correction does not name the path:\n%s", calls[3].Stdin)
+		}
+		if !strings.Contains(calls[1].Stdin, "reqs/one.md") {
+			t.Errorf("the review prompt does not list the ask files:\n%s", calls[1].Stdin)
+		}
+		if st := b.task(rid).State; st != store.TaskRunning {
+			t.Errorf("the review task is %s, want running", st)
+		}
+		for _, r := range b.runs(rid) {
+			if r.EndedAt != "" || r.Outcome != "" {
+				t.Errorf("the run has a report: %+v", r)
+			}
+		}
+		b.openGate()
+		if rt := b.waitState(rid, 60*time.Second, store.TaskDone, store.TaskFailed); rt.State != store.TaskDone {
+			t.Errorf("the full review ended %s\n%s", rt.State, b.log.String())
 		}
 	})
 }

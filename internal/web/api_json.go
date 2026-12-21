@@ -540,6 +540,7 @@ type reviewJSON struct {
 	TestCommand     string              `json:"test_command"`
 	EarlierFindings []reviewFindingJSON `json:"earlier_findings"`
 	FixAnswers      []fixAnswerJSON     `json:"fix_answers"`
+	AskFiles        []string            `json:"ask_files"`
 }
 
 type reviewTaskJSON struct {
@@ -566,7 +567,7 @@ type fixAnswerJSON struct {
 
 func reviewToJSON(r *store.ReviewContext) *reviewJSON {
 	rj := &reviewJSON{Epic: epicToJSON(r.Epic), Requirements: []requirementJSON{}, Tasks: []reviewTaskJSON{}, Commit: r.Commit,
-		BaseBranch: r.BaseBranch, TestCommand: r.TestCommand, EarlierFindings: []reviewFindingJSON{}, FixAnswers: []fixAnswerJSON{}}
+		BaseBranch: r.BaseBranch, TestCommand: r.TestCommand, EarlierFindings: []reviewFindingJSON{}, FixAnswers: []fixAnswerJSON{}, AskFiles: append([]string{}, r.AskFiles...)}
 	for _, q := range r.Requirements {
 		rj.Requirements = append(rj.Requirements, requirementToJSON(q))
 	}
