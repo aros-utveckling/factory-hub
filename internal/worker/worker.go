@@ -258,6 +258,10 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 		w.handleBuild(runCtx, c)
 		return
 	}
+	if c.Kind == "review" {
+		w.handleReview(runCtx, c)
+		return
+	}
 	dir, err := w.updateClone(runCtx, c)
 	if err != nil {
 		if w.ended(runCtx, c.RunID) {
@@ -541,6 +545,13 @@ func (w *Worker) resumePending(ctx context.Context) {
 		w.giveBack(p.RunID, "the worker restarted before its report was taken; the next run continues from the rescue branch", time.Time{})
 		return
 	}
+	if p.Kind == "review" {
+		// The review's box is gone and nothing of it is kept: a new run
+		// reviews again.
+		w.remove(pendingFile)
+		w.giveBack(p.RunID, "the worker restarted before its review report was taken; the review starts again", time.Time{})
+		return
+	}
 	dir := filepath.Join(w.cfg.Dir, "repos", strconv.FormatInt(p.ProjectID, 10))
 	if p.Corrections >= maxCorrections {
 		p.Report = failureReport(fmt.Sprintf("The answer was still refused after %d corrections: %s", maxCorrections, strings.Join(problems, "; ")))
@@ -766,6 +777,9 @@ type report struct {
 	Rescue         string       `json:"rescue,omitempty"`
 	Previous       string       `json:"previous,omitempty"`
 	PreviousCommit string       `json:"previous_commit,omitempty"`
+	// review (R5)
+	Tried          *ReviewTried    `json:"tried,omitempty"`
+	ReviewFindings []ReviewFinding `json:"review_findings,omitempty"`
 }
 
 // AskFile is an ask file the epic branch changes, with its diff (RL-29).
