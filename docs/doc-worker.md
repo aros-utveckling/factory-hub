@@ -24,16 +24,13 @@ If the login reports no email, as with a token, the worker logs that the account
 
 ## Settings
 
-All from the environment.
+All from the environment. `FACTORY_WORKER_PACE_AHEAD`, `FACTORY_WORKER_CAP_WEEK` and `FACTORY_WORKER_CAP_5H` are ignored: the hub's worker page sets the limits.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `FACTORY_WORKER_HUB_URL` | required | hub address; `https`, or `http` only for localhost |
 | `FACTORY_WORKER_TOKEN` | required | the worker's token from the hub |
 | `FACTORY_WORKER_DIR` | required | folder for clones and state |
-| `FACTORY_WORKER_CAP_5H` | `90` | % of the 5-hour limit; no new task at or above it |
-| `FACTORY_WORKER_CAP_WEEK` | `90` | % of the weekly limit |
-| `FACTORY_WORKER_PACE_AHEAD` | `25` | points of the weekly limit that tasks other than `write` may run ahead of the weekly pace; `0` for none. The caps still apply. |
 | `FACTORY_WORKER_RUN_LIMIT` | `60m` | longest Claude run; then it fails |
 | `FACTORY_WORKER_MODEL` | Claude's default | e.g. `sonnet` |
 | `FACTORY_WORKER_CLAUDE` | `claude` | full path to `claude` |
@@ -99,6 +96,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 |---|---|
 | `claude is logged in with …` | login method; the login comes from `CLAUDE_CONFIG_DIR` |
 | `claude account matches …` / `could not be checked` | result of the `FACTORY_WORKER_ACCOUNT` check |
+| `ignored settings: …; the hub sets the limits …` | an old local limit setting is still set; it has no effect |
 | `claimed run N: <kind> task …` | got a task |
 | `run N: starting Claude` / `Claude ended` | a Claude run and how it ended |
 | `Claude started: model …, tools […], plugins […]` | plugins by source; unless tools are exactly `Glob Grep Read StructuredOutput` (the last returns the answer), with no tool servers, no skills and only `@builtin` plugins, the run is stopped, the task given back and the worker paused 1 hour |

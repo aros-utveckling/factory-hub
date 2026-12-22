@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/aros-utveckling/factory-hub/internal/clock"
@@ -46,7 +47,12 @@ func run() error {
 		}
 	}
 
-	cfg, err := worker.ConfigFromEnv(os.Getenv)
+	// The hub sets the limits; the old local settings are hidden (R25).
+	getenv, ignored := worker.IgnoreLimitSettings(os.Getenv)
+	if len(ignored) > 0 {
+		log.Printf("ignored settings: %s; the hub sets the limits on the worker's page", strings.Join(ignored, ", "))
+	}
+	cfg, err := worker.ConfigFromEnv(getenv)
 	if err != nil {
 		return err
 	}
@@ -77,8 +83,6 @@ Settings, all from the environment:
   %-26s hub address; https, or http only for localhost (required)
   %-26s this worker's token from the hub (required)
   %-26s folder for clones and state (required)
-  %-26s cap on the 5-hour limit, in percent (default 90)
-  %-26s cap on the weekly limit, in percent (default 90)
   %-26s longest Claude run, as a duration (default 60m)
   %-26s Claude model (default: Claude's own default)
   %-26s the claude program (default: claude)
@@ -89,9 +93,13 @@ Settings, all from the environment:
   %-26s full path of the release recipes file; without it, no releases
   %-26s set by factory-swap: its folder; without it, no self-update
 
+The hub sets the pace slack and the usage caps on the worker's page. The old
+settings FACTORY_WORKER_PACE_AHEAD, FACTORY_WORKER_CAP_WEEK and
+FACTORY_WORKER_CAP_5H are ignored.
+
 The worker refuses to start if ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is
 set, or if Claude is not logged in with a subscription.
-`, worker.EnvHubURL, worker.EnvToken, worker.EnvDir, worker.EnvCap5h, worker.EnvCapWeek,
+`, worker.EnvHubURL, worker.EnvToken, worker.EnvDir,
 		worker.EnvRunLimit, worker.EnvModel, worker.EnvClaude, worker.EnvOAuthToken, worker.EnvBoxToken, worker.EnvBoxes, worker.EnvPodman,
 		worker.EnvRecipes, worker.EnvSwapDir)
 }

@@ -31,26 +31,12 @@ func (e *env) runOnce(vars map[string]string) (string, error) {
 	return string(out), err
 }
 
-// AI tasks may run 25 points ahead of the weekly pace unless the setting
-// says otherwise; 0 turns the slack off.
-func TestPaceAheadSetting(t *testing.T) {
-	e := newEnv(t)
-	for value, want := range map[string]float64{"": 0.25, "0": 0, "40": 0.4} {
-		if got := e.config(worker.EnvPaceAhead, value).PaceAhead; got != want {
-			t.Errorf("%s=%q gives %v, want %v", worker.EnvPaceAhead, value, got, want)
-		}
-	}
-}
-
 func TestC1_MissingOrInvalidSettingIsNamed(t *testing.T) {
 	e := newEnv(t)
 	cases := []struct {
 		name, key, value, want string
 	}{
 		{"missing token", worker.EnvToken, "", worker.EnvToken},
-		{"invalid cap", worker.EnvCap5h, "150", worker.EnvCap5h},
-		{"invalid weekly cap", worker.EnvCapWeek, "abc", worker.EnvCapWeek},
-		{"invalid pace slack", worker.EnvPaceAhead, "-5", worker.EnvPaceAhead},
 		{"invalid run limit", worker.EnvRunLimit, "soon", worker.EnvRunLimit},
 		{"missing folder", worker.EnvDir, "", worker.EnvDir},
 		{"plain http to another host", worker.EnvHubURL, "http://hub.example.com", "plain http"},
