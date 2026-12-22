@@ -142,6 +142,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - TQ-7: A worker request without a valid, current token must be refused. Replacing or revoking a token takes effect at once.
 - TQ-8: A worker token must give no access to the web UI. A web UI sign-in must give no access as a worker.
 - TQ-9: Only the human must be able to set a worker's capabilities and its projects (zero or more).
+- TQ-66: Only the human must be able to set a worker's pace slack, weekly cap and 5-hour cap. An empty field means the default (25 points, 90% and 90%). The worker API must give a worker its limits on request and with every claim.
 - TQ-38: Capabilities on tasks and workers must be picked from one list that the human keeps.
 
 ### Claiming and leases

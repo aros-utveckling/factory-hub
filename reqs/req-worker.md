@@ -13,7 +13,7 @@
 | Local settings | Settings on the worker's machine. The hub can't change them. |
 | AI task | Any task except `test`. |
 | Weekly pace | The weekly cap times the share of the week that has passed. |
-| Pace slack | How many percentage points AI tasks may run ahead of the weekly pace. A local setting. |
+| Pace slack | How many percentage points AI tasks may run ahead of the weekly pace. The human sets it per worker in the hub (default 25 points). It is not a local setting. |
 | Give back | Return a task to the queue without a failed attempt (TQ-61). |
 
 ## Rules
@@ -22,7 +22,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Running
 
-- WK-1: The worker must take its hub address, token, work folder, usage caps and run time limit from environment variables, and refuse to start with a clear message if one is missing or invalid.
+- WK-1: The worker must take its hub address, token, work folder and run time limit from environment variables, and refuse to start with a clear message if one is missing or invalid. A pace slack, weekly cap or 5-hour cap that is set locally, even to an invalid value, must be ignored: the worker must start anyway and log which of them are ignored and that the hub sets the limits.
 - WK-2: The worker must run unattended as a Linux service and carry on after a crash or reboot without human help.
 - WK-3: When told to stop, the worker must claim nothing new, stop Claude, give back its task and exit within 30 seconds.
 - WK-4: The worker must accept no incoming connections.
@@ -53,10 +53,10 @@ Numbers will be permanent once this file is committed. They are not in order wit
 ### Usage
 
 - WK-17: The worker must know the used share of the weekly and the 5-hour limit of its Claude account, read again after every run.
-- WK-18: The worker must not start an AI task when the weekly pace plus the pace slack (default 25 points), the weekly cap (default 90%) or the 5-hour cap (default 90%) is passed. The caps apply whatever the slack. The worker must log when and why it starts and stops holding back.
+- WK-18: The worker must not start an AI task when the weekly pace plus the pace slack, the weekly cap or the 5-hour cap is passed. The hub sets the pace slack, weekly cap and 5-hour cap per worker, with defaults of 25 points, 90% and 90% for an empty field; local values are ignored. The worker must get them from the hub before each AI task starts, and use the defaults if the hub sends none. A change must apply without a restart and must never stop an AI run that has started. The caps apply whatever the slack. The worker must log when and why it starts and stops holding back.
 - WK-19: `write` tasks must ignore the weekly pace, but not the caps themselves, so that the human is not kept waiting.
 - WK-20: If usage can't be read, the worker must do one AI task to refresh it. If it still can't be read, it must start no more AI tasks for 1 hour, then try again.
-- WK-21: If a limit or cap stops the worker from starting or finishing a task it has claimed, it must give back the task with the time it can work again, and claim no AI task before then, also after a restart.
+- WK-21: If a limit or cap stops the worker from starting or finishing a task it has claimed, it must give back the task with the time it can work again, and claim no AI task before then, also after a restart. A pause caused by a cap, or holding back for the weekly pace, must end within one minute if new limits from the hub no longer hold the worker back. Pauses with another cause (Claude's own usage limit, unreadable usage, paid extra usage, unsafe setup) must not be shortened. A task given back because of the weekly pace must not stop `write` tasks (WK-19).
 - WK-22: The worker must never use paid extra usage beyond the subscription.
 
 ### Git
@@ -77,7 +77,7 @@ Checks use a fake Claude that spends no usage, except C12.
 
 | # | Given | When | Then | WK |
 |---|---|---|---|---|
-| C1 | a missing token, then an invalid cap | the worker starts | it exits both times and names the setting | 1 |
+| C1 | a missing token, then an invalid run time limit | the worker starts | it exits both times and names the setting | 1 |
 | C2 | the worker runs a task | its process is killed and the service restarts it | it gets the same run again and finishes it | 2 |
 | C3 | the worker runs a task | the service is stopped | within 30 seconds it has exited, and the task is `ready` with no failed attempt added | 3 |
 | C4 | a running worker | its open ports and its log are inspected after a full task | there are no listening ports; the log shows claim, run and report, and no token | 4, 5 |
@@ -102,6 +102,8 @@ Checks use a fake Claude that spends no usage, except C12.
 | C18 | usage is spent and a `test` task is ready | the worker claims | the test run is done and reported without Claude | 25 |
 | C42 | a command that writes JUnit files: T1 with one passing case, T2 with a passing and a failing case, T3 with a skipped case, T4 with an error, T14 passing but no T1x case for T13, and a file over the size limit | the worker runs the `test` task | T1 pass, T2 fail, T3 and T4 blocked, T13 blocked as missing, T14 pass; the big file is refused and nothing in it counts | 52 |
 | C43 | a run limit of 1 minute and a command that writes T1's result, then hangs; then a command that uses all the box's memory | the run goes on | T1 keeps its result and the rest are blocked with a log saying time ran out; the second time the logs say the box ran out of memory | 53 |
+| C51 | a pace slack, weekly cap and 5-hour cap set locally to valid values; then the weekly cap set to `abc`; then none set | the worker starts each time | it starts every time; the first two logs name all three settings as ignored and say the hub sets the limits; the third log says nothing about it | 1 |
+| C52 | the hub's 5-hour cap is 70%, 5-hour use is 75% and the limit resets in 3 hours, so the worker holds back; then the human sets the cap to 85% | the worker asks the hub for its limits | within 1 minute, without a restart, it ends the pause and claims AI tasks again; a pause for Claude's own usage limit is not shortened | 18, 21 |
 | C44 | a `build` run is in its box | a `test` task arrives, both loops fetch the same project at once, and then the service is stopped | the test runs in its own box beside the build, both fetches succeed, and within 30 seconds both tasks are given back | 3, 23, 25 |
 | C45 | the repo can't be reached; then the container engine is stopped | a `test` task is claimed each time | both times it is given back with the reason and no result is reported | 54 |
 
@@ -109,4 +111,4 @@ Checks use a fake Claude that spends no usage, except C12.
 
 - Which model should each kind of task use? A smaller one saves usage on simple work.
 - How is the worker installed and updated on the laptop?
-- Should the hub show usage and pauses now, or wait for the server-side limits in `vision-factories.md`?
+- The hub shows each worker's usage and pauses. This comes with R13 and R14, whose texts are not yet in `reqs/`.
