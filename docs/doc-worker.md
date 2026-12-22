@@ -2,7 +2,7 @@
 
 `factory-worker` claims `release`, `write`, `triage`, `plan`, `split`, `check`, `build`, `fix`, `review` and `merge` tasks from the hub, and `test` tasks in a second loop, runs Claude Code on them and reports back. It only ever calls the hub; nothing calls it.
 
-Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and `merge` and tells the hub why and until when. A merge that needs no Claude runs anyway; during a pause the worker asks for one each minute. The hub shows this on the Workers page and on the worker's own page. `write`, `triage`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build`, `fix` and `review` run in a box, asked for only when a box passed its start check: see the worker build doc, also for `merge` and `test`.
+Up to 25 points ahead of the weekly pace it asks for every kind, so planning can go first early in the week. Further ahead, or past a cap, it asks only for `write` and `merge` and tells the hub why and until when. A merge that needs no Claude runs anyway; during a pause the worker asks for one and for its limits every 30 seconds. If the hub's limits change so that a weekly or 5-hour cap no longer holds it back, the pause ends early (within a minute), and a held merge is claimed again. The hub shows this on the Workers page and on the worker's own page. `write`, `triage`, `plan`, `split` and `check` run in the same read-only Claude; only the role, prompt and answer form differ. `build`, `fix` and `review` run in a box, asked for only when a box passed its start check: see the worker build doc, also for `merge` and `test`.
 
 ## Install
 
@@ -106,6 +106,8 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `run N: report accepted` | done |
 | `run N: gave back: …` | task returned to the queue, with when it can work again: usage limit, pause, repo or temporary Claude error, expired login |
 | `paused until …` | no new task before then (usage, limit, unknown usage) |
+| `pause ended because the hub's limits changed; claiming again` | a cap pause ended early after a limit change |
+| `merge tasks are claimed again because the hub's limits changed` | a merge held for the pace or a cap is claimed again |
 | `holding back until …: <why>` | asks only for `write` until then: too far ahead of the weekly pace, or past a cap |
 | `stopped holding back: <why>` | asks for every kind again |
 | `claim failed` / `renewal failed` | hub unreachable; retries |
@@ -124,7 +126,7 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 |---|---|
 | `repos/<project id>/` | the project's clone, reset before each run to the base branch, or for a sent-back split or check to the epic branch. The checkout runs without the user's global git config, hooks, filters, submodules or symbolic links (links become plain files). |
 | `state/report.json` | a report not yet taken by the hub, with its kind; sent again after a restart |
-| `state/pause.json` | until when no task starts, and why |
+| `state/pause.json` | until when no task starts, why, and its cause (`weekly cap` or `5-hour cap` for a cap pause, which a limit change can end early) |
 | `state/usage.json` | the last usage read |
 
 ## How Claude is confined (read-only kinds)

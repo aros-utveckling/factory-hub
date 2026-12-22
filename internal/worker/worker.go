@@ -47,6 +47,9 @@ type Worker struct {
 	// mergeHold is until when the worker claims no merge tasks: it gave one
 	// back because it needed Claude, which could not run (WK-50).
 	mergeHold time.Time
+	// mergeHoldLimit says the weekly pace or a cap caused mergeHold, so a
+	// limit change may lift it (R12).
+	mergeHoldLimit bool
 	// limits are the hub's limits (R9, R10); only the main loop uses them.
 	limits Limits
 
@@ -128,6 +131,11 @@ func (w *Worker) Run(ctx context.Context) error {
 		if err := w.fetchLimits(ctx); err != nil && ctx.Err() == nil && !(paused && pz.Shown) {
 			w.claimFailed(ctx, err, &backoff)
 			continue
+		} else if err == nil {
+			if paused {
+				pz, paused = w.recheckPause(pz)
+			}
+			w.recheckMergeHold()
 		}
 		if paused && pz.Shown {
 			w.mergeInPause(ctx, pz)
@@ -197,8 +205,9 @@ func (w *Worker) claimFailed(ctx context.Context, err error, backoff *time.Durat
 	w.sleep(ctx, *backoff)
 }
 
-// mergePoll is how often a paused worker asks for a merge task.
-const mergePoll = time.Minute
+// mergePoll is how often a paused worker asks for a merge task and for the
+// hub's limits; half a minute keeps a limit change within a minute (R12).
+const mergePoll = 30 * time.Second
 
 // mergeInPause asks once for a merge task, since one that needs no Claude
 // is done also in a pause (WK-50), then waits a while or until the pause
@@ -257,10 +266,10 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	if _, err := w.load(usageFile, &us); err != nil {
 		w.logf("usage file unreadable, treating usage as unknown: %v", err)
 	}
-	if until, why, cause := gate(c.Kind, us.Usage, w.limits, w.clk.Now()); !until.IsZero() {
+	if until, why, why2 := gate(c.Kind, us.Usage, w.limits, w.clk.Now()); !until.IsZero() {
 		// A pace refusal saves no pause: it would stop write tasks too (WK-19).
-		if cause != causePace {
-			w.setPause(until, why, true)
+		if why2 != causePace {
+			w.setPause(until, why, true, why2)
 		}
 		w.giveBack(c.RunID, why, until)
 		return
@@ -404,7 +413,7 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 		reason := "The worker stopped Claude before it did anything: " + res.Unsafe +
 			". This is not the task's fault. Fix Claude's setup on the worker machine; the worker tries again in an hour."
 		w.remove(pendingFile)
-		w.setPause(until, reason, true)
+		w.setPause(until, reason, true, causeNone)
 		w.giveBack(p.RunID, reason, until)
 		return true
 	case res.Stopped == "extra usage" || res.Limited():
@@ -417,7 +426,7 @@ func (w *Worker) stopped(ctx context.Context, p *pending, res claudeResult, err 
 			reason = "Claude began to use paid extra usage, so the worker stopped it"
 		}
 		w.remove(pendingFile)
-		w.setPause(until, reason, true)
+		w.setPause(until, reason, true, causeClaude)
 		w.giveBack(p.RunID, reason, until)
 		return true
 	case res.Stopped == "" && res.Signal != "":
@@ -453,7 +462,7 @@ func (w *Worker) noteUsage(u *Usage) {
 			w.logf("usage: a window is missing (5-hour reset %s, weekly reset %s); usage counts as unknown", stamp(u.FiveReset), stamp(u.WeekReset))
 		}
 		w.remove(usageFile)
-		w.setPause(now.Add(unknownUsagePause), "Claude's usage could not be read; one task will check again after this pause", false)
+		w.setPause(now.Add(unknownUsagePause), "Claude's usage could not be read; one task will check again after this pause", false, causeNone)
 		if u == nil {
 			return
 		}
@@ -465,7 +474,7 @@ func (w *Worker) noteUsage(u *Usage) {
 			pct(u.FiveHour), stamp(u.FiveReset), pct(u.Week), stamp(u.WeekReset), u.Status, u.OverageStatus)
 	}
 	if u.OverageStatus == "allowed" {
-		w.setPause(now.Add(unknownUsagePause), "paid extra usage is turned on for this Claude account; turn it off on claude.ai. One task will check again after this pause", false)
+		w.setPause(now.Add(unknownUsagePause), "paid extra usage is turned on for this Claude account; turn it off on claude.ai. One task will check again after this pause", false, causeNone)
 	}
 }
 
@@ -706,16 +715,55 @@ func (w *Worker) dropLease(runID int64) {
 }
 
 // setPause stops AI tasks until the given time, also across restarts
-// (WK-20, WK-21). shown says a give back already told the human. A later
-// pause already set is kept.
-func (w *Worker) setPause(until time.Time, reason string, shown bool) {
+// (WK-20, WK-21). shown says a give back already told the human; why is the
+// cap that caused it, if any. A later pause already set is kept, except
+// that a cap pause never replaces a running pause of another cause, and a
+// pause of another cause replaces a cap pause.
+func (w *Worker) setPause(until time.Time, reason string, shown bool, why cause) {
+	next := pause{Until: until, Reason: reason, Shown: shown, Cause: why}
 	var cur pause
-	if ok, _ := w.load(pauseFile, &cur); ok && cur.Until.After(until) {
-		return
+	if ok, _ := w.load(pauseFile, &cur); ok {
+		switch {
+		case !cur.Until.After(w.clk.Now()):
+		case cur.capPause() == next.capPause():
+			if cur.Until.After(until) {
+				return
+			}
+		case next.capPause():
+			return
+		}
 	}
-	if err := w.save(pauseFile, pause{Until: until, Reason: reason, Shown: shown}); err != nil {
+	if err := w.save(pauseFile, next); err != nil {
 		w.logf("could not save the pause: %v", err)
 	}
+}
+
+// recheckPause looks again at a pause that a cap caused, after the hub's
+// limits were fetched (R12): it ends if the saved usage no longer reaches a
+// limit, and otherwise takes the new end, reason and cause. A pause with
+// another cause, or without readable usage, is left as it is.
+func (w *Worker) recheckPause(pz pause) (pause, bool) {
+	if !pz.capPause() {
+		return pz, true
+	}
+	var us usageState
+	if ok, err := w.load(usageFile, &us); !ok || err != nil || us.Usage == nil {
+		return pz, true
+	}
+	until, why, why2 := gate("write", us.Usage, w.limits, w.clk.Now())
+	if until.IsZero() {
+		w.remove(pauseFile)
+		w.logf("pause ended because the hub's limits changed; claiming again")
+		return pause{}, false
+	}
+	if !until.Equal(pz.Until) || why != pz.Reason || why2 != pz.Cause {
+		pz.Until, pz.Reason, pz.Cause = until, why, why2
+		if err := w.save(pauseFile, pz); err != nil {
+			w.logf("could not save the pause: %v", err)
+		}
+		w.paused() // logs the new end and reason
+	}
+	return pz, true
 }
 
 // paused returns a pause still running, and logs it once.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
@@ -35,7 +36,22 @@ type pause struct {
 	Reason string    `json:"reason"`
 	// Shown is true once a give back told the human about the pause.
 	Shown bool `json:"shown"`
+	// Cause is the weekly or 5-hour cap that made the pause; empty for any
+	// other pause, and for one saved by an older worker (see capPause).
+	Cause cause `json:"cause,omitempty"`
 }
+
+// capPause says whether a weekly or 5-hour cap made the pause, so a limit
+// change from the hub may end it early (R12). An older worker saved no
+// cause, so its cap wording counts.
+func (p pause) capPause() bool {
+	if p.Cause != "" {
+		return p.Cause == causeWeek || p.Cause == cause5h
+	}
+	return oldCapReason.MatchString(p.Reason)
+}
+
+var oldCapReason = regexp.MustCompile(`^Claude (5-hour|weekly) usage is [^,]*, at or over the (5-hour |weekly )?cap of `)
 
 // usageState is the last usage read from Claude (WK-17).
 type usageState struct {
