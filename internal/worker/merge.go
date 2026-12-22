@@ -273,20 +273,34 @@ func (r *mergeRun) deleteRescues(ctx context.Context) {
 
 // claudeBlocked says until when no Claude may start, and why: a pause,
 // or usage at a cap (WK-20, WK-21).
-func (w *Worker) claudeBlocked() (time.Time, string) {
+// The third result is true when the weekly pace or a cap is the cause.
+func (w *Worker) claudeBlocked() (time.Time, string, bool) {
 	if pz, ok := w.paused(); ok {
-		return pz.Until, pz.Reason
+		return pz.Until, pz.Reason, pz.capPause()
 	}
 	var us usageState
 	w.load(usageFile, &us)
-	return gate("build", us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.cfg.PaceAhead, w.clk.Now())
+	until, why, why2 := gate("build", us.Usage, w.limits, w.clk.Now())
+	return until, why, why2 == causePace || why2 == causeWeek || why2 == cause5h
+}
+
+// recheckMergeHold lifts a merge hold that the weekly pace or a cap caused,
+// when Claude is no longer blocked after a limit change (R12).
+func (w *Worker) recheckMergeHold() {
+	if !w.mergeHoldLimit || w.mayMerge() {
+		return
+	}
+	if until, _, _ := w.claudeBlocked(); until.IsZero() {
+		w.mergeHold, w.mergeHoldLimit = time.Time{}, false
+		w.logf("merge tasks are claimed again because the hub's limits changed")
+	}
 }
 
 // holdMerges gives the run back and claims no merge task until the time
 // given, so the worker does not claim the same merge again and again
 // (WK-50).
-func (r *mergeRun) holdMerges(until time.Time, why string) {
-	r.w.mergeHold = until
+func (r *mergeRun) holdMerges(until time.Time, why string, limit bool) {
+	r.w.mergeHold, r.w.mergeHoldLimit = until, limit
 	r.logf("%s; claiming no merge tasks until %s", why, stamp(until))
 	r.w.giveBack(r.c.RunID, why, until)
 }
@@ -297,13 +311,13 @@ func (r *mergeRun) holdMerges(until time.Time, why string) {
 // run is given back. It reports by itself, so it returns no report.
 func (r *mergeRun) withClaude(ctx context.Context) (*mergeReport, bool, error) {
 	w := r.w
-	if until, why := w.claudeBlocked(); !until.IsZero() {
-		r.holdMerges(until, "the base branch moved since the epic branch last had all of it, so Claude must merge it, and "+lowerFirst(why))
+	if until, why, limit := w.claudeBlocked(); !until.IsZero() {
+		r.holdMerges(until, "the base branch moved since the epic branch last had all of it, so Claude must merge it, and "+lowerFirst(why), limit)
 		return nil, false, nil
 	}
 	pb, why := w.workingBox(r.c)
 	if pb == nil {
-		r.holdMerges(w.clk.Now().Add(time.Hour), "the base branch moved since the epic branch last had all of it, so Claude must merge it in a box, and "+why)
+		r.holdMerges(w.clk.Now().Add(time.Hour), "the base branch moved since the epic branch last had all of it, so Claude must merge it in a box, and "+why, false)
 		return nil, false, nil
 	}
 	b := w.newBuildRun(r.c, pb, r.base)

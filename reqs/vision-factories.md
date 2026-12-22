@@ -29,7 +29,7 @@ factory-hub is where one person runs several AI software factories. Workers do t
 
 - Limits belong to a Claude account, shared by every worker signed in to it. Target: 90% of the weekly limit, spread over the week.
 - The server sets the policy: limits, each project's share, quiet hours, and run, drain or stop.
-- Each worker also has its own cap in a local file. The stricter limit wins, and the server can never raise the local cap.
+- The human sets the pace slack and the usage caps per worker in the hub. Local values are ignored.
 - Workers report usage. A worker that loses contact finishes its run and starts nothing new.
 - Limits apply only to AI work. Daily test runs use no AI and keep going.
 

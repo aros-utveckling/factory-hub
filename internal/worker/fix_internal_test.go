@@ -65,10 +65,10 @@ func TestC47_FixPromptExplainsResultsAndTestChanges(t *testing.T) {
 func TestWK29_TriageKeepsThePace(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	u := &Usage{FiveHour: 0.1, Week: 0.8, FiveReset: now.Add(time.Hour), WeekReset: now.Add(6 * 24 * time.Hour), Status: "allowed"}
-	if until, _ := gate("triage", u, 0.9, 0.9, 0.25, now); until.IsZero() {
+	if until, _, _ := gate("triage", u, Limits{PaceAhead: 0.25, CapWeek: 0.9, Cap5h: 0.9}, now); until.IsZero() {
 		t.Error("triage ran ahead of the weekly pace")
 	}
-	if until, _ := gate("write", u, 0.9, 0.9, 0.25, now); !until.IsZero() {
+	if until, _, _ := gate("write", u, Limits{PaceAhead: 0.25, CapWeek: 0.9, Cap5h: 0.9}, now); !until.IsZero() {
 		t.Error("write was held back")
 	}
 }

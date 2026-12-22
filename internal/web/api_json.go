@@ -11,23 +11,24 @@ import (
 // describes it for worker authors; keep the two in step.
 
 type claimReply struct {
-	Kind        string         `json:"kind"`
-	TaskID      int64          `json:"task_id"`
-	RunID       int64          `json:"run_id"`
-	LeaseEnd    string         `json:"lease_end"`
-	Project     projectJSON    `json:"project"`
-	EarlierRuns []runJSON      `json:"earlier_runs"`
-	Write       *writeTaskJSON `json:"write,omitempty"`
-	Plan        *planTaskJSON  `json:"plan,omitempty"`
-	Split       *breakdownJSON `json:"split,omitempty"`
-	Check       *breakdownJSON `json:"check,omitempty"`
-	Build       *buildJSON     `json:"build,omitempty"`
-	Merge       *mergeJSON     `json:"merge,omitempty"`
-	Test        *testRunJSON   `json:"test,omitempty"`
-	Triage      *triageJSON    `json:"triage,omitempty"`
-	Fix         *fixJSON       `json:"fix,omitempty"`
-	Release     *releaseJSON   `json:"release,omitempty"`
-	Review      *reviewJSON    `json:"review,omitempty"`
+	Kind        string             `json:"kind"`
+	TaskID      int64              `json:"task_id"`
+	RunID       int64              `json:"run_id"`
+	LeaseEnd    string             `json:"lease_end"`
+	Project     projectJSON        `json:"project"`
+	EarlierRuns []runJSON          `json:"earlier_runs"`
+	Limits      store.WorkerLimits `json:"limits"`
+	Write       *writeTaskJSON     `json:"write,omitempty"`
+	Plan        *planTaskJSON      `json:"plan,omitempty"`
+	Split       *breakdownJSON     `json:"split,omitempty"`
+	Check       *breakdownJSON     `json:"check,omitempty"`
+	Build       *buildJSON         `json:"build,omitempty"`
+	Merge       *mergeJSON         `json:"merge,omitempty"`
+	Test        *testRunJSON       `json:"test,omitempty"`
+	Triage      *triageJSON        `json:"triage,omitempty"`
+	Fix         *fixJSON           `json:"fix,omitempty"`
+	Release     *releaseJSON       `json:"release,omitempty"`
+	Review      *reviewJSON        `json:"review,omitempty"`
 }
 
 // releaseJSON is a release claim's content (RL-8): nothing else from the

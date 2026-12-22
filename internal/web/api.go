@@ -64,16 +64,17 @@ func (s *Server) requireWorker(next http.HandlerFunc) http.HandlerFunc {
 }
 
 type meResponse struct {
-	ID           int64    `json:"id"`
-	Name         string   `json:"name"`
-	Capabilities []string `json:"capabilities"`
-	ProjectIDs   []int64  `json:"project_ids"`
+	ID           int64              `json:"id"`
+	Name         string             `json:"name"`
+	Capabilities []string           `json:"capabilities"`
+	ProjectIDs   []int64            `json:"project_ids"`
+	Limits       store.WorkerLimits `json:"limits"`
 }
 
 // handleAPIMe tells a worker who it is. It changes nothing.
 func (s *Server) handleAPIMe(w http.ResponseWriter, r *http.Request) {
 	wk := workerFromContext(r.Context())
-	writeJSON(w, http.StatusOK, meResponse{ID: wk.ID, Name: wk.Name, Capabilities: nonNil(wk.Capabilities), ProjectIDs: nonNil(wk.ProjectIDs)})
+	writeJSON(w, http.StatusOK, meResponse{ID: wk.ID, Name: wk.Name, Capabilities: nonNil(wk.Capabilities), ProjectIDs: nonNil(wk.ProjectIDs), Limits: wk.Limits()})
 }
 
 func nonNil[T any](s []T) []T {
@@ -143,7 +144,16 @@ func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if c != nil {
-			writeJSON(w, http.StatusOK, claimJSON(c))
+			// Read the worker again: the claim may have waited while the human
+			// changed its limits.
+			cur, err := s.store.Worker(wk.ID)
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+			reply := claimJSON(c)
+			reply.Limits = cur.Limits()
+			writeJSON(w, http.StatusOK, reply)
 			return
 		}
 		left := time.Until(deadline)

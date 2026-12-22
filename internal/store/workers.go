@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +27,72 @@ type Worker struct {
 	KindsReason string
 	KindsUntil  string
 	Version     string // the version it last claimed with
+	// What the human set for it. nil means empty: the default applies.
+	PaceAhead *int
+	CapWeek   *int
+	Cap5h     *int
+}
+
+// Defaults for a worker's limits when its fields are empty.
+const (
+	DefaultPaceAhead = 25 // percentage points
+	DefaultCapWeek   = 90 // percent
+	DefaultCap5h     = 90 // percent
+)
+
+// WorkerLimits are the effective values, defaults filled in.
+type WorkerLimits struct {
+	PaceAhead int `json:"pace_ahead"`
+	CapWeek   int `json:"cap_week"`
+	Cap5h     int `json:"cap_5h"`
+}
+
+// Limits returns what applies to the worker now.
+func (w Worker) Limits() WorkerLimits {
+	pick := func(v *int, def int) int {
+		if v == nil {
+			return def
+		}
+		return *v
+	}
+	return WorkerLimits{PaceAhead: pick(w.PaceAhead, DefaultPaceAhead), CapWeek: pick(w.CapWeek, DefaultCapWeek), Cap5h: pick(w.Cap5h, DefaultCap5h)}
+}
+
+// SetWorkerLimits sets a worker's pace slack and caps from the submitted
+// texts. An empty text clears the value. Nothing changes if any is invalid.
+func (s *Store) SetWorkerLimits(workerID int64, paceAhead, capWeek, cap5h string) error {
+	var problems []string
+	parse := func(label, text string, lo int) any {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil
+		}
+		n, err := strconv.Atoi(text)
+		if err != nil || n < lo || n > 100 {
+			problems = append(problems, fmt.Sprintf("%s must be a whole number from %d to 100", label, lo))
+			return nil
+		}
+		return n
+	}
+	p := parse("pace slack", paceAhead, 0)
+	cw := parse("weekly cap", capWeek, 1)
+	c5 := parse("5-hour cap", cap5h, 1)
+	if len(problems) > 0 {
+		if _, err := s.Worker(workerID); err != nil {
+			return err
+		}
+		return &ValidationError{Problems: problems}
+	}
+	return s.write(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE workers SET pace_ahead = ?, cap_week = ?, cap_5h = ? WHERE id = ?`, p, cw, c5, workerID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // newToken returns a fresh token and the hash that is stored for it. The
@@ -140,7 +207,7 @@ func (s *Store) Worker(id int64) (Worker, error) {
 func (s *Store) Workers() ([]Worker, error) { return s.loadWorkers(0) }
 
 func (s *Store) loadWorkers(id int64) ([]Worker, error) {
-	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at, claim_kinds, kinds_reason, kinds_until, version FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
+	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at, claim_kinds, kinds_reason, kinds_until, version, pace_ahead, cap_week, cap_5h FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +215,7 @@ func (s *Store) loadWorkers(id int64) ([]Worker, error) {
 	index := map[int64]int{}
 	for rows.Next() {
 		var w Worker
-		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt, &w.ClaimKinds, &w.KindsReason, &w.KindsUntil, &w.Version); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt, &w.ClaimKinds, &w.KindsReason, &w.KindsUntil, &w.Version, &w.PaceAhead, &w.CapWeek, &w.Cap5h); err != nil {
 			rows.Close()
 			return nil, err
 		}
