@@ -16,12 +16,23 @@
   <div class="app">
     <header class="topbar">
       <button class="btn-icon burger" aria-label="Menu" aria-expanded="false" aria-controls="nav">{{icon "menu"}}</button>
-      <a class="brand" href="/"><span class="brand-mark">t</span>factory-hub</a>
+      <a class="brand" href="/" aria-label="Home"><span class="brand-mark">t</span></a>
+      <div class="project-choice">
+        <form method="post" action="/choice" class="project-choice__form">
+          <input type="hidden" name="page" value="{{.Active}}">
+          <label class="sr-only" for="project-select">Project</label>
+          <select id="project-select" name="project" autocomplete="off" onchange="this.form.submit()">
+            <option value="all"{{if eq .Chosen 0}} selected{{end}}>All projects</option>
+            {{range .ChoiceProjects}}<option value="{{.ID}}"{{if eq .ID $.Chosen}} selected{{end}}>{{.Name}}</option>
+            {{end}}
+          </select>
+          <noscript><button type="submit">Switch</button></noscript>
+        </form>
+        <a class="btn-icon project-add" href="/projects/new" aria-label="New project" title="New project">+</a>
+      </div>
       <nav class="topnav" id="nav" aria-label="Main">
-        <a href="/"{{if eq .Active "home"}} aria-current="page"{{end}}>Needs you</a>
-        <a href="/projects"{{if eq .Active "projects"}} aria-current="page"{{end}}>Projects</a>
-        <a href="/workers"{{if eq .Active "workers"}} aria-current="page"{{end}}>Workers</a>
-        <a href="/settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>Settings</a>
+        {{range .Menu}}<a href="{{.Path}}"{{if eq $.Active .Key}} aria-current="page"{{end}}>{{.Label}}</a>
+        {{end}}
       </nav>
       <div class="topbar__end">
         <details class="menu">

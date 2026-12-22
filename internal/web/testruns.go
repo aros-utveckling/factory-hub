@@ -80,6 +80,7 @@ func (s *Server) handleTestPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.follow(w, r, p.ID)
 	data := testPageData{baseData: s.baseData(r), Project: p}
 	var err error
 	if data.TestWorker, err = s.store.TestWorker(p.ID); err != nil {

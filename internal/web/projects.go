@@ -56,6 +56,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		s.projectFormError(w, r, p, err)
 		return
 	}
+	s.choose(w, r, id)
 	redirect(w, r, "/projects/"+strconv.FormatInt(id, 10))
 }
 
@@ -64,6 +65,7 @@ func (s *Server) handleProjectEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.follow(w, r, p.ID)
 	data := projectFormData{baseData: s.baseData(r), Project: p}
 	data.Active = "projects"
 	render(w, s.projectFormTmpl, "layout", data)
@@ -150,6 +152,7 @@ func (s *Server) renderProject(w http.ResponseWriter, r *http.Request, p store.P
 		serverError(w, err)
 		return
 	}
+	s.follow(w, r, p.ID)
 	data := projectData{baseData: s.baseData(r), Project: p, Requirements: reqs, Problems: problems}
 	if data.Sessions, err = s.store.Sessions(p.ID); err == nil {
 		if data.Tasks, err = s.store.Tasks(p.ID); err == nil {

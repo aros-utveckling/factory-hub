@@ -184,6 +184,7 @@ func (s *Server) renderSession(w http.ResponseWriter, r *http.Request, id int64,
 		return
 	}
 	v.Stamp, _ = s.liveStamp(v)
+	s.follow(w, r, v.Project.ID)
 	data := sessionData{baseData: s.baseData(r), SessionView: v, Problems: problems}
 	data.Active = "projects"
 	if problems != nil {

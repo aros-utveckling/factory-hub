@@ -32,6 +32,7 @@ func (s *Server) renderRelease(w http.ResponseWriter, r *http.Request, p store.P
 		serverError(w, err)
 		return
 	}
+	s.follow(w, r, p.ID)
 	data := releaseData{baseData: s.baseData(r), Project: p, Page: page, Problem: problem}
 	if data.Names, err = s.store.ActorNames(); err != nil {
 		serverError(w, err)

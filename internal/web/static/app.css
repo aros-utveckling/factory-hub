@@ -60,3 +60,9 @@ pre { white-space: pre-wrap; }
    rescue command to copy. */
 .release + .release { border-top: 1px solid var(--border); margin-top: var(--sp-4); padding-top: var(--sp-4); }
 .rescue { width: 100%; }
+
+/* project dropdown and + button in the header (outside the nav, so the burger never hides them) */
+.project-choice { display: flex; align-items: center; gap: var(--sp-2); }
+.project-choice__form { margin: 0; display: flex; align-items: center; }
+.project-choice select { max-width: 40vw; }
+.project-add { font-size: 1.25rem; line-height: 1; min-width: 2.25rem; min-height: 2.25rem; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

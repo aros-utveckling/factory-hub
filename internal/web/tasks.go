@@ -54,6 +54,7 @@ func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, pr
 		serverError(w, err)
 		return
 	}
+	s.follow(w, r, t.ProjectID)
 	data := taskData{baseData: s.baseData(r), Task: t, Problems: problems}
 	if data.Project, err = s.store.Project(t.ProjectID); err == nil {
 		if data.Runs, err = s.store.Runs(id); err == nil {

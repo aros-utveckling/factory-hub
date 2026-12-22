@@ -101,6 +101,7 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 		serverError(w, err)
 		return
 	}
+	s.follow(w, r, e.ProjectID)
 	data := epicData{baseData: s.baseData(r), Epic: e, Problems: problems}
 	var bs []store.Breakdown
 	var tasks []store.Task
@@ -193,6 +194,7 @@ func (s *Server) handleEpicEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderEpicForm(w http.ResponseWriter, r *http.Request, e store.Epic, in store.EpicInput, problems []string) {
+	s.follow(w, r, e.ProjectID)
 	data := epicFormData{baseData: s.baseData(r), Epic: e, Input: in, Problems: problems}
 	var err error
 	var reqs []store.Requirement

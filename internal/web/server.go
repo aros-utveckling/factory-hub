@@ -174,6 +174,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// App routes. Every one needs a browser session; worker routes live
 	// under /api/worker and need a worker token instead (TQ-8).
 	ui := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.requireSession(h)) }
+	ui("POST /choice", s.handleChoice)
 	ui("GET /projects", s.handleProjects)
 	ui("GET /projects/new", s.handleProjectNew)
 	ui("POST /projects", s.handleProjectCreate)
@@ -268,7 +269,16 @@ func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
+		c, had, err := s.loadChoice(r)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if had && r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
+			s.writeChoice(w, c.ID) // renewed when a full page is shown
+		}
 		ctx := context.WithValue(r.Context(), ctxKeySession, sess)
+		ctx = context.WithValue(ctx, ctxKeyChoice, c)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -301,9 +311,15 @@ type baseData struct {
 	Email  string
 	Avatar string
 	Active string
+	// The header: every project, the chosen one (0 = All projects), the menu.
+	ChoiceProjects []store.Project
+	Chosen         int64
+	Menu           []menuItem
 }
 
 func (s *Server) baseData(r *http.Request) baseData {
 	sess := sessionFromContext(r.Context())
-	return baseData{Email: sess.Email, Avatar: avatarInitials(sess.Email)}
+	c := choiceFromContext(r.Context())
+	return baseData{Email: sess.Email, Avatar: avatarInitials(sess.Email),
+		ChoiceProjects: c.Projects, Chosen: c.ID, Menu: menu}
 }

@@ -46,6 +46,7 @@ func (s *Server) renderRequirementForm(w http.ResponseWriter, r *http.Request, p
 	for range blankTestRows {
 		in.Tests = append(in.Tests, store.TestInput{})
 	}
+	s.follow(w, r, p.ID)
 	data := requirementFormData{baseData: s.baseData(r), Project: p, Input: in, Problems: problems, Return: returnTo(r, "")}
 	data.Active = "projects"
 	if problems != nil {
@@ -147,6 +148,7 @@ func (s *Server) renderRequirement(w http.ResponseWriter, r *http.Request, p sto
 		serverError(w, err)
 		return
 	}
+	s.follow(w, r, p.ID)
 	data := requirementData{baseData: s.baseData(r), Project: p, Requirement: req, Events: events, Results: results, Names: names, Problems: problems,
 		CanRecord: req.Progress == store.ProgressBuilt || req.Progress == store.ProgressFailing || req.Progress == store.ProgressVerified}
 	data.Active = "projects"

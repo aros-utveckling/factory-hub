@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,7 +21,9 @@ type harness struct {
 	srv    *Server
 	st     *store.Store
 	clk    *clock.Fake
-	cookie *http.Cookie
+	cookie *http.Cookie            // the sign-in cookie, nil when signed out
+	jar    map[string]*http.Cookie // the browser's other cookies
+	stub   *stubRoles
 	http   *httptest.Server // started by url()
 }
 
@@ -31,17 +34,84 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, dir: t.TempDir(), clk: clock.NewFake(testStart)}
 	srv, st, stub := newTestServerAt(t, h.dir, h.clk)
 	h.srv, h.st = srv, st
+	h.stub = stub
 	stub.grant("42")
-	w := oidcLogin(t, srv, stub, "42")
+	h.signIn()
+	return h
+}
+
+// signIn signs the browser in through the login flow.
+func (h *harness) signIn() {
+	h.t.Helper()
+	w := oidcLogin(h.t, h.srv, h.stub, "42")
+	h.absorb(w)
+	if h.cookie == nil {
+		h.t.Fatalf("no session cookie after login: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// absorb keeps the cookies a response sets, as a browser does: a cookie with
+// a negative Max-Age or an empty value is deleted.
+func (h *harness) absorb(w *httptest.ResponseRecorder) {
 	for _, c := range w.Result().Cookies() {
-		if c.Name == sessionCookieName && c.Value != "" {
+		gone := c.MaxAge < 0 || c.Value == ""
+		switch {
+		case c.Name == sessionCookieName && gone:
+			h.cookie = nil
+		case c.Name == sessionCookieName:
 			h.cookie = c
+		case gone:
+			delete(h.jar, c.Name)
+		default:
+			if h.jar == nil {
+				h.jar = map[string]*http.Cookie{}
+			}
+			h.jar[c.Name] = c
 		}
 	}
-	if h.cookie == nil {
-		t.Fatalf("no session cookie after login: %d %s", w.Code, w.Body.String())
+}
+
+// closeBrowser ends the browser session: cookies without Max-Age or Expires
+// go, and so does the hub's sign-in. Persistent cookies stay.
+func (h *harness) closeBrowser() {
+	h.cookie = nil
+	for name, c := range h.jar {
+		if c.MaxAge <= 0 && c.Expires.IsZero() {
+			delete(h.jar, name)
+		}
 	}
-	return h
+}
+
+// send runs a request with the browser's cookies and keeps what comes back.
+func (h *harness) roundTrip(req *http.Request) *httptest.ResponseRecorder {
+	if h.cookie != nil {
+		req.AddCookie(h.cookie)
+	}
+	for _, c := range h.jar {
+		req.AddCookie(c)
+	}
+	w := httptest.NewRecorder()
+	h.srv.Handler().ServeHTTP(w, req)
+	h.absorb(w)
+	return w
+}
+
+// choose picks a project through POST /choice ("all" for All projects) on
+// the page with this key.
+func (h *harness) choose(project, page string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	return h.mustPost("/choice", url.Values{"project": {project}, "page": {page}})
+}
+
+// chosen reads the selected option of the header dropdown from a page: the
+// project id as text, or "all".
+func chosen(t *testing.T, body string) string {
+	t.Helper()
+	m := regexp.MustCompile(`<option value="([^"]*)" selected`).FindAllStringSubmatch(body, -1)
+	if len(m) != 1 {
+		t.Fatalf("want one selected option in the header, got %v", m)
+	}
+	return m[0][1]
 }
 
 // url starts a real HTTP server for the worker side and returns its URL.
@@ -55,21 +125,14 @@ func (h *harness) url() string {
 
 func (h *harness) get(path string) *httptest.ResponseRecorder {
 	h.t.Helper()
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req.AddCookie(h.cookie)
-	w := httptest.NewRecorder()
-	h.srv.Handler().ServeHTTP(w, req)
-	return w
+	return h.roundTrip(httptest.NewRequest(http.MethodGet, path, nil))
 }
 
 func (h *harness) post(path string, form url.Values) *httptest.ResponseRecorder {
 	h.t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(h.cookie)
-	w := httptest.NewRecorder()
-	h.srv.Handler().ServeHTTP(w, req)
-	return w
+	return h.roundTrip(req)
 }
 
 // mustPost posts and fails the test unless the answer is a redirect or OK.
