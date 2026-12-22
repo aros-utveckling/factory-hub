@@ -9,40 +9,61 @@ import (
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
+// releaseSection is one project's part of the Release page (RL-1, RL-26).
+type releaseSection struct {
+	Project store.Project
+	Page    *store.ReleasePage
+}
+
 // releaseData is the Release page (RL-1, RL-26, RL-27).
 type releaseData struct {
 	baseData
-	Project store.Project
-	Page    *store.ReleasePage
-	Problem string
-	Names   map[string]string
+	One      *store.Project
+	Sections []releaseSection
+	Problem  string
+	Names    map[string]string
+	Choose   chooseNote
 }
 
 func (s *Server) handleReleasePage(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.projectFromPath(w, r)
-	if !ok {
-		return
-	}
-	s.renderRelease(w, r, p, "")
+	s.renderRelease(w, r, "")
 }
 
-func (s *Server) renderRelease(w http.ResponseWriter, r *http.Request, p store.Project, problem string) {
-	page, err := s.store.Release(p.ID)
-	if err != nil {
-		serverError(w, err)
-		return
+// renderRelease shows the Release page; a reason makes it a 409.
+func (s *Server) renderRelease(w http.ResponseWriter, r *http.Request, problem string) {
+	data := releaseData{baseData: s.baseData(r), Problem: problem}
+	projects, one := s.scope(r)
+	data.One = one
+	for _, p := range projects {
+		page, err := s.store.Release(p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		data.Sections = append(data.Sections, releaseSection{Project: p, Page: page})
 	}
-	s.follow(w, r, p.ID)
-	data := releaseData{baseData: s.baseData(r), Project: p, Page: page, Problem: problem}
+	var err error
 	if data.Names, err = s.store.ActorNames(); err != nil {
 		serverError(w, err)
 		return
 	}
+	data.Choose = chooseNote{For: "start a release", NoProjects: len(data.ChoiceProjects) == 0}
 	data.Active = "release"
 	if problem != "" {
 		w.WriteHeader(http.StatusConflict)
 	}
 	render(w, s.releaseTmpl, "layout", data)
+}
+
+// handleReleaseOld: GET /projects/{id}/release chooses that project and
+// leads to the Release page (303).
+func (s *Server) handleReleaseOld(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	s.choose(w, r, p.ID)
+	http.Redirect(w, r, "/release", http.StatusSeeOther)
 }
 
 // handleReleaseStart is the "Tag and deploy" button (RL-3, RL-4). The
@@ -52,6 +73,7 @@ func (s *Server) handleReleaseStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.choose(w, r, p.ID)
 	page, err := s.store.Release(p.ID)
 	if err != nil {
 		serverError(w, err)
@@ -59,16 +81,16 @@ func (s *Server) handleReleaseStart(w http.ResponseWriter, r *http.Request) {
 	}
 	commit := strings.TrimSpace(r.PostFormValue("commit"))
 	if commit != page.Head {
-		s.renderRelease(w, r, p, "The page was out of date: look at the newest commit again before you release.")
+		s.renderRelease(w, r, "The page was out of date: look at the newest commit again before you release.")
 		return
 	}
 	who := store.UserActor(sessionFromContext(r.Context()).UserID)
 	if _, err := s.store.StartRelease(p.ID, r.PostFormValue("version"), commit, page.Warnings, who); err != nil {
-		s.releaseError(w, r, p, err)
+		s.releaseError(w, r, err)
 		return
 	}
 	s.waiters.wakeAll()
-	redirect(w, r, fmt.Sprintf("/projects/%d/release", p.ID))
+	redirect(w, r, "/release")
 }
 
 // handleReleaseGoBack is "Go back to this version" (RL-17, RL-26).
@@ -81,22 +103,23 @@ func (s *Server) handleReleaseGoBack(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.choose(w, r, p.ID)
 	if _, err := s.store.GoBack(p.ID, id, store.UserActor(sessionFromContext(r.Context()).UserID)); err != nil {
-		s.releaseError(w, r, p, err)
+		s.releaseError(w, r, err)
 		return
 	}
 	s.waiters.wakeAll()
-	redirect(w, r, fmt.Sprintf("/projects/%d/release", p.ID))
+	redirect(w, r, "/release")
 }
 
-func (s *Server) releaseError(w http.ResponseWriter, r *http.Request, p store.Project, err error) {
+func (s *Server) releaseError(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *store.ValidationError
 	var cerr *store.ConflictError
 	switch {
 	case errors.As(err, &verr):
-		s.renderRelease(w, r, p, strings.Join(verr.Problems, "; "))
+		s.renderRelease(w, r, strings.Join(verr.Problems, "; "))
 	case errors.As(err, &cerr):
-		s.renderRelease(w, r, p, cerr.Reason)
+		s.renderRelease(w, r, cerr.Reason)
 	default:
 		actionError(w, r, err)
 	}

@@ -9,11 +9,11 @@
   </div>
 </div>
 {{template "problems" .Problems}}
-{{if eq $t.Kind "triage"}}<div class="card"><div class="card__body">Failed tests to triage: {{range .Tests}}T{{.}} {{end}} · <a href="/projects/{{.Project.ID}}/tests">tests and bugfixes</a></div></div>{{end}}
-{{if eq $t.Kind "test"}}<div class="card"><div class="card__body"><a href="/projects/{{.Project.ID}}/tests">Tests and bugfixes</a>
+{{if eq $t.Kind "triage"}}<div class="card"><div class="card__body">Failed tests to triage: {{range .Tests}}T{{.}} {{end}} · <a href="/tests#p{{.Project.ID}}">tests and bugfixes</a></div></div>{{end}}
+{{if eq $t.Kind "test"}}<div class="card"><div class="card__body"><a href="/tests#p{{.Project.ID}}">Tests and bugfixes</a>
   {{range $run, $rs := .Results}}<h3>Run {{$run}}</h3><ul class="list">{{range $rs}}<li class="list-row"><span class="list-row__main"><div class="list-row__title">T{{.Number}} {{template "result" .Result}}</div>{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}</span></li>{{end}}</ul>{{end}}
 </div></div>{{end}}
-{{with .Release}}<div class="card"><div class="card__body"><p>{{if .GoingBack}}Going back to{{else}}Release{{end}} <strong>{{.Version}}</strong> of commit <code>{{.Commit}}</code> · <a href="/projects/{{$.Project.ID}}/release">steps and log on the Release page</a></p></div></div>{{end}}
+{{with .Release}}<div class="card"><div class="card__body"><p>{{if .GoingBack}}Going back to{{else}}Release{{end}} <strong>{{.Version}}</strong> of commit <code>{{.Commit}}</code> · <a href="/release#p{{$.Project.ID}}">steps and log on the Release page</a></p></div></div>{{end}}
 {{if .NeedsPlanning}}<div class="card"><div class="card__head"><h2>This fix needs protected files</h2></div><div class="card__body"><div class="pre">{{.NeedsPlanning}}</div>
   <form method="post" action="/tasks/{{$t.ID}}/plan-from-fix"><button class="btn btn--primary">Start planning from this</button></form>
   <p class="muted">Starts a plan task for the requirements of this fix's tests, with this text. An epic may then change ask files with your approval.</p></div></div>{{end}}

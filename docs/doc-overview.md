@@ -35,7 +35,7 @@ When an epic's builds are done, the hub creates one `review` task for its newest
 | `/requirements`, `/epics`, `/tasks`, `/sessions` | one kind each, for the chosen project or all (project column); Epics holds the planning form, Sessions the open-session form. `/projects` and `/projects/{id}` redirect to Requirements (303, with that project chosen) |
 | `/epics/{id}` | proposal, breakdown versions and findings, tasks by state, build work and how to try it, the review report or why it was not reviewed, the merge; approve, reject, edit, pause, cancel, go ahead, accept, send back |
 | `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
-| `/projects/{id}/tests` | test worker, run now, latest run with results and logs, earlier runs, bugfix queue, held tests |
+| `/tests`, `/release` | one section per project (anchor `#p{id}`): test worker, run now, latest run, earlier runs, bugfix queue, held tests; the release that runs, merged since, releases with steps and rescue. Actions only with one project chosen. `/projects/{id}/tests` and `/release` redirect here (303, project chosen) |
 | `/sessions/{id}` | conversation and drafts, updated every 2 s |
 | `/tasks/{id}` | runs with skip reasons, earlier briefs, comments with answers, history; comment, retry, cancel |
 | `/workers`, `/settings` | workers, the kinds each takes and why, tokens, capabilities; lease length, attempt limit, idle time, round limit, time zone, daily test time |

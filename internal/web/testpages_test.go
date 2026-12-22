@@ -67,7 +67,7 @@ func TestB33_TestPage(t *testing.T) {
 	s.runTests(results(1, "pass", 2, "pass", 3, "pass")...)
 	c := s.runTests(results(1, "fail", 2, "blocked", 3, "pass")...)
 	s.accepted(s.claimKind("triage"), triaged([]fakeworker.Fix{{Title: "Repair the score", Brief: "b", Criteria: "c", Priority: 3, Tests: []int64{1, 2}}}))
-	page := s.get("/projects/" + itoa(s.pid) + "/tests").Body.String()
+	page := s.get("/tests").Body.String()
 	for _, want := range []string{"1 pass · 1 fail · 1 blocked", "base1", "Earlier runs", ">3<", "Repair the score", "T1 T2", "task #" + itoa(c.TaskID)} {
 		if !strings.Contains(page, want) {
 			t.Errorf("test page lacks %q", want)

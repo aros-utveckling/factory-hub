@@ -28,7 +28,7 @@
 <div class="card">
   <div class="card__head"><h2>Test runs <span class="count">{{len .TestRuns}}</span></h2></div>
   {{if .TestRuns}}<ul class="list">{{range .TestRuns}}
-    <li><a class="list-row" href="/projects/{{.ProjectID}}/tests"><span class="list-row__main"><div class="list-row__title">{{.ProjectName}}</div><div class="list-row__meta">{{.Why}}</div></span><span class="list-row__end">{{icon "chevron-right"}}</span></a></li>
+    <li><a class="list-row" href="/tests#p{{.ProjectID}}"><span class="list-row__main"><div class="list-row__title">{{.ProjectName}}</div><div class="list-row__meta">{{.Why}}</div></span><span class="list-row__end">{{icon "chevron-right"}}</span></a></li>
   {{end}}</ul>{{else}}<div class="card__body"><p class="muted">No test run waits for you.</p></div>{{end}}
 </div>
 <div class="card">
