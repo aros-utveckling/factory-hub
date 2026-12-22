@@ -45,6 +45,7 @@ func TestB16_NeedsYouHoldsEveryItem(t *testing.T) {
 	}
 	s.clk.Advance(25 * time.Hour)
 
+	s.choose("all", "home") // Needs you follows the choice; this test reads every project
 	home := s.get("/").Body.String()
 	for _, want := range []string{"Proposed goal", "Review goal", "reached the round limit", "Draft title", "T5 human check",
 		"needs a real phone", "Quiet", "its latest test run had no results", "did not finish within 24 hours", "Failing task"} {

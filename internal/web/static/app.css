@@ -66,3 +66,31 @@ pre { white-space: pre-wrap; }
 .project-choice__form { margin: 0; display: flex; align-items: center; }
 .project-choice select { max-width: 40vw; }
 .project-add { font-size: 1.25rem; line-height: 1; min-width: 2.25rem; min-height: 2.25rem; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
+/* Header layout. house-style's burger shows at a shell width of 720px (@container shell).
+   Above it all nine menu items are shown: tighter gaps, and the header may wrap to a
+   second row (its height follows) rather than overlap. */
+.topbar { height: auto; min-height: var(--bar-h); flex-wrap: wrap; column-gap: var(--sp-2); row-gap: 0; }
+.topnav { flex-wrap: wrap; gap: 0; margin-left: var(--sp-2); min-width: 0; }
+.topnav a { padding: 0 6px; white-space: nowrap; }
+.project-choice { min-width: 0; }
+.project-choice select { width: 100%; max-width: 22rem; min-width: 0; text-overflow: ellipsis; }
+.project-add { flex: none; }
+.user-btn { flex: none; }
+@container shell (max-width: 1500px) {
+  .user-btn__email { display: none; }
+}
+
+/* On a phone: burger, dropdown, + button and avatar on one row at 360px. The long
+   project name is cut off in the dropdown and never pushes the + button out. */
+@container shell (max-width: 720px) {
+  .topbar { flex-wrap: nowrap; }
+  .app[data-nav="open"] .topbar { flex-wrap: wrap; }
+  .topbar .brand { display: none; }
+  .topbar .btn-icon.burger { min-width: 44px; min-height: 44px; margin-left: 0; }
+  .project-choice { flex: 1 1 0; }
+  .project-choice__form { flex: 1 1 0; min-width: 0; }
+  .project-choice select { max-width: none; min-height: 44px; }
+  .project-add { min-width: 44px; min-height: 44px; }
+  .topnav { margin-left: 0; }
+}

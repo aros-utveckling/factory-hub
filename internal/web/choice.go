@@ -36,7 +36,7 @@ var menu = []menuItem{
 }
 
 // switchTarget is where a project switch from the page with this key goes.
-func switchTarget(key string, project int64) string {
+func switchTarget(key string) string {
 	for _, m := range menu {
 		if m.Key != key {
 			continue
@@ -146,5 +146,5 @@ func (s *Server) handleChoice(w http.ResponseWriter, r *http.Request) {
 		id = n
 	}
 	s.choose(w, r, id)
-	redirect(w, r, switchTarget(r.PostFormValue("page"), id))
+	redirect(w, r, switchTarget(r.PostFormValue("page")))
 }
