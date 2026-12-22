@@ -31,6 +31,54 @@ type Worker struct {
 	PaceAhead *int
 	CapWeek   *int
 	Cap5h     *int
+	// The usage it last read (E10). nil means never reported.
+	UsageWeek   *int
+	Usage5h     *int
+	UsageReadAt string
+}
+
+// WorkerUsage is the usage a worker read, in whole percent, and when.
+type WorkerUsage struct {
+	Week     int
+	FiveHour int
+	ReadAt   string // stored time
+}
+
+func saveUsage(tx *sql.Tx, workerID int64, u *WorkerUsage) error {
+	if u == nil {
+		return nil
+	}
+	_, err := tx.Exec(`UPDATE workers SET usage_week = ?, usage_5h = ?, usage_read_at = ? WHERE id = ?`, u.Week, u.FiveHour, u.ReadAt, workerID)
+	return err
+}
+
+// NoteWorker saves what a limit request says: the usage when given, and the
+// reason and its end when a reason is given. Without a reason those are left
+// alone; only a claim clears them. It never changes the kinds or version.
+func (s *Store) NoteWorker(workerID int64, u *WorkerUsage, reason, until string) error {
+	reason = strings.TrimSpace(reason)
+	return s.write(func(tx *sql.Tx) error {
+		if err := saveUsage(tx, workerID, u); err != nil {
+			return err
+		}
+		if reason == "" {
+			return nil
+		}
+		_, err := tx.Exec(`UPDATE workers SET kinds_reason = ?, kinds_until = ? WHERE id = ?`, reason, until, workerID)
+		return err
+	})
+}
+
+// HoldsBack says whether the worker's reason should be shown: there is one,
+// and its end, if any, is after now.
+func (s *Store) HoldsBack(w Worker) bool {
+	if w.KindsReason == "" {
+		return false
+	}
+	if w.KindsUntil == "" {
+		return true
+	}
+	return ParseTime(w.KindsUntil).After(s.Now())
 }
 
 // Defaults for a worker's limits when its fields are empty.
@@ -207,7 +255,7 @@ func (s *Store) Worker(id int64) (Worker, error) {
 func (s *Store) Workers() ([]Worker, error) { return s.loadWorkers(0) }
 
 func (s *Store) loadWorkers(id int64) ([]Worker, error) {
-	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at, claim_kinds, kinds_reason, kinds_until, version, pace_ahead, cap_week, cap_5h FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
+	rows, err := s.db.Query(`SELECT id, name, token_hash IS NULL, created_at, last_contact_at, claim_kinds, kinds_reason, kinds_until, version, pace_ahead, cap_week, cap_5h, usage_week, usage_5h, usage_read_at FROM workers WHERE ? = 0 OR id = ? ORDER BY name`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +263,7 @@ func (s *Store) loadWorkers(id int64) ([]Worker, error) {
 	index := map[int64]int{}
 	for rows.Next() {
 		var w Worker
-		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt, &w.ClaimKinds, &w.KindsReason, &w.KindsUntil, &w.Version, &w.PaceAhead, &w.CapWeek, &w.Cap5h); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Revoked, &w.CreatedAt, &w.LastContactAt, &w.ClaimKinds, &w.KindsReason, &w.KindsUntil, &w.Version, &w.PaceAhead, &w.CapWeek, &w.Cap5h, &w.UsageWeek, &w.Usage5h, &w.UsageReadAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

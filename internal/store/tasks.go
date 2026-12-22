@@ -296,6 +296,8 @@ type ClaimRequest struct {
 	Kinds  []string
 	Reason string
 	Until  string // stored time, may be empty
+	// Usage is what the worker last read; nil leaves the stored usage alone.
+	Usage *WorkerUsage
 	// Capabilities, when not nil, narrow the worker's capabilities: no
 	// task needing another is handed out.
 	Capabilities *[]string
@@ -372,6 +374,8 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 			strings.Join(req.Kinds, ","), strings.TrimSpace(req.Reason), req.Until, clipText(strings.TrimSpace(req.Version), 60), workerID); err != nil {
 			// A test-only claim comes from the worker's test loop; it says
 			// nothing about the kinds the work loop can do now.
+			return err
+		} else if err := saveUsage(tx, workerID, req.Usage); err != nil {
 			return err
 		}
 		var heldTask int64
