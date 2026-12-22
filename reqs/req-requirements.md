@@ -120,10 +120,10 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Pages
 
-- RQ-18: A project must open on its requirements, each with priority, versions, progress, epics and current results.
+- RQ-18: The header must have a project dropdown with every project and All projects, and every page except Workers and Settings must follow its choice. Requirements, Epics, Tasks and Sessions must each have their own page. The Requirements page must show each requirement with priority, versions, progress, epics and current results, and, with one project chosen, a link to Edit project, which holds the test approach, the breakdown checklist and the test command (RQ-30). Actions that need one project (new requirement, start planning, open a session, start a test run, start a release) must be offered only when one project is chosen; otherwise the page must say to choose a project first.
 - RQ-28: A writing session must show the conversation next to the project's drafts, each draft compared with its `approved` version, with approve, edit and discard. New replies must appear without reloading the page.
 - RQ-37: The UI must show each project's latest test run (time, commit, pass, fail and blocked counts), earlier runs, and the bugfix queue.
-- RQ-19: The UI must have one "Needs you" list across all projects: `proposed` epics, epics in `review`, epics that reached the round limit (TQ-57), requirement drafts, human tests without a current result on `built` requirements, failed tests with a reason why not (RQ-33) or no more fixes (RQ-34), projects whose latest run had no results, projects whose daily test run did not finish within 24 hours, and `failed` tasks.
+- RQ-19: The UI must have one "Needs you" list that follows the project dropdown: with one project chosen only that project's items, with All projects every project's items, each with its project's name. It holds `proposed` epics, epics in `review`, epics that reached the round limit (TQ-57), requirement drafts, human tests without a current result on `built` requirements, failed tests with a reason why not (RQ-33) or no more fixes (RQ-34), projects whose latest run had no results, projects whose daily test run did not finish within 24 hours, and `failed` tasks.
 
 ## Acceptance checks
 
@@ -144,7 +144,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | B13 | W holds that `test` task for two tests | W reports one result, then both with a fail without a log, then with a log | the first two are refused; after the third the task is `done` and the requirement is `failing` | 14 |
 | B14 | a test performed by the human | a worker reports a result for it, then the human does | the first is refused, the second is kept | 15 |
 | B15 | a requirement tested twice | the human opens its results | both are listed with version, commit, time and who; there is no edit or delete action | 16 |
-| B16 | two projects that together have one of each item in RQ-19 | the human opens "Needs you", then a project | all are listed; the project opens on its requirements as in RQ-18 | 18, 19 |
+| B16 | two projects that together have one of each item in RQ-19 | the human opens "Needs you" with All projects chosen, then with one project chosen, then that project's Requirements page | with All projects all are listed, each with its project's name; with one project only its items are listed; Requirements shows what RQ-18 lists | 18, 19 |
 | B17 | worker W in project P | the human opens a session in P with W, then a second in P, then one in another project with W | only the first succeeds; after closing it, the others can be opened | 20 |
 | B18 | W is running a `write` task | the human sends two more messages | no second task appears until the first ends; then one task holds both messages | 21 |
 | B19 | W is allocated while it runs a `build` task, and `build` tasks are `ready` | the human sends a message, W finishes, and W and V claim | the session shows W as busy until then; W gets the `write` task and V gets a `build` task; W gets no `build` task while the session is open | 22 |
@@ -153,15 +153,15 @@ Numbers will be permanent once this file is committed. They are not in order wit
 | B22 | W is allocated and waiting for work | the human sends a message | W has the task within 5 seconds | 25 |
 | B23 | an open session and the default time | 30 minutes pass with no message and no run; then the human reopens it, sends a message and nobody claims for 30 minutes; then the human sends a message W does not answer, closes the session and reopens it | it closed and W got other work in between; with the `ready` task it stays open, and W then gets the whole conversation; after the last reopen W has a `write` task at once | 26, 27 |
 | B24 | W goes offline during a session | the human moves the session to V and sends a message | V gets the `write` task with the whole conversation | 20, 23 |
-| B26 | a new project with 100 `approved` requirements and no code | the human opens it and "Needs you", then starts planning with ten picked; a test run reports all as blocked | all 100 are `uncovered`, none is in "Needs you" and no `triage` task appears; the `plan` task holds only the ten | 7, 29 |
+| B26 | a new project with 100 `approved` requirements and no code | the human chooses it, opens "Needs you" and then starts planning on the Epics page with ten picked; a test run reports all as blocked | all 100 are `uncovered`, none is in "Needs you" and no `triage` task appears; the `plan` task holds only the ten | 7, 29 |
 | B25 | a session page is open, and one draft changes an `approved` requirement | W reports | the reply and drafts appear without a reload, and the draft is shown against the `approved` version | 28 |
-| B27 | a `build` report that sets a test command | the human opens the project | the command is shown with who and when | 30 |
+| B27 | a `build` report that sets a test command | the human opens Edit project | the command is shown with who and when | 30 |
 | B28 | W has no Claude usage left | the daily `test` task is created | W runs it and reports results | 36 |
 | B29 | a test run with three new failures, and one that an unfinished `fix` task covers | the run is `done` and W claims the `triage` task | the reply holds only the three, with all that RQ-32 lists | 31, 32 |
 | B30 | W holds that `triage` task | W covers two of the three, then gives one `fix` task for two and a reason for the third | the first is refused; after the second the queue has one new `fix` task and the third is in "Needs you"; no `plan` task appears | 17, 19, 33 |
 | B31 | a test that still fails after three `fix` tasks in a row | the next test run fails it; then the human allows more | no `fix` task can be created for it and it is in "Needs you"; after that it can | 34 |
 | B32 | a project with failing tests, a `proposed` epic and `ready` `build` tasks | the human approves the epic, and workers claim | both go on as if the tests had passed | 35 |
-| B33 | a project with several test runs and `fix` tasks | the human opens its test page | all that RQ-37 lists is shown | 37 |
+| B33 | a project with several test runs and `fix` tasks | the human chooses it and opens the Tests page | all that RQ-37 lists is shown | 37 |
 | B34 | an accepted epic whose merge needs Claude, and one that merges cleanly | both `merge` tasks are `done`; then a third needs Claude while a `test` task is `ready` | the first creates a `test` task at once, the second none, the third none | 38 |
 | B35 | a project whose runs gave results, then a run with no results; then more such runs | the runs are `done` | the first creates no `triage` task, does not count for RQ-34 and puts the project in "Needs you"; the second creates one and counts, so after three fixes the test is stopped and in "Needs you" | 19, 31, 34 |
 | B36 | a new project whose first run has no results | the run is `done` | one `triage` task is created | 31 |
