@@ -31,4 +31,19 @@
   <div class="card__foot"><button class="btn btn--primary">Save</button></div>
 </div>
 </form>
+<form method="post" action="/workers/{{$w.ID}}/limits">
+<div class="card">
+  <div class="card__head"><h2>Usage limits</h2></div>
+  <div class="card__body">
+    <p class="muted">These values win over the worker's own settings.</p>
+    <p><label>Pace slack (points, 0 to 100) <input type="text" name="pace_ahead" inputmode="numeric" value="{{if $w.PaceAhead}}{{$w.PaceAhead}}{{end}}"></label>
+      {{if not $w.PaceAhead}}<span class="muted">Empty: the default of 25 points applies</span>{{end}}</p>
+    <p><label>Weekly cap (percent, 1 to 100) <input type="text" name="cap_week" inputmode="numeric" value="{{if $w.CapWeek}}{{$w.CapWeek}}{{end}}"></label>
+      {{if not $w.CapWeek}}<span class="muted">Empty: the default of 90% applies</span>{{end}}</p>
+    <p><label>5-hour cap (percent, 1 to 100) <input type="text" name="cap_5h" inputmode="numeric" value="{{if $w.Cap5h}}{{$w.Cap5h}}{{end}}"></label>
+      {{if not $w.Cap5h}}<span class="muted">Empty: the default of 90% applies</span>{{end}}</p>
+  </div>
+  <div class="card__foot"><button class="btn btn--primary">Save</button></div>
+</div>
+</form>
 {{end}}

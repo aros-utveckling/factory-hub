@@ -34,11 +34,16 @@ sequenceDiagram
 
 | Call | Body | Success |
 |---|---|---|
-| `GET /me` | none | `{id, name, capabilities, project_ids}` |
+| `GET /me` | none | `{id, name, capabilities, project_ids, limits}`; `limits` is `{pace_ahead, cap_week, cap_5h}` |
 | `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…", "capabilities": [...], "recipes": [project ids], "version": "0.6.0"}`, all optional | 200 claim, or 204 no task |
 | `POST /runs/{run_id}/renew` | none | `{run_id, lease_end, comments}`; `comments` are those added since the claim or last renewal, always empty outside build runs |
 | `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers, new_task_ids}` |
 | `POST /runs/{run_id}/give-back` | give back | `{accepted, run_id, task_state: "ready"}` |
+
+## Limits
+
+- The human sets `pace_ahead` (points, 0-100), `cap_week` and `cap_5h` (percent, 1-100) on the worker's page. Empty fields give the defaults 25, 90 and 90; the API always sends whole numbers.
+- `GET /me` and every 200 claim reply carry `limits`. Use the claim's limits for the task it returns: they are read after the claim was handed out, so a change saved while it waited counts.
 
 ## Kinds in a claim
 

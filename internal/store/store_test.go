@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -148,5 +149,46 @@ func TestUpsertUserBesideWrites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestWorkerLimitsStore(t *testing.T) {
+	s := openTestStore(t)
+	id, _, err := s.CreateWorker("w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := s.Worker(id)
+	if w.PaceAhead != nil || w.Limits() != (WorkerLimits{25, 90, 90}) {
+		t.Fatalf("new worker: %+v", w)
+	}
+	if err := s.SetWorkerLimits(id, "0", " 100 ", "1"); err != nil {
+		t.Fatal(err)
+	}
+	w, _ = s.Worker(id)
+	if w.PaceAhead == nil || w.Limits() != (WorkerLimits{0, 100, 1}) {
+		t.Fatalf("saved: %+v", w.Limits())
+	}
+	var verr *ValidationError
+	err = s.SetWorkerLimits(id, "101", "x", "50")
+	if !errors.As(err, &verr) || len(verr.Problems) != 2 {
+		t.Fatalf("want two problems, got %v", err)
+	}
+	w, _ = s.Worker(id)
+	if w.Limits() != (WorkerLimits{0, 100, 1}) {
+		t.Fatalf("changed on error: %+v", w.Limits())
+	}
+	if err := s.SetWorkerLimits(id, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	w, _ = s.Worker(id)
+	if w.PaceAhead != nil || w.CapWeek != nil || w.Cap5h != nil {
+		t.Fatalf("not cleared: %+v", w)
+	}
+	if err := s.SetWorkerLimits(999, "1", "", ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+	if err := s.SetWorkerLimits(999, "x", "", ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown invalid: %v", err)
 	}
 }

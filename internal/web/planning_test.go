@@ -275,7 +275,7 @@ func TestTQ62_WriteClaimShapeIsUnchanged(t *testing.T) {
 	_, r, _ := s.wk.Claim(0)
 	var m map[string]any
 	json.Unmarshal(r.Body, &m)
-	want := map[string]bool{"kind": true, "task_id": true, "run_id": true, "lease_end": true, "project": true, "earlier_runs": true, "write": true}
+	want := map[string]bool{"kind": true, "task_id": true, "run_id": true, "lease_end": true, "project": true, "earlier_runs": true, "write": true, "limits": true}
 	for k := range m {
 		if !want[k] {
 			t.Fatalf("write claim has new key %q", k)

@@ -231,6 +231,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /workers/{worker}/token", s.handleWorkerToken)
 	ui("POST /workers/{worker}/revoke", s.handleWorkerRevoke)
 	ui("POST /workers/{worker}/access", s.handleWorkerAccess)
+	ui("POST /workers/{worker}/limits", s.handleWorkerLimits)
 	ui("POST /capabilities", s.handleCapabilityAdd)
 	ui("POST /capabilities/delete", s.handleCapabilityRemove)
 

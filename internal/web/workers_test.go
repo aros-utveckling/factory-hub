@@ -1,12 +1,14 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/fakeworker"
 )
@@ -143,5 +145,155 @@ func TestA38_CapabilitiesComeFromTheList(t *testing.T) {
 	h.mustPost("/workers/"+itoa(id)+"/access", url.Values{"capability": {"gpu"}})
 	if w := h.post("/capabilities/delete", url.Values{"name": {"gpu"}}); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("removed a capability in use: %d", w.Code)
+	}
+}
+
+func limitsOf(t *testing.T, raw []byte) map[string]float64 {
+	t.Helper()
+	var m struct {
+		Limits map[string]float64 `json:"limits"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m.Limits
+}
+
+func TestWorkerLimitsPage(t *testing.T) {
+	h := newHarness(t)
+	id, wk := h.worker("w1")
+	path := "/workers/" + itoa(id)
+	page := h.get(path).Body.String()
+	for _, want := range []string{"Empty: the default of 25 points applies", "Empty: the default of 90% applies", "win over the worker"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page lacks %q", want)
+		}
+	}
+	r, _ := wk.Me()
+	if l := limitsOf(t, r.Body); l["pace_ahead"] != 25 || l["cap_week"] != 90 || l["cap_5h"] != 90 {
+		t.Fatalf("defaults: %v", l)
+	}
+
+	h.mustPost(path+"/limits", url.Values{"pace_ahead": {"5"}, "cap_week": {"80"}, "cap_5h": {" 70 "}})
+	page = h.get(path).Body.String()
+	if strings.Contains(page, "Empty: the default") || !strings.Contains(page, `name="cap_5h" inputmode="numeric" value="70"`) {
+		t.Fatalf("saved values not shown: %s", page)
+	}
+	r, _ = wk.Me()
+	if l := limitsOf(t, r.Body); l["pace_ahead"] != 5 || l["cap_week"] != 80 || l["cap_5h"] != 70 {
+		t.Fatalf("me: %v", l)
+	}
+
+	// Zero is a value, not empty. Saving access leaves limits alone.
+	h.mustPost(path+"/limits", url.Values{"pace_ahead": {"0"}, "cap_week": {"100"}, "cap_5h": {"1"}})
+	h.mustPost(path+"/access", url.Values{})
+	got, _ := h.st.Worker(id)
+	if got.PaceAhead == nil || *got.PaceAhead != 0 || *got.CapWeek != 100 || *got.Cap5h != 1 {
+		t.Fatalf("stored: %+v", got)
+	}
+	if page = h.get(path).Body.String(); strings.Contains(page, "default of 25 points") {
+		t.Fatal("0 shown as empty")
+	}
+
+	h.mustPost(path+"/limits", url.Values{})
+	r, _ = wk.Me()
+	if l := limitsOf(t, r.Body); l["pace_ahead"] != 25 || l["cap_week"] != 90 || l["cap_5h"] != 90 {
+		t.Fatalf("cleared: %v", l)
+	}
+	if page = h.get(path).Body.String(); !strings.Contains(page, "default of 25 points") {
+		t.Fatal("cleared page lacks default")
+	}
+}
+
+func TestWorkerLimitsRefused(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.worker("w1")
+	path := "/workers/" + itoa(id) + "/limits"
+	h.mustPost(path, url.Values{"pace_ahead": {"5"}, "cap_week": {"80"}, "cap_5h": {"70"}})
+	cases := []struct {
+		field, val, name string
+	}{
+		{"pace_ahead", "-1", "pace slack"}, {"pace_ahead", "101", "pace slack"}, {"pace_ahead", "2.5", "pace slack"}, {"pace_ahead", "abc", "pace slack"},
+		{"cap_week", "0", "weekly cap"}, {"cap_week", "101", "weekly cap"}, {"cap_week", "abc", "weekly cap"},
+		{"cap_5h", "0", "5-hour cap"}, {"cap_5h", "101", "5-hour cap"}, {"cap_5h", "abc", "5-hour cap"},
+	}
+	for _, c := range cases {
+		form := url.Values{"pace_ahead": {"10"}, "cap_week": {"20"}, "cap_5h": {"30"}}
+		form.Set(c.field, c.val)
+		w := h.post(path, form)
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), c.name+" must be") {
+			t.Fatalf("%s=%s: %d", c.field, c.val, w.Code)
+		}
+		got, _ := h.st.Worker(id)
+		if *got.PaceAhead != 5 || *got.CapWeek != 80 || *got.Cap5h != 70 {
+			t.Fatalf("%s=%s changed something", c.field, c.val)
+		}
+	}
+	if w := h.post("/workers/999/limits", url.Values{}); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown worker: %d", w.Code)
+	}
+}
+
+func TestWorkerLimitsOnlyTheUI(t *testing.T) {
+	h := newHarness(t)
+	id, wk := h.worker("w1")
+	req := httptest.NewRequest(http.MethodPost, "/workers/"+itoa(id)+"/limits", strings.NewReader("pace_ahead=1"))
+	req.Header.Set("Authorization", "Bearer "+wk.Token)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+		t.Fatalf("worker token reached the form: %d", w.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/workers/"+itoa(id)+"/limits", strings.NewReader("pace_ahead=1"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w = httptest.NewRecorder()
+	h.srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+		t.Fatalf("no session reached the form: %d", w.Code)
+	}
+	if got, _ := h.st.Worker(id); got.PaceAhead != nil {
+		t.Fatal("limits changed")
+	}
+}
+
+func TestClaimReplyHasLimits(t *testing.T) {
+	s := newWriteSetup(t)
+	id := s.wid
+	s.mustPost("/workers/"+itoa(id)+"/limits", url.Values{"pace_ahead": {"7"}})
+	_, r, _ := s.wk.Claim(0)
+	if l := limitsOf(t, r.Body); l["pace_ahead"] != 7 || l["cap_week"] != 90 || l["cap_5h"] != 90 {
+		t.Fatalf("claim limits: %v %s", l, r.Body)
+	}
+}
+
+func TestWaitingClaimReplyHasNewLimits(t *testing.T) {
+	h := newHarness(t)
+	pid := h.project("p")
+	wid, wk := h.worker("W", pid)
+	sid := h.openSession(pid, wid)
+	type result struct {
+		r   fakeworker.Response
+		c   *fakeworker.Claim
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		c, r, err := wk.Claim(10)
+		done <- result{r, c, err}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	h.mustPost("/workers/"+itoa(wid)+"/limits", url.Values{"pace_ahead": {"3"}, "cap_week": {"60"}, "cap_5h": {"40"}})
+	h.send(sid, "Hello.")
+	select {
+	case res := <-done:
+		if res.err != nil || res.c == nil {
+			t.Fatalf("claim: %v %v", res.r, res.err)
+		}
+		if l := limitsOf(t, res.r.Body); l["pace_ahead"] != 3 || l["cap_week"] != 60 || l["cap_5h"] != 40 {
+			t.Fatalf("limits: %v", l)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("claim did not return")
 	}
 }

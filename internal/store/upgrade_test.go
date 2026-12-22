@@ -14,7 +14,7 @@ import (
 )
 
 // schemaVersion is the newest migration's number.
-const schemaVersion = 9
+const schemaVersion = 10
 
 // testdata/hub-0.1.0.sql is a dump of a database made by the released
 // 0.1.0 store code: project "game", R1 approved, R2 a draft, worker
@@ -112,6 +112,9 @@ func TestA24UpgradeFrom010(t *testing.T) {
 	}
 	if _, err := s.SubmitReport(1, 1, Report{Outcome: OutcomeSuccess, Summary: "ok", Reply: "Done."}); err != nil {
 		t.Fatalf("report after upgrade: %v", err)
+	}
+	if w, err := s.Worker(1); err != nil || w.PaceAhead != nil || w.CapWeek != nil || w.Cap5h != nil || w.Limits() != (WorkerLimits{25, 90, 90}) {
+		t.Errorf("worker limits after upgrade: %+v %v", w, err)
 	}
 	if ss, err := s.Session(1); err != nil || ss.ClosedAt != "" {
 		t.Errorf("session: %+v %v", ss, err)

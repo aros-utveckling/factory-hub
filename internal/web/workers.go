@@ -206,3 +206,21 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	}
 	return id, true
 }
+
+func (s *Server) handleWorkerLimits(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "worker")
+	if !ok {
+		return
+	}
+	err := s.store.SetWorkerLimits(id, r.PostFormValue("pace_ahead"), r.PostFormValue("cap_week"), r.PostFormValue("cap_5h"))
+	var verr *store.ValidationError
+	if errors.As(err, &verr) {
+		s.renderWorker(w, r, id, "", verr.Problems)
+		return
+	}
+	if err != nil {
+		actionError(w, r, err)
+		return
+	}
+	redirect(w, r, "/workers/"+strconv.FormatInt(id, 10))
+}
