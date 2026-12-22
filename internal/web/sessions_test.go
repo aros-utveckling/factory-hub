@@ -54,9 +54,10 @@ func TestB16_NeedsYouAndProjectPage(t *testing.T) {
 			t.Fatalf("Needs you lacks %q", want)
 		}
 	}
-	proj := s.get("/projects/" + itoa(p2)).Body.String()
+	s.choose(itoa(p2), "home")
+	proj := s.get("/requirements").Body.String()
 	if !strings.Contains(proj, "Requirements") || !strings.Contains(proj, "Other draft") {
-		t.Fatal("project does not open on its requirements")
+		t.Fatal("Requirements page lacks the project requirement")
 	}
 }
 

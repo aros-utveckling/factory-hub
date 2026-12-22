@@ -1,0 +1,30 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Requirements</h1>{{with .One}}<p class="page-head__sub">{{.Name}}</p>{{end}}</div>
+  {{with .One}}<div class="page-head__actions">
+    <a class="btn" href="/projects/{{.ID}}/edit">{{icon "pencil"}}Edit project</a>
+    <a class="btn btn--primary" href="/projects/{{.ID}}/requirements/new">{{icon "plus"}}New requirement</a>
+  </div>{{end}}
+</div>
+{{if not .One}}<div class="card"><div class="card__body">{{template "choose-project" .Choose}}</div></div>{{end}}
+<div class="card">
+  <div class="card__head"><h2>Requirements</h2></div>
+  {{if .HasRequirements}}
+  <div class="table-wrap"><table class="table table--hover">
+    <thead><tr>{{if not .One}}<th>Project</th>{{end}}<th>#</th><th>Title</th><th class="num">Priority</th><th>Versions</th><th>Progress</th><th>Epics</th><th>Current results</th></tr></thead>
+    <tbody>
+    {{range $g := .Groups}}{{$p := $g.Project}}{{range $g.Requirements}}{{$c := .Current}}
+      <tr>{{if not $.One}}<td data-label="Project">{{$p.Name}}</td>{{end}}<td data-label="#" class="num"><a href="/projects/{{$p.ID}}/requirements/{{.Number}}">R{{.Number}}</a></td>
+        <td data-label="Title"><a href="/projects/{{$p.ID}}/requirements/{{.Number}}">{{$c.Title}}</a></td>
+        <td data-label="Priority" class="num">{{$c.Priority}}</td>
+        <td data-label="Versions">{{if .Approved}}v{{.Approved.Version}} {{template "state" "approved"}} {{end}}{{if .Draft}}v{{.Draft.Version}} {{template "state" "draft"}}{{end}}{{if .Retired}}{{template "state" "retired"}}{{end}}</td>
+        <td data-label="Progress">{{if .Progress}}{{template "progress" .Progress}}{{end}}</td>
+        <td data-label="Epics">{{range .Epics}}<a href="/epics/{{.EpicID}}">E{{.Number}}</a>{{if .Changed}} <span class="badge badge--warning" title="links to version {{.Version}}">requirement changed</span>{{end}} {{end}}{{with .LastNotCovered}}<span class="muted" title="{{.}}">not covered</span>{{end}}</td>
+        <td data-label="Current results">{{range .CurrentResults}}T{{.TestNumber}} {{template "result" .Result}} {{else}}<span class="muted">none yet</span>{{end}}</td></tr>
+    {{end}}{{end}}
+    </tbody>
+  </table></div>
+  {{end}}
+  {{if not .HasRequirements}}<div class="card__body"><div class="empty">No requirements yet.</div></div>{{end}}
+</div>
+{{end}}

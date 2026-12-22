@@ -27,6 +27,6 @@
   </select></div></div>
 </div></div>
 {{end}}
-<div class="form-actions"><button class="btn btn--primary" type="submit">Save draft</button><a class="btn" href="/projects/{{.Project.ID}}{{if .Input.Number}}/requirements/{{.Input.Number}}{{end}}">Cancel</a></div>
+<div class="form-actions"><button class="btn btn--primary" type="submit">Save draft</button><a class="btn" href="{{if .Input.Number}}/projects/{{.Project.ID}}/requirements/{{.Input.Number}}{{else}}/requirements{{end}}">Cancel</a></div>
 </form>
 {{end}}

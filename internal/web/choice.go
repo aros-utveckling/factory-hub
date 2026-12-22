@@ -25,6 +25,7 @@ type menuItem struct {
 
 var menu = []menuItem{
 	{"home", "/", "Needs you"},
+	{"requirements", "/requirements", "Requirements"},
 	{"projects", "/projects", "Projects"},
 	{"workers", "/workers", "Workers"},
 	{"settings", "/settings", "Settings"},

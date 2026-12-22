@@ -55,8 +55,8 @@ func TestB16_NeedsYouHoldsEveryItem(t *testing.T) {
 			t.Errorf("Needs you lacks %q", want)
 		}
 	}
-	if page := s.get("/projects/" + itoa(s.pid)).Body.String(); !strings.Contains(page, "<h2>Requirements</h2>") {
-		t.Error("the project does not open on its requirements")
+	if page := s.get("/requirements").Body.String(); !strings.Contains(page, "<h2>Requirements</h2>") {
+		t.Error("the Requirements page lacks its heading")
 	}
 }
 

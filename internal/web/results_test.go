@@ -107,8 +107,8 @@ func TestB6_ProgressFromEpicsAndResults(t *testing.T) {
 	if p := s.progress(n); p != store.ProgressVerified {
 		t.Fatalf("progress %s after the pass, want verified", p)
 	}
-	if page := s.get("/projects/" + itoa(s.pid)).Body.String(); !strings.Contains(page, "T1 <span class=\"badge badge--success\">pass</span>") || !strings.Contains(page, "T2 <span class=\"badge badge--success\">pass</span>") {
-		t.Error("the project page lacks the current results")
+	if page := s.get("/requirements").Body.String(); !strings.Contains(page, "T1 <span class=\"badge badge--success\">pass</span>") || !strings.Contains(page, "T2 <span class=\"badge badge--success\">pass</span>") {
+		t.Error("the Requirements page lacks the current results")
 	}
 }
 

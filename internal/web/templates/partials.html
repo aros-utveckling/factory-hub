@@ -14,3 +14,4 @@
 {{end}}
 {{define "step"}}<span class="badge{{if eq . "pass"}} badge--success{{else if eq . "fail"}} badge--danger{{end}}">{{.}}</span>{{end}}
 {{define "result-outcome"}}<span class="badge{{if eq . "success"}} badge--success{{else}} badge--danger{{end}}">{{.}}</span>{{end}}
+{{define "choose-project"}}<p class="muted">Choose a project first, in the list at the top, to {{.For}}.{{if .NoProjects}} There is no project yet: use the + button next to the list to add one.{{end}}</p>{{end}}

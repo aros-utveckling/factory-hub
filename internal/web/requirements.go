@@ -48,7 +48,7 @@ func (s *Server) renderRequirementForm(w http.ResponseWriter, r *http.Request, p
 	}
 	s.follow(w, r, p.ID)
 	data := requirementFormData{baseData: s.baseData(r), Project: p, Input: in, Problems: problems, Return: returnTo(r, "")}
-	data.Active = "projects"
+	data.Active = "requirements"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
@@ -151,7 +151,7 @@ func (s *Server) renderRequirement(w http.ResponseWriter, r *http.Request, p sto
 	s.follow(w, r, p.ID)
 	data := requirementData{baseData: s.baseData(r), Project: p, Requirement: req, Events: events, Results: results, Names: names, Problems: problems,
 		CanRecord: req.Progress == store.ProgressBuilt || req.Progress == store.ProgressFailing || req.Progress == store.ProgressVerified}
-	data.Active = "projects"
+	data.Active = "requirements"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
@@ -226,4 +226,57 @@ func (s *Server) requirementFromPath(w http.ResponseWriter, r *http.Request) (st
 		return p, req, false
 	}
 	return p, req, true
+}
+
+// chooseNote is what the "choose-project" partial says: what needs a chosen
+// project, and whether there is no project at all.
+type chooseNote struct {
+	For        string
+	NoProjects bool
+}
+
+type reqGroup struct {
+	Project      store.Project
+	Requirements []store.Requirement
+}
+
+type requirementsData struct {
+	baseData
+	Groups []reqGroup
+	One    *store.Project // the chosen project, nil for All projects
+	Choose chooseNote
+}
+
+// handleRequirements is the Requirements page: the requirements of the
+// chosen project, or of every project (RQ-18).
+func (s *Server) handleRequirements(w http.ResponseWriter, r *http.Request) {
+	data := requirementsData{baseData: s.baseData(r)}
+	for _, p := range choiceFromContext(r.Context()).Projects {
+		if data.Chosen != 0 && p.ID != data.Chosen {
+			continue
+		}
+		reqs, err := s.store.Requirements(p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		data.Groups = append(data.Groups, reqGroup{Project: p, Requirements: reqs})
+		if data.Chosen != 0 {
+			pp := p
+			data.One = &pp
+		}
+	}
+	data.Choose = chooseNote{For: "write a new requirement", NoProjects: len(data.ChoiceProjects) == 0}
+	data.Active = "requirements"
+	render(w, s.requirementsTmpl, "layout", data)
+}
+
+// HasRequirements: some shown project has a requirement.
+func (d requirementsData) HasRequirements() bool {
+	for _, g := range d.Groups {
+		if len(g.Requirements) > 0 {
+			return true
+		}
+	}
+	return false
 }

@@ -54,6 +54,7 @@ type Server struct {
 	projectFormTmpl *template.Template
 	projectTmpl     *template.Template
 
+	requirementsTmpl    *template.Template
 	requirementTmpl     *template.Template
 	requirementFormTmpl *template.Template
 	workersTmpl         *template.Template
@@ -88,6 +89,7 @@ func New(cfg Config, st *store.Store) *Server {
 	s.projectsTmpl = s.parsePage("projects.html")
 	s.projectFormTmpl = s.parsePage("project_form.html")
 	s.projectTmpl = s.parsePage("project.html")
+	s.requirementsTmpl = s.parsePage("requirements.html")
 	s.requirementTmpl = s.parsePage("requirement.html")
 	s.requirementFormTmpl = s.parsePage("requirement_form.html")
 	s.workersTmpl = s.parsePage("workers.html")
@@ -175,6 +177,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// under /api/worker and need a worker token instead (TQ-8).
 	ui := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.requireSession(h)) }
 	ui("POST /choice", s.handleChoice)
+	ui("GET /requirements", s.handleRequirements)
 	ui("GET /projects", s.handleProjects)
 	ui("GET /projects/new", s.handleProjectNew)
 	ui("POST /projects", s.handleProjectCreate)

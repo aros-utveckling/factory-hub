@@ -10,7 +10,17 @@
     <div class="field"><label class="label" for="base_branch">Base branch</label><input class="input" id="base_branch" name="base_branch" value="{{.Project.BaseBranch}}" placeholder="main"></div>
     <div class="field"><label class="label" for="test_approach">Test approach</label><textarea class="input" id="test_approach" name="test_approach">{{.Project.TestApproach}}</textarea><span class="hint">How this project is tested, for example unit tests only.</span></div>
     <div class="field"><label class="label" for="breakdown_checklist">Breakdown checklist</label><textarea class="input" id="breakdown_checklist" name="breakdown_checklist">{{.Project.BreakdownChecklist}}</textarea><span class="hint">Optional. What a good breakdown must meet; every check gets it.</span></div>
-    <div class="form-actions"><button class="btn btn--primary" type="submit">Save</button><a class="btn" href="{{if .Project.ID}}/projects/{{.Project.ID}}{{else}}/projects{{end}}">Cancel</a></div>
+    <div class="form-actions"><button class="btn btn--primary" type="submit">Save</button><a class="btn" href="/requirements">Cancel</a></div>
   </form>
 </div></div>
+{{if .Project.ID}}
+<div class="card">
+  <div class="card__head"><h2>Test command</h2></div>
+  <div class="card__body">
+    {{if .Stored.TestCommand}}<p><code>{{.Stored.TestCommand}}</code></p>{{else}}<p class="muted">No test command yet.</p>{{end}}
+    {{with .TestCommands}}<ul class="list">{{range .}}<li class="list-row"><span class="list-row__main"><div class="list-row__title">{{if .Command}}<code>{{.Command}}</code>{{else}}<span class="muted">cleared</span>{{end}}</div><div class="list-row__meta">{{when .At}} · {{index $.Names .Who}}</div></span></li>{{end}}</ul>{{end}}
+    <form class="form-inline" method="post" action="/projects/{{.Project.ID}}/test-command"><input class="input" name="command" value="{{.Stored.TestCommand}}" aria-label="Test command"><button class="btn">Set test command</button></form>
+  </div>
+</div>
+{{end}}
 {{end}}

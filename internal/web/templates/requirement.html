@@ -2,7 +2,7 @@
 {{$p := .Project}}{{$r := .Requirement}}
 <div class="page-head">
   <div><h1>R{{$r.Number}} {{$r.Current.Title}}</h1>
-    <p class="page-head__sub"><a href="/projects/{{$p.ID}}">{{$p.Name}}</a> · priority {{$r.Current.Priority}}{{if $r.Progress}} · {{template "progress" $r.Progress}}{{end}}{{if $r.Retired}} · <span class="badge">retired</span>{{end}}</p></div>
+    <p class="page-head__sub"><a href="/requirements">{{$p.Name}}</a> · priority {{$r.Current.Priority}}{{if $r.Progress}} · {{template "progress" $r.Progress}}{{end}}{{if $r.Retired}} · <span class="badge">retired</span>{{end}}</p></div>
   <div class="page-head__actions">
     {{if not $r.Retired}}<a class="btn" href="/projects/{{$p.ID}}/requirements/{{$r.Number}}/edit">{{icon "pencil"}}Edit</a>{{end}}
     {{if $r.Draft}}

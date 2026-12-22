@@ -136,7 +136,7 @@ func (s *Server) handleTestPage(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case p.TestCommand == "":
-		data.Why = "Set a test command on the project page first."
+		data.Why = "Set a test command on Edit project first."
 	case data.TestWorker == 0:
 		data.Why = "Choose a test worker first."
 	}

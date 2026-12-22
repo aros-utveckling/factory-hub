@@ -30,11 +30,29 @@ type projectFormData struct {
 	baseData
 	Project  store.Project
 	Problems []string
+	// The test command card (RQ-30) shows what is stored, also when a save
+	// of the form above was refused.
+	Stored       store.Project
+	TestCommands []store.TestCommandEvent
+	Names        map[string]string
+}
+
+// loadTestCommand fills the test command card of Edit project.
+func (s *Server) loadTestCommand(d *projectFormData, id int64) error {
+	var err error
+	if d.Stored, err = s.store.Project(id); err != nil {
+		return err
+	}
+	if d.TestCommands, err = s.store.TestCommandEvents(id); err != nil {
+		return err
+	}
+	d.Names, err = s.store.ActorNames()
+	return err
 }
 
 func (s *Server) handleProjectNew(w http.ResponseWriter, r *http.Request) {
 	data := projectFormData{baseData: s.baseData(r)}
-	data.Active = "projects"
+	data.Active = "requirements"
 	render(w, s.projectFormTmpl, "layout", data)
 }
 
@@ -57,7 +75,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.choose(w, r, id)
-	redirect(w, r, "/projects/"+strconv.FormatInt(id, 10))
+	redirect(w, r, "/requirements")
 }
 
 func (s *Server) handleProjectEdit(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +85,11 @@ func (s *Server) handleProjectEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	s.follow(w, r, p.ID)
 	data := projectFormData{baseData: s.baseData(r), Project: p}
-	data.Active = "projects"
+	if err := s.loadTestCommand(&data, p.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	data.Active = "requirements"
 	render(w, s.projectFormTmpl, "layout", data)
 }
 
@@ -82,7 +104,7 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request) {
 		s.projectFormError(w, r, p, err)
 		return
 	}
-	redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10))
+	redirect(w, r, "/requirements")
 }
 
 func (s *Server) projectFormError(w http.ResponseWriter, r *http.Request, p store.Project, err error) {
@@ -92,7 +114,13 @@ func (s *Server) projectFormError(w http.ResponseWriter, r *http.Request, p stor
 		return
 	}
 	data := projectFormData{baseData: s.baseData(r), Project: p, Problems: verr.Problems}
-	data.Active = "projects"
+	if p.ID != 0 {
+		if err := s.loadTestCommand(&data, p.ID); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
+	data.Active = "requirements"
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	render(w, s.projectFormTmpl, "layout", data)
 }
@@ -133,8 +161,6 @@ type projectData struct {
 	Plannable []store.Requirement
 	OpenPlan  *store.Task
 	Problems  []string
-	// TestCommands is the test command's history, newest first (RQ-30).
-	TestCommands []store.TestCommandEvent
 }
 
 func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
@@ -158,9 +184,7 @@ func (s *Server) renderProject(w http.ResponseWriter, r *http.Request, p store.P
 		if data.Tasks, err = s.store.Tasks(p.ID); err == nil {
 			if data.Epics, err = s.store.Epics(p.ID); err == nil {
 				if data.Stuck, err = s.store.StuckTasks(p.ID); err == nil {
-					if data.Names, err = s.store.ActorNames(); err == nil {
-						data.TestCommands, err = s.store.TestCommandEvents(p.ID)
-					}
+					data.Names, err = s.store.ActorNames()
 				}
 			}
 		}
@@ -212,5 +236,5 @@ func (s *Server) handleTestCommand(w http.ResponseWriter, r *http.Request) {
 		actionError(w, r, err)
 		return
 	}
-	redirect(w, r, fmt.Sprintf("/projects/%d", p.ID))
+	redirect(w, r, fmt.Sprintf("/projects/%d/edit", p.ID))
 }

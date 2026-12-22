@@ -31,12 +31,16 @@ func TestA39_ProjectFormRequiresFields(t *testing.T) {
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("complete form: %d %s", w.Code, w.Body.String())
 	}
-	if page := h.get(w.Header().Get("Location")); !strings.Contains(page.Body.String(), "git@x:game") {
-		t.Fatalf("project page: %s", page.Body.String())
+	if loc := w.Header().Get("Location"); loc != "/requirements" {
+		t.Fatalf("created project leads to %q, want /requirements", loc)
+	}
+	ps, _ := h.st.Projects()
+	if page := h.get("/projects/" + itoa(ps[0].ID) + "/edit"); !strings.Contains(page.Body.String(), "git@x:game") {
+		t.Fatalf("Edit project: %s", page.Body.String())
 	}
 }
 
-// B27 (human part): the human sets the test command; the project page
+// B27 (human part): the human sets the test command; Edit project
 // shows it with who and when. The build report part is in build_test.go.
 func TestB27_HumanSetsTestCommand(t *testing.T) {
 	h := newHarness(t)
@@ -44,10 +48,10 @@ func TestB27_HumanSetsTestCommand(t *testing.T) {
 	h.mustPost("/projects/"+itoa(p)+"/test-command", url.Values{"command": {"npm test"}})
 	h.clk.Advance(time.Minute)
 	h.mustPost("/projects/"+itoa(p)+"/test-command", url.Values{"command": {"npm test && npm run test:e2e"}})
-	body := h.get("/projects/" + itoa(p)).Body.String()
+	body := h.get("/projects/" + itoa(p) + "/edit").Body.String()
 	for _, want := range []string{"<code>npm test &amp;&amp; npm run test:e2e</code>", "<code>npm test</code>", "2026-12-01 10:01 CET"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("project page lacks %q", want)
+			t.Errorf("Edit project lacks %q", want)
 		}
 	}
 	evs, err := h.st.TestCommandEvents(p)
