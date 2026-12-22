@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -167,6 +168,26 @@ type claimAsk struct {
 	Capabilities []string
 	// Recipes are the projects this worker has a release recipe for (RL-7).
 	Recipes []int64
+	// Usage is the last read usage, when there is one.
+	Usage *usageReport
+}
+
+// usageReport is the last read usage in whole percent, as the hub takes it.
+type usageReport struct {
+	Week     int       `json:"week"`
+	FiveHour int       `json:"five_hour"`
+	ReadAt   time.Time `json:"read_at"`
+}
+
+// usageReport builds the usage part from state/usage.json. It is nil when
+// the file is missing or unreadable, or has no read time.
+func (w *Worker) usageReport() *usageReport {
+	var us usageState
+	if ok, err := w.load(usageFile, &us); !ok || err != nil || us.Usage == nil || us.Usage.ReadAt.IsZero() {
+		return nil
+	}
+	pc := func(f float64) int { return max(0, int(math.Round(f*100))) }
+	return &usageReport{Week: pc(us.Usage.Week), FiveHour: pc(us.Usage.FiveHour), ReadAt: us.Usage.ReadAt.UTC().Truncate(time.Second)}
 }
 
 // claim waits up to wait seconds for work. It returns nil for "no task".
@@ -180,6 +201,9 @@ func (h *hub) claim(ctx context.Context, wait int, ask claimAsk) (*Claim, error)
 	}
 	if !ask.Until.IsZero() {
 		body["until"] = ask.Until.UTC().Format(time.RFC3339)
+	}
+	if ask.Usage != nil {
+		body["usage"] = ask.Usage
 	}
 	if ask.Capabilities != nil {
 		body["capabilities"] = ask.Capabilities

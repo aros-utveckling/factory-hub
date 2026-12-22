@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -49,10 +51,10 @@ func (r *limitsReply) limits() Limits {
 }
 
 // me asks the hub for this worker's limits (GET /api/worker/me).
-func (h *hub) me(ctx context.Context) (Limits, error) {
+func (h *hub) me(ctx context.Context, u *usageReport, reason string, until time.Time) (Limits, error) {
 	ctx, cancel := context.WithTimeout(ctx, limitsTimeout)
 	defer cancel()
-	status, body, err := h.get(ctx, "/me")
+	status, body, err := h.get(ctx, "/me"+meQuery(u, reason, until))
 	if err != nil {
 		return Limits{}, err
 	}
@@ -67,9 +69,36 @@ func (h *hub) me(ctx context.Context) (Limits, error) {
 	return r.Limits.limits(), nil
 }
 
-// fetchLimits asks the hub for the limits and keeps them.
+// meQuery is the optional usage and hold reason of a limit request.
+func meQuery(u *usageReport, reason string, until time.Time) string {
+	q := url.Values{}
+	if u != nil {
+		q.Set("usage_week", strconv.Itoa(u.Week))
+		q.Set("usage_5h", strconv.Itoa(u.FiveHour))
+		q.Set("usage_read_at", u.ReadAt.UTC().Format(time.RFC3339))
+	}
+	if reason != "" && !until.IsZero() {
+		q.Set("reason", reason)
+		q.Set("until", until.UTC().Format(time.RFC3339))
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "?" + q.Encode()
+}
+
+// fetchLimits asks the hub for the limits and keeps them. It reports the
+// last read usage, and in a shown pause that still runs, why and until
+// when. Otherwise the claim that follows says whether the worker holds
+// back. It loads the pause without the logging of paused().
 func (w *Worker) fetchLimits(ctx context.Context) error {
-	l, err := w.hub.me(ctx)
+	var reason string
+	var until time.Time
+	var pz pause
+	if ok, err := w.load(pauseFile, &pz); ok && err == nil && pz.Shown && w.clk.Now().Before(pz.Until) {
+		reason, until = pz.Reason, pz.Until
+	}
+	l, err := w.hub.me(ctx, w.usageReport(), reason, until)
 	if err != nil {
 		return err
 	}

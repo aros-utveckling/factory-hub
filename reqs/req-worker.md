@@ -52,7 +52,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Usage
 
-- WK-17: The worker must know the used share of the weekly and the 5-hour limit of its Claude account, read again after every run.
+- WK-17: The worker must know the used share of the weekly and the 5-hour limit of its Claude account, read again after every run. The worker must send the last read usage and its time to the hub with its claims and limit requests, also in a pause; in a pause it must also send why and until when.
 - WK-18: The worker must not start an AI task when the weekly pace plus the pace slack, the weekly cap or the 5-hour cap is passed. The hub sets the pace slack, weekly cap and 5-hour cap per worker, with defaults of 25 points, 90% and 90% for an empty field; local values are ignored. The worker must get them from the hub before each AI task starts, and use the defaults if the hub sends none. A change must apply without a restart and must never stop an AI run that has started. The caps apply whatever the slack. The worker must log when and why it starts and stops holding back.
 - WK-19: `write` tasks must ignore the weekly pace, but not the caps themselves, so that the human is not kept waiting.
 - WK-20: If usage can't be read, the worker must do one AI task to refresh it. If it still can't be read, it must start no more AI tasks for 1 hour, then try again.
@@ -111,4 +111,3 @@ Checks use a fake Claude that spends no usage, except C12.
 
 - Which model should each kind of task use? A smaller one saves usage on simple work.
 - How is the worker installed and updated on the laptop?
-- The hub shows each worker's usage and pauses. This comes with R13 and R14, whose texts are not yet in `reqs/`.

@@ -164,7 +164,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - TQ-14: When a lease expires, the run must count as a failed attempt and the task must move as in the state table.
 - TQ-33: The human must be able to set the lease length (default 15 minutes) and the attempt limit (default 3) in the UI, for all tasks.
 - TQ-35: After a server restart, every lease that was active when the server stopped must last at least one full lease length from the start.
-- TQ-62: A claim must say which kinds the worker can do now, and must return only tasks of those kinds. A claim without kinds must get only `write` tasks. A claim that leaves out kinds may say why and until when; the UI must show that with the worker.
+- TQ-62: A claim must say which kinds the worker can do now, and must return only tasks of those kinds. A claim without kinds must get only `write` tasks. A claim that leaves out kinds may say why and until when; the UI must show that with the worker. The worker's page must show the last reported usage with its time, or that it is not yet known, and the reason and end only while the worker holds back.
 
 ### Reports
 
