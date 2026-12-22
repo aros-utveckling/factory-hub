@@ -26,7 +26,9 @@ type menuItem struct {
 var menu = []menuItem{
 	{"home", "/", "Needs you"},
 	{"requirements", "/requirements", "Requirements"},
-	{"projects", "/projects", "Projects"},
+	{"epics", "/epics", "Epics"},
+	{"tasks", "/tasks", "Tasks"},
+	{"sessions", "/sessions", "Sessions"},
 	{"workers", "/workers", "Workers"},
 	{"settings", "/settings", "Settings"},
 }
@@ -36,9 +38,6 @@ func switchTarget(key string, project int64) string {
 	for _, m := range menu {
 		if m.Key != key {
 			continue
-		}
-		if key == "projects" && project != 0 { // removed when Projects leaves the menu
-			return "/projects/" + strconv.FormatInt(project, 10)
 		}
 		return m.Path
 	}

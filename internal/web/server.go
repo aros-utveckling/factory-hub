@@ -50,9 +50,10 @@ type Server struct {
 
 	loginTmpl       *template.Template
 	homeTmpl        *template.Template
-	projectsTmpl    *template.Template
 	projectFormTmpl *template.Template
-	projectTmpl     *template.Template
+	epicsTmpl       *template.Template
+	tasksTmpl       *template.Template
+	sessionsTmpl    *template.Template
 
 	requirementsTmpl    *template.Template
 	requirementTmpl     *template.Template
@@ -86,9 +87,10 @@ func New(cfg Config, st *store.Store) *Server {
 	s.loc.Store(loc)
 	s.loginTmpl = s.parseStandalone("login")
 	s.homeTmpl = s.parsePage("home.html")
-	s.projectsTmpl = s.parsePage("projects.html")
 	s.projectFormTmpl = s.parsePage("project_form.html")
-	s.projectTmpl = s.parsePage("project.html")
+	s.epicsTmpl = s.parsePage("epics.html")
+	s.tasksTmpl = s.parsePage("tasks.html")
+	s.sessionsTmpl = s.parsePage("sessions.html")
 	s.requirementsTmpl = s.parsePage("requirements.html")
 	s.requirementTmpl = s.parsePage("requirement.html")
 	s.requirementFormTmpl = s.parsePage("requirement_form.html")
@@ -178,10 +180,13 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.requireSession(h)) }
 	ui("POST /choice", s.handleChoice)
 	ui("GET /requirements", s.handleRequirements)
-	ui("GET /projects", s.handleProjects)
+	ui("GET /epics", s.handleEpics)
+	ui("GET /tasks", s.handleTasks)
+	ui("GET /sessions", s.handleSessions)
+	ui("GET /projects", s.handleProjectsOld)
 	ui("GET /projects/new", s.handleProjectNew)
 	ui("POST /projects", s.handleProjectCreate)
-	ui("GET /projects/{project}", s.handleProject)
+	ui("GET /projects/{project}", s.handleProjectOld)
 	ui("GET /projects/{project}/edit", s.handleProjectEdit)
 	ui("POST /projects/{project}/edit", s.handleProjectUpdate)
 	ui("GET /projects/{project}/requirements/new", s.handleRequirementNew)

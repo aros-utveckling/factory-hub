@@ -317,7 +317,7 @@ func TestPhoneTablesLabelEveryCell(t *testing.T) {
 	s.accept(e, last)
 	tasks := s.tasksOf(e.ID, store.KindBuild)
 	cell := regexp.MustCompile(`<td\b[^>]*>`)
-	for _, path := range []string{"/epics/" + itoa(e.ID), "/projects/" + itoa(s.pid), "/tasks/" + itoa(tasks[0].ID), "/workers", "/projects/" + itoa(s.pid) + "/requirements/1"} {
+	for _, path := range []string{"/epics/" + itoa(e.ID), "/epics", "/tasks", "/tasks/" + itoa(tasks[0].ID), "/workers", "/projects/" + itoa(s.pid) + "/requirements/1"} {
 		page := s.get(path).Body.String()
 		n := 0
 		for _, td := range cell.FindAllString(page, -1) {

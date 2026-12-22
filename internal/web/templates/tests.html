@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$p := .Project}}
 <div class="page-head">
-  <div><h1>{{$p.Name}}: tests</h1><p class="page-head__sub"><a href="/projects/{{$p.ID}}">Back to the project</a></p></div>
+  <div><h1>{{$p.Name}}: tests</h1><p class="page-head__sub"><a href="/requirements">Back to requirements</a></p></div>
   <div class="page-head__actions">
     {{if .Why}}<span class="muted">{{.Why}}</span>{{else}}<form method="post" action="/projects/{{$p.ID}}/test-runs"><button class="btn btn--primary">Run tests now</button></form>{{end}}
   </div>

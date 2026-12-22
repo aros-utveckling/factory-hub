@@ -17,6 +17,7 @@ func (s *Server) handleSessionOpen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.choose(w, r, p.ID)
 	workerID, _ := strconv.ParseInt(r.PostFormValue("worker"), 10, 64)
 	id, err := s.store.OpenSession(p.ID, workerID)
 	if err != nil {
@@ -186,7 +187,7 @@ func (s *Server) renderSession(w http.ResponseWriter, r *http.Request, id int64,
 	v.Stamp, _ = s.liveStamp(v)
 	s.follow(w, r, v.Project.ID)
 	data := sessionData{baseData: s.baseData(r), SessionView: v, Problems: problems}
-	data.Active = "projects"
+	data.Active = "sessions"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}

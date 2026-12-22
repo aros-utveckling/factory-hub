@@ -108,7 +108,7 @@ func (s *Server) renderTask(w http.ResponseWriter, r *http.Request, id int64, pr
 		serverError(w, err)
 		return
 	}
-	data.Active = "projects"
+	data.Active = "tasks"
 	if problems != nil {
 		w.WriteHeader(http.StatusConflict)
 	}

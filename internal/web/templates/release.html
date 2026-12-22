@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$p := .Project}}{{$g := .Page}}
 <div class="page-head">
-  <div><h1>{{$p.Name}}: release</h1><p class="page-head__sub"><a href="/projects/{{$p.ID}}">Back to the project</a> · runs now: {{with $g.Last}}<strong>{{.Version}}</strong>{{if .GoingBack}} (gone back){{end}}{{else}}<span class="muted">no release from the hub yet</span>{{end}}</p></div>
+  <div><h1>{{$p.Name}}: release</h1><p class="page-head__sub"><a href="/requirements">Back to requirements</a> · runs now: {{with $g.Last}}<strong>{{.Version}}</strong>{{if .GoingBack}} (gone back){{end}}{{else}}<span class="muted">no release from the hub yet</span>{{end}}</p></div>
 </div>
 {{if .Problem}}<div class="alert alert--danger" role="alert">{{.Problem}}</div>{{end}}
 {{with $g.Open}}<div class="card"><div class="card__body"><p><a href="/tasks/{{.TaskID}}">{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}}</a> {{template "state" .TaskState}} · commit <code>{{.Commit}}</code>. A worker with a recipe for this project takes it.</p></div></div>

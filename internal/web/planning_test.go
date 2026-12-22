@@ -23,7 +23,8 @@ func TestB7_StartPlanning(t *testing.T) {
 		t.Fatalf("R4 is %s, want in work", p)
 	}
 
-	page := s.get("/projects/" + itoa(s.pid)).Body.String()
+	s.choose(itoa(s.pid), "epics")
+	page := s.get("/epics").Body.String()
 	if !strings.Contains(page, `value="2" checked`) || !strings.Contains(page, `value="3" checked`) || strings.Contains(page, `name="requirement" value="4"`) || strings.Contains(page, `name="requirement" value="1"`) {
 		t.Fatalf("the planning form should offer R2 and R3, checked, and not R1 or R4")
 	}

@@ -145,6 +145,6 @@ func (s *Server) handleTestPage(w http.ResponseWriter, r *http.Request) {
 			data.Why = "A test run is open."
 		}
 	}
-	data.Active = "projects"
+	data.Active = "tests"
 	render(w, s.testsTmpl, "layout", data)
 }

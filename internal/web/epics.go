@@ -18,6 +18,7 @@ func (s *Server) handleStartPlanning(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.choose(w, r, p.ID)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
@@ -34,16 +35,16 @@ func (s *Server) handleStartPlanning(w http.ResponseWriter, r *http.Request) {
 		var cerr *store.ConflictError
 		switch {
 		case errors.As(err, &verr):
-			s.renderProject(w, r, p, verr.Problems, http.StatusUnprocessableEntity)
+			s.renderEpics(w, r, verr.Problems, http.StatusUnprocessableEntity)
 		case errors.As(err, &cerr):
-			s.renderProject(w, r, p, []string{cerr.Reason}, http.StatusConflict)
+			s.renderEpics(w, r, []string{cerr.Reason}, http.StatusConflict)
 		default:
 			serverError(w, err)
 		}
 		return
 	}
 	s.waiters.wakeAll()
-	redirect(w, r, fmt.Sprintf("/projects/%d", p.ID))
+	redirect(w, r, "/epics")
 }
 
 type epicData struct {
@@ -152,7 +153,7 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 			data.Groups = append(data.Groups, g)
 		}
 	}
-	data.Active = "projects"
+	data.Active = "epics"
 	if status != http.StatusOK {
 		w.WriteHeader(status)
 	}
@@ -218,7 +219,7 @@ func (s *Server) renderEpicForm(w http.ResponseWriter, r *http.Request, e store.
 			data.Others = append(data.Others, o)
 		}
 	}
-	data.Active = "projects"
+	data.Active = "epics"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}

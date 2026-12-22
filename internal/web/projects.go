@@ -4,27 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
-
-type projectsData struct {
-	baseData
-	Projects []store.Project
-}
-
-func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := s.store.Projects()
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	data := projectsData{baseData: s.baseData(r), Projects: projects}
-	data.Active = "projects"
-	render(w, s.projectsTmpl, "layout", data)
-}
 
 type projectFormData struct {
 	baseData
@@ -143,86 +126,6 @@ func (s *Server) projectFromPath(w http.ResponseWriter, r *http.Request) (store.
 		return store.Project{}, false
 	}
 	return p, true
-}
-
-type projectData struct {
-	baseData
-	Project      store.Project
-	Requirements []store.Requirement
-	Sessions     []store.Session
-	OpenSession  *store.Session
-	Workers      []store.Worker // the project's workers
-	Tasks        []store.Task
-	Names        map[string]string
-	Epics        []store.Epic
-	Stuck        map[int64]bool
-	// Planning (RQ-7): the requirements that may be picked, and a plan
-	// task that is not done or cancelled, if any.
-	Plannable []store.Requirement
-	OpenPlan  *store.Task
-	Problems  []string
-}
-
-func (s *Server) handleProject(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.projectFromPath(w, r)
-	if !ok {
-		return
-	}
-	s.renderProject(w, r, p, nil, http.StatusOK)
-}
-
-// renderProject shows a project. It opens on its requirements (RQ-18).
-func (s *Server) renderProject(w http.ResponseWriter, r *http.Request, p store.Project, problems []string, status int) {
-	reqs, err := s.store.Requirements(p.ID)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	s.follow(w, r, p.ID)
-	data := projectData{baseData: s.baseData(r), Project: p, Requirements: reqs, Problems: problems}
-	if data.Sessions, err = s.store.Sessions(p.ID); err == nil {
-		if data.Tasks, err = s.store.Tasks(p.ID); err == nil {
-			if data.Epics, err = s.store.Epics(p.ID); err == nil {
-				if data.Stuck, err = s.store.StuckTasks(p.ID); err == nil {
-					data.Names, err = s.store.ActorNames()
-				}
-			}
-		}
-	}
-	for _, q := range reqs {
-		if q.Progress == store.ProgressUncovered || q.Progress == store.ProgressFailing {
-			data.Plannable = append(data.Plannable, q)
-		}
-	}
-	for i, t := range data.Tasks {
-		if t.Kind == store.KindPlan && t.State != store.TaskDone && t.State != store.TaskCancelled {
-			data.OpenPlan = &data.Tasks[i]
-		}
-	}
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	for i := range data.Sessions {
-		if data.Sessions[i].Open() {
-			data.OpenSession = &data.Sessions[i]
-		}
-	}
-	all, err := s.store.Workers()
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	for _, wk := range all {
-		if slices.Contains(wk.ProjectIDs, p.ID) {
-			data.Workers = append(data.Workers, wk)
-		}
-	}
-	data.Active = "projects"
-	if status != http.StatusOK {
-		w.WriteHeader(status)
-	}
-	render(w, s.projectTmpl, "layout", data)
 }
 
 // handleTestCommand sets the project's test command (RQ-30).

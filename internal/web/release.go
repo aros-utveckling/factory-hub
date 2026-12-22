@@ -38,7 +38,7 @@ func (s *Server) renderRelease(w http.ResponseWriter, r *http.Request, p store.P
 		serverError(w, err)
 		return
 	}
-	data.Active = "projects"
+	data.Active = "release"
 	if problem != "" {
 		w.WriteHeader(http.StatusConflict)
 	}
