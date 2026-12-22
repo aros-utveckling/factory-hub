@@ -49,12 +49,23 @@ func (h *hub) do(ctx context.Context, path string, body any) (int, []byte, error
 	if err != nil {
 		return 0, nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.base+"/api/worker"+path, bytes.NewReader(b))
+	return h.send(ctx, http.MethodPost, path, bytes.NewReader(b))
+}
+
+// get calls a GET path of the worker API.
+func (h *hub) get(ctx context.Context, path string) (int, []byte, error) {
+	return h.send(ctx, http.MethodGet, path, nil)
+}
+
+func (h *hub) send(ctx context.Context, method, path string, body io.Reader) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, h.base+"/api/worker"+path, body)
 	if err != nil {
 		return 0, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+h.token)
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := h.http.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -93,6 +104,8 @@ type Claim struct {
 		Outcome string `json:"outcome"`
 		Summary string `json:"summary"`
 	} `json:"earlier_runs"`
+	// Limits are the hub's limits for this worker; nil from an older hub.
+	Limits  *limitsReply    `json:"limits"`
 	Write   *WriteClaim     `json:"write"`
 	Plan    *PlanClaim      `json:"plan"`
 	Split   *BreakdownClaim `json:"split"`

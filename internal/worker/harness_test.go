@@ -119,6 +119,7 @@ type env struct {
 	home          string // fake Claude's HOME: its script and log
 	dir           string // the worker's folder
 	log           *syncBuf
+	browser       *http.Client // the human, signed in; see human()
 }
 
 func newEnv(t *testing.T, runs ...run) *env {
@@ -130,7 +131,7 @@ func newEnv(t *testing.T, runs ...run) *env {
 	}
 	t.Cleanup(func() { st.Close() })
 	e.st = st
-	e.hub = web.New(web.Config{AuthURL: "http://127.0.0.1:1", InsecureCookies: true}, st)
+	e.hub = web.New(web.Config{AuthURL: newStubHomeauth(t), ServiceKey: stubKey, ServiceSecret: stubSecret, InsecureCookies: true}, st)
 	e.addr = "127.0.0.1:0"
 	e.up()
 	t.Cleanup(e.down)

@@ -47,6 +47,8 @@ type Worker struct {
 	// mergeHold is until when the worker claims no merge tasks: it gave one
 	// back because it needed Claude, which could not run (WK-50).
 	mergeHold time.Time
+	// limits are the hub's limits (R9, R10); only the main loop uses them.
+	limits Limits
 
 	// ctx ends when the worker is told to stop.
 	ctx     context.Context
@@ -70,7 +72,7 @@ type Worker struct {
 
 // New returns a worker that logs to logger.
 func New(cfg Config, clk clock.Clock, logger *log.Logger) *Worker {
-	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger, ctx: context.Background(), boxes: cfg.Boxes, recipes: cfg.Recipes}
+	return &Worker{cfg: cfg, clk: clk, hub: newHub(cfg.HubURL, cfg.Token), log: logger, limits: DefaultLimits, ctx: context.Background(), boxes: cfg.Boxes, recipes: cfg.Recipes}
 }
 
 // Run runs a worker that logs to stderr until ctx ends.
@@ -123,6 +125,10 @@ func (w *Worker) Run(ctx context.Context) error {
 			break
 		}
 		pz, paused := w.paused()
+		if err := w.fetchLimits(ctx); err != nil && ctx.Err() == nil && !(paused && pz.Shown) {
+			w.claimFailed(ctx, err, &backoff)
+			continue
+		}
 		if paused && pz.Shown {
 			w.mergeInPause(ctx, pz)
 			continue
@@ -137,18 +143,11 @@ func (w *Worker) Run(ctx context.Context) error {
 			break
 		}
 		if err != nil {
-			var r *refusal
-			if errors.As(err, &r) && r.Status == 401 {
-				w.logf("the hub refused this worker's token (401 %s): check %s on this machine; trying again in 1 minute", r.Code, EnvToken)
-				w.sleep(ctx, time.Minute)
-				continue
-			}
-			backoff = min(max(2*backoff, time.Second), w.cfg.MaxBackoff)
-			w.logf("claim failed: %v; trying again in %s", err, backoff)
-			w.sleep(ctx, backoff)
+			w.claimFailed(ctx, err, &backoff)
 			continue
 		}
 		backoff = 0
+		w.takeLimits(c)
 		if c != nil {
 			w.setLeaseEnd(c.RunID, c.LeaseEnd)
 		}
@@ -184,6 +183,20 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
+// claimFailed logs a failed call to the hub and waits: a minute after a
+// 401, else a growing time.
+func (w *Worker) claimFailed(ctx context.Context, err error, backoff *time.Duration) {
+	var r *refusal
+	if errors.As(err, &r) && r.Status == 401 {
+		w.logf("the hub refused this worker's token (401 %s): check %s on this machine; trying again in 1 minute", r.Code, EnvToken)
+		w.sleep(ctx, time.Minute)
+		return
+	}
+	*backoff = min(max(2**backoff, time.Second), w.cfg.MaxBackoff)
+	w.logf("claim failed: %v; trying again in %s", err, *backoff)
+	w.sleep(ctx, *backoff)
+}
+
 // mergePoll is how often a paused worker asks for a merge task.
 const mergePoll = time.Minute
 
@@ -201,6 +214,7 @@ func (w *Worker) mergeInPause(ctx context.Context, pz pause) {
 		}
 		c, err := w.hub.claim(ctx, 0, ask)
 		if err == nil && c != nil {
+			w.takeLimits(c)
 			w.setLeaseEnd(c.RunID, c.LeaseEnd)
 			w.handle(ctx, c)
 			w.dropLease(c.RunID)
@@ -243,8 +257,11 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	if _, err := w.load(usageFile, &us); err != nil {
 		w.logf("usage file unreadable, treating usage as unknown: %v", err)
 	}
-	if until, why := gate(c.Kind, us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.cfg.PaceAhead, w.clk.Now()); !until.IsZero() {
-		w.setPause(until, why, true)
+	if until, why, cause := gate(c.Kind, us.Usage, w.limits, w.clk.Now()); !until.IsZero() {
+		// A pace refusal saves no pause: it would stop write tasks too (WK-19).
+		if cause != causePace {
+			w.setPause(until, why, true)
+		}
 		w.giveBack(c.RunID, why, until)
 		return
 	}

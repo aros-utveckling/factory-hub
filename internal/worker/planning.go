@@ -679,16 +679,23 @@ func (w *Worker) claimAsk() claimAsk {
 }
 
 // workAsk is the claim of the work loop.
-func (w *Worker) workAsk() claimAsk { return w.claimAsk() }
+// It may run outside the main loop (after an update), so it asks the hub
+// for the limits first; if that fails it keeps the last ones.
+func (w *Worker) workAsk() claimAsk {
+	if err := w.fetchLimits(w.ctx); err != nil {
+		w.logf("could not get the limits from the hub: %v", err)
+	}
+	return w.claimAsk()
+}
 
 func (w *Worker) usageAsk() claimAsk {
 	var us usageState
 	w.load(usageFile, &us)
 	now := w.clk.Now()
-	until, why := gate("plan", us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.cfg.PaceAhead, now)
+	until, why, _ := gate("plan", us.Usage, w.limits, now)
 	if until.IsZero() {
 		if !w.holdUntil.IsZero() {
-			w.logf("stopped holding back: %s; claiming every kind", standing(us.Usage, w.cfg.CapWeek, w.cfg.PaceAhead, now))
+			w.logf("stopped holding back: %s; claiming every kind", standing(us.Usage, w.limits, now))
 			w.holdUntil = time.Time{}
 		}
 		kinds := append([]string{}, AIKinds...)

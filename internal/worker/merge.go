@@ -279,7 +279,8 @@ func (w *Worker) claudeBlocked() (time.Time, string) {
 	}
 	var us usageState
 	w.load(usageFile, &us)
-	return gate("build", us.Usage, w.cfg.Cap5h, w.cfg.CapWeek, w.cfg.PaceAhead, w.clk.Now())
+	until, why, _ := gate("build", us.Usage, w.limits, w.clk.Now())
+	return until, why
 }
 
 // holdMerges gives the run back and claims no merge task until the time

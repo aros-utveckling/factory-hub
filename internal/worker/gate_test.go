@@ -13,17 +13,17 @@ func TestC14_WeeklyPace(t *testing.T) {
 	// Half the week has passed: the pace is 45%, and plan may run to 70%.
 	halfWeek := &Usage{FiveHour: 0.1, Week: 0.5, FiveReset: now.Add(time.Hour), WeekReset: now.Add(84 * time.Hour)}
 	for _, kind := range []string{"write", "plan"} {
-		if until, why := gate(kind, halfWeek, 0.9, 0.9, ahead, now); !until.IsZero() {
+		if until, why, _ := gate(kind, halfWeek, Limits{PaceAhead: ahead, CapWeek: 0.9, Cap5h: 0.9}, now); !until.IsZero() {
 			t.Fatalf("%s at 50%% was held back: %s", kind, why)
 		}
 	}
 
 	past := *halfWeek
 	past.Week = 0.75
-	if until, _ := gate("write", &past, 0.9, 0.9, ahead, now); !until.IsZero() {
+	if until, _, _ := gate("write", &past, Limits{PaceAhead: ahead, CapWeek: 0.9, Cap5h: 0.9}, now); !until.IsZero() {
 		t.Fatal("write was stopped by the weekly pace")
 	}
-	until, why := gate("plan", &past, 0.9, 0.9, ahead, now)
+	until, why, _ := gate("plan", &past, Limits{PaceAhead: ahead, CapWeek: 0.9, Cap5h: 0.9}, now)
 	if until.IsZero() {
 		t.Fatal("plan started more than 25 points ahead of the weekly pace")
 	}
@@ -36,13 +36,13 @@ func TestC14_WeeklyPace(t *testing.T) {
 	}
 
 	// With no slack, the old rule holds: 50% at half the week is too much.
-	if until, _ := gate("plan", halfWeek, 0.9, 0.9, 0, now); until.IsZero() {
+	if until, _, _ := gate("plan", halfWeek, Limits{PaceAhead: 0, CapWeek: 0.9, Cap5h: 0.9}, now); until.IsZero() {
 		t.Fatal("with no slack, plan started ahead of the weekly pace")
 	}
 
 	// Early in the week the slack lets plan work go first.
 	early := &Usage{FiveHour: 0.1, Week: 0.2, FiveReset: now.Add(time.Hour), WeekReset: now.Add(week - time.Hour)}
-	if until, why := gate("plan", early, 0.9, 0.9, ahead, now); !until.IsZero() {
+	if until, why, _ := gate("plan", early, Limits{PaceAhead: ahead, CapWeek: 0.9, Cap5h: 0.9}, now); !until.IsZero() {
 		t.Fatalf("plan at 20%% in the first hour was held back: %s", why)
 	}
 
@@ -50,7 +50,7 @@ func TestC14_WeeklyPace(t *testing.T) {
 	over := *halfWeek
 	over.Week = 0.91
 	for _, kind := range []string{"write", "plan"} {
-		if until, _ := gate(kind, &over, 0.9, 0.9, 1, now); !until.Equal(over.WeekReset) {
+		if until, _, _ := gate(kind, &over, Limits{PaceAhead: 1, CapWeek: 0.9, Cap5h: 0.9}, now); !until.Equal(over.WeekReset) {
 			t.Fatalf("%s at 91%% weekly: may start at %s, want the reset %s", kind, until, over.WeekReset)
 		}
 	}
@@ -58,11 +58,11 @@ func TestC14_WeeklyPace(t *testing.T) {
 	five := *halfWeek
 	five.FiveHour = 0.95
 	for _, kind := range []string{"write", "plan"} {
-		if until, _ := gate(kind, &five, 0.9, 0.9, 1, now); !until.Equal(five.FiveReset) {
+		if until, _, _ := gate(kind, &five, Limits{PaceAhead: 1, CapWeek: 0.9, Cap5h: 0.9}, now); !until.Equal(five.FiveReset) {
 			t.Fatalf("%s started over the 5-hour cap", kind)
 		}
 	}
-	if until, _ := gate("write", &five, 0.9, 0.9, ahead, five.FiveReset); !until.IsZero() {
+	if until, _, _ := gate("write", &five, Limits{PaceAhead: ahead, CapWeek: 0.9, Cap5h: 0.9}, five.FiveReset); !until.IsZero() {
 		t.Fatal("a 5-hour window that has reset still counts")
 	}
 }
