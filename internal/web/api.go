@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -71,9 +72,32 @@ type meResponse struct {
 	Limits       store.WorkerLimits `json:"limits"`
 }
 
-// handleAPIMe tells a worker who it is. It changes nothing.
+// handleAPIMe tells a worker who it is. Its optional query parameters are a
+// limit request: usage_week, usage_5h, usage_read_at, reason and until. They
+// save the usage and the reason; without a reason nothing is cleared.
 func (s *Server) handleAPIMe(w http.ResponseWriter, r *http.Request) {
 	wk := workerFromContext(r.Context())
+	q := r.URL.Query()
+	if q.Has("usage_week") || q.Has("usage_5h") || q.Has("usage_read_at") || q.Has("reason") || q.Has("until") {
+		u, err := parseUsage(q.Get("usage_week"), q.Get("usage_5h"), q.Get("usage_read_at"), q.Has("usage_week") || q.Has("usage_5h") || q.Has("usage_read_at"))
+		until := ""
+		if err == nil && q.Get("until") != "" {
+			var t time.Time
+			if t, err = time.Parse(time.RFC3339, q.Get("until")); err != nil {
+				err = errors.New("until must be an RFC 3339 time")
+			} else {
+				until = store.Stamp(t)
+			}
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: err.Error()})
+			return
+		}
+		if err := s.store.NoteWorker(wk.ID, u, q.Get("reason"), until); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, meResponse{ID: wk.ID, Name: wk.Name, Capabilities: nonNil(wk.Capabilities), ProjectIDs: nonNil(wk.ProjectIDs), Limits: wk.Limits()})
 }
 
@@ -106,6 +130,12 @@ type claimRequest struct {
 	Recipes []int64 `json:"recipes"`
 	// Version is the worker's own version.
 	Version string `json:"version"`
+	// Usage is what the worker last read (E10).
+	Usage *struct {
+		Week     *float64 `json:"week"`
+		FiveHour *float64 `json:"five_hour"`
+		ReadAt   string   `json:"read_at"`
+	} `json:"usage"`
 }
 
 // handleAPIClaim gives the worker a task (200) or "no task" (204). With
@@ -122,6 +152,14 @@ func (s *Server) handleAPIClaim(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	creq := store.ClaimRequest{Kinds: req.Kinds, Reason: req.Reason, Capabilities: req.Capabilities, Recipes: req.Recipes, Version: req.Version}
+	if req.Usage != nil {
+		u, err := parseUsageNumbers(req.Usage.Week, req.Usage.FiveHour, req.Usage.ReadAt)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: err.Error()})
+			return
+		}
+		creq.Usage = u
+	}
 	if req.Until != "" {
 		t, err := time.Parse(time.RFC3339, req.Until)
 		if err != nil {
@@ -295,4 +333,39 @@ func apiRunError(w http.ResponseWriter, err error) {
 	default:
 		serverError(w, err)
 	}
+}
+
+// parseUsage reads the usage query parameters of GET /me. given says that
+// at least one part is there; then all three must be valid.
+func parseUsage(week, fiveHour, readAt string, given bool) (*store.WorkerUsage, error) {
+	if !given {
+		return nil, nil
+	}
+	num := func(v string) *float64 {
+		n, err := strconv.ParseFloat(v, 64)
+		if v == "" || err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil
+		}
+		return &n
+	}
+	return parseUsageNumbers(num(week), num(fiveHour), readAt)
+}
+
+// parseUsageNumbers checks a usage: all three parts, whole and not negative
+// percent, an RFC 3339 time. Values over 100 are accepted.
+func parseUsageNumbers(week, fiveHour *float64, readAt string) (*store.WorkerUsage, error) {
+	bad := errors.New("usage needs week and five-hour as whole percent, not negative, and read_at as an RFC 3339 time")
+	if week == nil || fiveHour == nil || readAt == "" {
+		return nil, bad
+	}
+	for _, v := range []float64{*week, *fiveHour} {
+		if v < 0 || v != math.Trunc(v) || v > 1e9 {
+			return nil, bad
+		}
+	}
+	t, err := time.Parse(time.RFC3339, readAt)
+	if err != nil {
+		return nil, bad
+	}
+	return &store.WorkerUsage{Week: int(*week), FiveHour: int(*fiveHour), ReadAt: store.Stamp(t)}, nil
 }

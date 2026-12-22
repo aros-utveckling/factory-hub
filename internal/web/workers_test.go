@@ -297,3 +297,141 @@ func TestWaitingClaimReplyHasNewLimits(t *testing.T) {
 		t.Fatal("claim did not return")
 	}
 }
+
+// usageRow returns the text after the Usage label on a worker page.
+func usageRow(t *testing.T, page string) string {
+	t.Helper()
+	m := regexp.MustCompile(`<dt>Usage</dt><dd>(.*?)</dd>`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("no Usage row: %s", page)
+	}
+	return m[1]
+}
+
+func (h *harness) shown(at time.Time) string {
+	return at.In(h.srv.loc.Load()).Format("2006-01-02 15:04 MST")
+}
+
+func TestWorkerUsageAndHoldsBack(t *testing.T) {
+	h := newHarness(t)
+	read := testStart.Add(-10 * time.Minute)
+	usage := map[string]any{"week": 42, "five_hour": 17, "read_at": read.Format(time.RFC3339)}
+
+	t.Run("T48: reported usage is shown", func(t *testing.T) {
+		id, wk := h.worker("w48")
+		if r, _ := wk.Do(http.MethodPost, "/api/worker/claim", map[string]any{"kinds": []string{"write"}, "usage": usage}); r.Status >= 400 {
+			t.Fatal(r)
+		}
+		row := usageRow(t, h.get("/workers/"+itoa(id)).Body.String())
+		for _, want := range []string{"42% weekly", "17% for 5 hours", h.shown(read)} {
+			if !strings.Contains(row, want) {
+				t.Fatalf("row %q lacks %q", row, want)
+			}
+		}
+	})
+
+	t.Run("T49: no usage yet", func(t *testing.T) {
+		id, wk := h.worker("w49")
+		if r, _ := wk.Do(http.MethodPost, "/api/worker/claim", map[string]any{"kinds": []string{"write"}}); r.Status >= 400 {
+			t.Fatal(r)
+		}
+		wk.Me()
+		if row := usageRow(t, h.get("/workers/"+itoa(id)).Body.String()); !strings.Contains(row, "not yet known") || strings.Contains(row, "%") {
+			t.Fatalf("row: %q", row)
+		}
+	})
+
+	t.Run("usage through me, and missing usage keeps the old", func(t *testing.T) {
+		id, wk := h.worker("wme")
+		q := "?usage_week=42&usage_5h=17&usage_read_at=" + url.QueryEscape(read.Format(time.RFC3339))
+		if r, _ := wk.Do(http.MethodGet, "/api/worker/me"+q, nil); r.Status != http.StatusOK {
+			t.Fatal(r)
+		}
+		check := func() {
+			t.Helper()
+			row := usageRow(t, h.get("/workers/"+itoa(id)).Body.String())
+			if !strings.Contains(row, "42% weekly") || !strings.Contains(row, h.shown(read)) {
+				t.Fatalf("row: %q", row)
+			}
+		}
+		check()
+		wk.Me()
+		wk.Do(http.MethodPost, "/api/worker/claim", map[string]any{"kinds": []string{"write"}})
+		check()
+		wk.Do(http.MethodPost, "/api/worker/claim", map[string]any{"kinds": []string{"test"}, "usage": map[string]any{"week": 99, "five_hour": 99, "read_at": read.Format(time.RFC3339)}})
+		check()
+	})
+
+	t.Run("reason stored by me, cleared by a claim, hidden when passed", func(t *testing.T) {
+		id, wk := h.worker("wreason")
+		path := "/workers/" + itoa(id)
+		until := testStart.Add(2 * time.Hour)
+		q := "?reason=" + url.QueryEscape("the 5-hour cap of 70%") + "&until=" + url.QueryEscape(until.Format(time.RFC3339))
+		if r, _ := wk.Do(http.MethodGet, "/api/worker/me"+q, nil); r.Status != http.StatusOK {
+			t.Fatal(r)
+		}
+		for _, p := range []string{path, "/workers"} {
+			page := h.get(p).Body.String()
+			if !strings.Contains(page, "the 5-hour cap of 70%") || !strings.Contains(page, h.shown(until)) {
+				t.Fatalf("%s lacks reason: %s", p, page)
+			}
+		}
+		if !strings.Contains(h.get(path).Body.String(), "Holds back") {
+			t.Fatal("no Holds back row")
+		}
+		wk.Me()
+		if !strings.Contains(h.get(path).Body.String(), "Holds back") {
+			t.Fatal("me without reason cleared it")
+		}
+		// A test-only claim changes nothing.
+		wk.Do(http.MethodPost, "/api/worker/claim", map[string]any{"kinds": []string{"test"}})
+		if !strings.Contains(h.get(path).Body.String(), "Holds back") {
+			t.Fatal("test-only claim cleared it")
+		}
+		h.clk.Advance(3 * time.Hour)
+		for _, p := range []string{path, "/workers"} {
+			if page := h.get(p).Body.String(); strings.Contains(page, "the 5-hour cap of 70%") || strings.Contains(page, "Holds back") {
+				t.Fatalf("%s shows a passed reason", p)
+			}
+		}
+		h.clk.Advance(-3 * time.Hour)
+		wk.Do(http.MethodPost, "/api/worker/claim", map[string]any{"kinds": []string{"write"}})
+		if page := h.get(path).Body.String(); strings.Contains(page, "Holds back") {
+			t.Fatal("claim did not clear the reason")
+		}
+	})
+
+	t.Run("refused values store nothing", func(t *testing.T) {
+		id, wk := h.worker("wbad")
+		ok := read.Format(time.RFC3339)
+		bodies := []map[string]any{
+			{"week": 1, "read_at": ok},
+			{"week": 1, "five_hour": 2},
+			{"week": -1, "five_hour": 2, "read_at": ok},
+			{"week": 1.5, "five_hour": 2, "read_at": ok},
+			{"week": 1, "five_hour": 2, "read_at": "yesterday"},
+		}
+		for _, b := range bodies {
+			if r, _ := wk.Do(http.MethodPost, "/api/worker/claim", map[string]any{"kinds": []string{"write"}, "usage": b}); r.Status != http.StatusBadRequest {
+				t.Fatalf("claim %v: %v", b, r)
+			}
+		}
+		for _, q := range []string{
+			"usage_week=1&usage_5h=2", "usage_week=1&usage_5h=x&usage_read_at=" + url.QueryEscape(ok),
+			"usage_week=-1&usage_5h=2&usage_read_at=" + url.QueryEscape(ok), "usage_week=1.5&usage_5h=2&usage_read_at=" + url.QueryEscape(ok),
+			"usage_week=1&usage_5h=2&usage_read_at=nope", "reason=x&until=nope",
+		} {
+			if r, _ := wk.Do(http.MethodGet, "/api/worker/me?"+q, nil); r.Status != http.StatusBadRequest {
+				t.Fatalf("me %s: %v", q, r)
+			}
+		}
+		page := h.get("/workers/" + itoa(id)).Body.String()
+		if !strings.Contains(usageRow(t, page), "not yet known") || strings.Contains(page, "Holds back") {
+			t.Fatal("something was stored")
+		}
+		// Over 100 is accepted.
+		if r, _ := wk.Do(http.MethodGet, "/api/worker/me?usage_week=120&usage_5h=2&usage_read_at="+url.QueryEscape(ok), nil); r.Status != http.StatusOK {
+			t.Fatal(r)
+		}
+	})
+}

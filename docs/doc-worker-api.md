@@ -34,8 +34,8 @@ sequenceDiagram
 
 | Call | Body | Success |
 |---|---|---|
-| `GET /me` | none | `{id, name, capabilities, project_ids, limits}`; `limits` is `{pace_ahead, cap_week, cap_5h}` |
-| `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…", "capabilities": [...], "recipes": [project ids], "version": "0.6.0"}`, all optional | 200 claim, or 204 no task |
+| `GET /me` | none, or the query parameters below | `{id, name, capabilities, project_ids, limits}`; `limits` is `{pace_ahead, cap_week, cap_5h}` |
+| `POST /claim` | `{"wait_seconds": 0-30, "kinds": [...], "reason": "…", "until": "…", "usage": {"week": 42, "five_hour": 17, "read_at": "…"}, "capabilities": [...], "recipes": [project ids], "version": "0.6.0"}`, all optional | 200 claim, or 204 no task |
 | `POST /runs/{run_id}/renew` | none | `{run_id, lease_end, comments}`; `comments` are those added since the claim or last renewal, always empty outside build runs |
 | `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers, new_task_ids}` |
 | `POST /runs/{run_id}/give-back` | give back | `{accepted, run_id, task_state: "ready"}` |
@@ -54,6 +54,11 @@ sequenceDiagram
 - List `merge` only if you merge. A split or check after a send back reads the epic branch (`start_from`), so it goes only to a claim that lists `merge`.
 - `release` comes first, then `merge`, then `review`. A review goes only to a claim that lists `review`, and only while its epic is `active`. A release goes only to a worker whose `recipes` holds the project, also in a writing session. At most one merge per project runs at a time.
 - `version` is shown on the worker's page.
+
+## Usage and why you hold back
+
+- `usage` (claim) or `usage_week`, `usage_5h`, `usage_read_at` (query of `GET /me`): the last read use in whole percent (0 or more; over 100 is accepted) and when. All three parts are needed, else `400 invalid` and nothing is stored. Left out, the stored usage stays; a worker that never sent it shows "not yet known".
+- `GET /me` also takes `reason` and `until` (RFC 3339), for a worker that makes no claims in a pause. `/me` without a reason changes nothing; only a claim clears the reason. A reason whose `until` has passed is not shown.
 - A 0.2.0 worker asks only for `write`, `plan`, `split` and `check`, so it never gets `build`.
 - A 0.4.0 worker never asks for `test`, `triage` or `fix`, so it never gets them.
 - `test` goes only to the project's test worker. Test, triage and fix claims and reports: see the tests doc in this folder.

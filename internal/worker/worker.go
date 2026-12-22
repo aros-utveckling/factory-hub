@@ -214,7 +214,7 @@ const mergePoll = 30 * time.Second
 // ends.
 func (w *Worker) mergeInPause(ctx context.Context, pz pause) {
 	if w.mayMerge() || w.recipes != nil {
-		ask := claimAsk{Kinds: []string{"merge"}, Reason: pz.Reason, Until: pz.Until}
+		ask := claimAsk{Kinds: []string{"merge"}, Reason: pz.Reason, Until: pz.Until, Usage: w.usageReport()}
 		if !w.mayMerge() {
 			ask.Kinds = nil
 		}

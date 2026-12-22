@@ -14,7 +14,7 @@ import (
 )
 
 // schemaVersion is the newest migration's number.
-const schemaVersion = 10
+const schemaVersion = 11
 
 // testdata/hub-0.1.0.sql is a dump of a database made by the released
 // 0.1.0 store code: project "game", R1 approved, R2 a draft, worker
@@ -88,6 +88,15 @@ func TestA24UpgradeFrom010(t *testing.T) {
 	s.DB().QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version)
 	if version != schemaVersion {
 		t.Errorf("schema version %d, want %d", version, schemaVersion)
+	}
+	ws, err := s.Workers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range ws {
+		if w.UsageWeek != nil || w.Usage5h != nil || w.UsageReadAt != "" {
+			t.Errorf("worker %s has usage after upgrade: %+v", w.Name, w)
+		}
 	}
 
 	reqs, err := s.Requirements(1)

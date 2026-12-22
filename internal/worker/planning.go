@@ -675,6 +675,7 @@ func (w *Worker) claimAsk() claimAsk {
 		ask.Kinds = append([]string{"release"}, ask.Kinds...)
 		ask.Recipes = ids
 	}
+	ask.Usage = w.usageReport()
 	return ask
 }
 

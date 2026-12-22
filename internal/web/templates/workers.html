@@ -10,7 +10,7 @@
         <td data-label="Last contact" class="num">{{if .LastContactAt}}{{when .LastContactAt}}{{else}}never{{end}}</td>
         <td data-label="Current task">{{if .Status.CurrentTaskID}}<a href="/tasks/{{.Status.CurrentTaskID}}">#{{.Status.CurrentTaskID}} {{.Status.CurrentTaskKind}}</a>{{else}}<span class="muted">none</span>{{end}}</td>
         <td data-label="Writing session">{{if .Status.SessionID}}<a href="/sessions/{{.Status.SessionID}}">allocated</a>{{else}}<span class="muted">no</span>{{end}}</td>
-        <td data-label="Takes">{{if .ClaimKinds}}{{.ClaimKinds}}{{else if .LastContactAt}}write{{end}}{{if .KindsReason}}<div class="muted">{{.KindsReason}}{{if .KindsUntil}} · until {{when .KindsUntil}}{{end}}</div>{{end}}</td>
+        <td data-label="Takes">{{if .ClaimKinds}}{{.ClaimKinds}}{{else if .LastContactAt}}write{{end}}{{if holds .Worker}}<div class="muted">{{.KindsReason}}{{if .KindsUntil}} · until {{when .KindsUntil}}{{end}}</div>{{end}}</td>
         <td data-label="Capabilities">{{range .Capabilities}}<span class="chip">{{.}}</span> {{end}}</td></tr>
     {{end}}</tbody>
   </table></div>

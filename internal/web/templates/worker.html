@@ -16,7 +16,9 @@
     <dt>Current task</dt><dd>{{if .Status.CurrentTaskID}}<a href="/tasks/{{.Status.CurrentTaskID}}">#{{.Status.CurrentTaskID}} {{.Status.CurrentTaskKind}}</a>{{else}}none{{end}}</dd>
     <dt>Writing session</dt><dd>{{if .Status.SessionID}}<a href="/sessions/{{.Status.SessionID}}">allocated</a>{{else}}not allocated{{end}}</dd>
     <dt>Version</dt><dd>{{if $w.Version}}{{$w.Version}}{{else}}<span class="muted">not yet known</span>{{end}}</dd>
-    <dt>Takes</dt><dd>{{if $w.ClaimKinds}}{{$w.ClaimKinds}}{{else if $w.LastContactAt}}write{{else}}<span class="muted">not yet known</span>{{end}}{{if $w.KindsReason}}<div class="muted">{{$w.KindsReason}}{{if $w.KindsUntil}} · until {{when $w.KindsUntil}}{{end}}</div>{{end}}</dd>
+    <dt>Takes</dt><dd>{{if $w.ClaimKinds}}{{$w.ClaimKinds}}{{else if $w.LastContactAt}}write{{else}}<span class="muted">not yet known</span>{{end}}</dd>
+    <dt>Usage</dt><dd>{{if $w.UsageReadAt}}{{$w.UsageWeek}}% weekly · {{$w.Usage5h}}% for 5 hours · read {{when $w.UsageReadAt}}{{else}}<span class="muted">not yet known</span>{{end}}</dd>
+    {{if holds $w}}<dt>Holds back</dt><dd>{{$w.KindsReason}}{{if $w.KindsUntil}} · until {{when $w.KindsUntil}}{{end}}</dd>{{end}}
   </dl>
 </div></div>
 <form method="post" action="/workers/{{$w.ID}}/access">
