@@ -69,3 +69,7 @@ A bad report is refused whole with `problems`; the task stays `running`.
 ## Worker prompts
 
 The worker gives Claude the latest breakdown in full, and only findings and answers from earlier versions, to save usage. After a send back it says the earlier breakdowns are built and on the epic branch, so the new one covers only the feedback.
+
+## Diagrams in the plan prompt
+
+The worker adds a section to the plan prompt: diagrams with captions are optional and help for a flow, a structure or a page layout, not for decoration; they should be readable and match the epic's text. Only a worker with a working box also offers drawings (`html`, `svg`).

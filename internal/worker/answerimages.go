@@ -47,6 +47,9 @@ type reportImage struct {
 // returns problems for Claude to correct. over is true when the run's
 // context ended: the run is given back and no report is sent.
 func (w *Worker) attachImages(ctx context.Context, p *pending, dir string, res claudeResult, rep json.RawMessage) (json.RawMessage, []string, bool) {
+	if p.Kind == "plan" {
+		return w.attachPlanImages(ctx, p, dir, res, rep)
+	}
 	if p.Kind != "write" && p.Kind != "" {
 		return rep, nil, false
 	}

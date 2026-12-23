@@ -43,6 +43,8 @@ type drawJob struct {
 	Caption string
 	Page    string
 	W, H    int
+	// Label names the image in a problem when "image N" is not enough.
+	Label string
 }
 
 // drawBox returns the project's box if this worker can render drawings for
@@ -59,6 +61,9 @@ func (w *Worker) drawBox(p *pending) *ProjectBox {
 // argKind is the kind for claudeArgs: write runs of a worker that can
 // render drawings get the schema that offers them.
 func (w *Worker) argKind(p *pending) string {
+	if p.Kind == "plan" && w.drawBox(p) != nil {
+		return planDrawKind
+	}
 	if (p.Kind == "write" || p.Kind == "") && w.drawBox(p) != nil {
 		return drawKind
 	}
@@ -167,7 +172,11 @@ func (w *Worker) renderDrawings(ctx context.Context, runID int64, pb *ProjectBox
 		jobs[i].N = i + 1
 	}
 	problem := func(j drawJob, why string) string {
-		return fmt.Sprintf("image %d: the drawing could not be rendered: %s. You can answer without this drawing, or give a corrected one.", j.Index+1, why)
+		l := fmt.Sprintf("image %d", j.Index+1)
+		if j.Label != "" {
+			l = j.Label
+		}
+		return fmt.Sprintf("%s: the drawing could not be rendered: %s. You can answer without this drawing, or give a corrected one.", l, why)
 	}
 	failAll := func(why string) (map[int][]byte, []string) {
 		var ps []string

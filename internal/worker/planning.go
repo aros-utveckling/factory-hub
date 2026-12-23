@@ -106,15 +106,17 @@ type ClaimFinding struct {
 
 // PlanEpic is a proposed epic in a plan answer.
 type PlanEpic struct {
-	Key            string   `json:"key"`
-	Title          string   `json:"title"`
-	Goal           string   `json:"goal"`
-	Criteria       string   `json:"criteria"`
-	TestNote       string   `json:"test_note"`
-	Priority       int      `json:"priority"`
-	Requirements   []int64  `json:"requirements"`
-	DependsOn      []string `json:"depends_on"`
-	DependsOnEpics []int64  `json:"depends_on_epics,omitempty"`
+	// Images are diagrams with captions (planimages.go); optional.
+	Images         []AnswerImage `json:"images,omitempty"`
+	Key            string        `json:"key"`
+	Title          string        `json:"title"`
+	Goal           string        `json:"goal"`
+	Criteria       string        `json:"criteria"`
+	TestNote       string        `json:"test_note"`
+	Priority       int           `json:"priority"`
+	Requirements   []int64       `json:"requirements"`
+	DependsOn      []string      `json:"depends_on"`
+	DependsOnEpics []int64       `json:"depends_on_epics,omitempty"`
 }
 
 // NotCovered says why a requirement to plan has no epic.
@@ -176,7 +178,7 @@ type checkResult struct {
 	Verdicts []Verdict `json:"verdicts"`
 }
 
-const planSchema = `{"type":"object","additionalProperties":false,"required":["summary","epics","not_covered"],"properties":{` +
+const planSchemaA = `{"type":"object","additionalProperties":false,"required":["summary","epics","not_covered"],"properties":{` +
 	`"summary":{"type":"string","description":"One line for the log: what you planned."},` +
 	`"epics":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","title","goal","criteria","test_note","priority","requirements","depends_on"],"properties":{` +
 	`"key":{"type":"string","description":"E1, E2, ... so other epics here can depend on it."},` +
@@ -187,7 +189,8 @@ const planSchema = `{"type":"object","additionalProperties":false,"required":["s
 	`"priority":{"type":"integer","minimum":1,"maximum":5},` +
 	`"requirements":{"type":"array","items":{"type":"integer"},"description":"Numbers of the requirements it fulfils."},` +
 	`"depends_on":{"type":"array","items":{"type":"string"},"description":"Keys of epics in this answer that must be done first."},` +
-	`"depends_on_epics":{"type":"array","items":{"type":"integer"},"description":"Numbers of existing epics that must be done first."}}}},` +
+	`"depends_on_epics":{"type":"array","items":{"type":"integer"},"description":"Numbers of existing epics that must be done first."}`
+const planSchemaB = `}}},` +
 	`"not_covered":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["requirement","reason"],"properties":{` +
 	`"requirement":{"type":"integer"},"reason":{"type":"string","description":"Why no epic covers it, for example what is unclear."}}}}}}`
 
@@ -325,10 +328,12 @@ var kinds = map[string]kindSpec{
 	// hub and AIKinds keep the kind write.
 	drawKind: {writeRole, answerDrawSchema, writePrompt, buildWrite},
 	"plan":   {planRole, planSchema, planPrompt, buildPlan},
-	"split":  {splitRole, splitSchema, splitPrompt, buildSplit},
-	"check":  {checkRole, checkSchema, checkPrompt, buildCheck},
-	"triage": {triageRole, triageSchema, triagePrompt, buildTriage},
-	"review": {reviewRole, reviewSchema, reviewPrompt, buildReview},
+	// planDrawKind is for the command line only, like drawKind.
+	planDrawKind: {planRole, planDrawSchema, planPrompt, buildPlan},
+	"split":      {splitRole, splitSchema, splitPrompt, buildSplit},
+	"check":      {checkRole, checkSchema, checkPrompt, buildCheck},
+	"triage":     {triageRole, triageSchema, triagePrompt, buildTriage},
+	"review":     {reviewRole, reviewSchema, reviewPrompt, buildReview},
 }
 
 // AIKinds are the kinds this worker can run, in the order it asks.
@@ -570,7 +575,7 @@ func buildPlan(output json.RawMessage) (report, []string) {
 	if len(p) > 0 {
 		return report{}, p
 	}
-	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Planned."), Epics: a.Epics, NotCovered: a.NotCovered}, nil
+	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Planned."), Epics: reportEpics(a.Epics), NotCovered: a.NotCovered}, nil
 }
 
 func buildSplit(output json.RawMessage) (report, []string) {

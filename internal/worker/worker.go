@@ -322,6 +322,12 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 			prompt += "\n# Protected files\n\nThe human keeps two lists of protected paths for this project.\n" + rules
 		}
 	}
+	if c.Kind == "plan" {
+		prompt += planImageAdvice
+		if w.drawBox(p) != nil {
+			prompt += planDrawAdvice
+		}
+	}
 	if c.Kind == "write" {
 		prompt += imageReplyAdvice
 		if w.drawBox(p) != nil {
@@ -840,7 +846,7 @@ type report struct {
 	Images  []reportImage `json:"images,omitempty"`
 	Choice  *Choice       `json:"choice,omitempty"`
 	// plan
-	Epics      []PlanEpic   `json:"epics,omitempty"`
+	Epics      []reportEpic `json:"epics,omitempty"`
 	NotCovered []NotCovered `json:"not_covered,omitempty"`
 	// split
 	Approach string         `json:"approach,omitempty"`
