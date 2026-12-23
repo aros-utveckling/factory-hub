@@ -178,20 +178,37 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 	var im Image
 	switch task.Kind {
 	case KindSplit, KindCheck, KindBuild:
-		im, err = scanImage(s.db.QueryRow(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
-			JOIN epic_event_images eei ON eei.image_id = i.id JOIN epic_events ev ON ev.id = eei.event_id
-			WHERE ev.epic_id = ? AND i.id = ?`, task.EpicID, imageID))
+		im, err = scanImage(s.db.QueryRow(plainImage+`WHERE i.id = ?1 AND (
+			EXISTS (SELECT 1 FROM epic_event_images eei JOIN epic_events ev ON ev.id = eei.event_id WHERE eei.image_id = i.id AND ev.epic_id = ?2)
+			OR EXISTS (SELECT 1 FROM requirement_images ri JOIN epic_requirements er ON er.version_id = ri.version_id WHERE ri.image_id = i.id AND er.epic_id = ?2))`, imageID, task.EpicID))
+	case KindReview:
+		im, err = scanImage(s.db.QueryRow(`SELECT DISTINCT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN requirement_images ri ON ri.image_id = i.id JOIN epic_requirements er ON er.version_id = ri.version_id
+			WHERE er.epic_id = ? AND i.id = ?`, task.EpicID, imageID))
+	case KindPlan:
+		im, err = scanImage(s.db.QueryRow(`SELECT DISTINCT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN requirement_images ri ON ri.image_id = i.id JOIN run_versions rv ON rv.version_id = ri.version_id
+			WHERE rv.run_id = ? AND i.id = ?`, runID, imageID))
 	default:
 		im, err = scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
 			JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
 			JOIN tasks t ON t.session_id = m.session_id
 			WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
 	}
+	if err == sql.ErrNoRows && task.Kind == KindWrite {
+		// A write run also gets the pictures on the project's requirements.
+		im, err = scanImage(s.db.QueryRow(`SELECT DISTINCT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN requirement_images ri ON ri.image_id = i.id JOIN requirement_versions v ON v.id = ri.version_id
+			JOIN requirements r ON r.id = v.requirement_id JOIN tasks t ON t.project_id = r.project_id
+			WHERE t.id = ? AND i.id = ?`, run.TaskID, imageID))
+	}
 	if err == sql.ErrNoRows {
 		return im, ErrNotFound
 	}
 	return im, err
 }
+
+const plainImage = `SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i `
 
 // insertMessageImages adds image rows and links them to a message in order.
 // It returns the new image IDs in order.
