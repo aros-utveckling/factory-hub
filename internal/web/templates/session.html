@@ -15,9 +15,11 @@
 {{template "problems" .Problems}}
 {{template "session-live" .SessionView}}
 {{if $s.Open}}
-<form class="card session-send" method="post" action="/sessions/{{$s.ID}}/messages" hx-post="/sessions/{{$s.ID}}/messages" hx-target="#live" hx-swap="outerHTML" hx-on::after-request="if(event.detail.successful) this.reset()">
-  <div class="card__body"><textarea class="input" name="text" rows="3" placeholder="Write to the worker…" aria-label="Message"></textarea></div>
-  <div class="card__foot"><button class="btn btn--primary" type="submit">Send</button></div>
+<div id="send-problems" aria-live="polite"></div>
+<form class="card session-send" method="post" enctype="multipart/form-data" action="/sessions/{{$s.ID}}/messages" hx-post="/sessions/{{$s.ID}}/messages" hx-encoding="multipart/form-data" hx-target="#live" hx-swap="outerHTML" hx-indicator="#sending" hx-disabled-elt="find button" hx-on::after-request="if (event.detail.successful &amp;&amp; !event.detail.xhr.getResponseHeader('X-Send-Refused')) { this.reset(); document.getElementById('send-problems').innerHTML = '' }">
+  <div class="card__body"><textarea class="input" name="text" rows="3" placeholder="Write to the worker…" aria-label="Message">{{.Text}}</textarea>
+    <p><label>Pictures (PNG, JPEG, WebP or GIF; 10 MB each, 10 at most) <input type="file" name="images" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label></p></div>
+  <div class="card__foot"><button class="btn btn--primary" type="submit">Send</button> <span id="sending" class="htmx-indicator muted">Sending…</span></div>
 </form>
 {{end}}
 {{end}}
@@ -38,7 +40,7 @@
   <div class="card">
     <div class="card__head"><h2>Conversation</h2></div>
     <div class="card__body conversation">
-      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{when .At}}{{if not .Received}} · not yet received{{end}}</div><div class="pre">{{.Text}}</div></div>{{else}}<p class="muted">No messages yet.</p>{{end}}
+      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{when .At}}{{if not .Received}} · not yet received{{end}}</div>{{if .Text}}<div class="pre">{{.Text}}</div>{{end}}{{if .Images}}<div class="msg__images">{{range .Images}}<a href="/sessions/{{$.Session.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/sessions/{{$.Session.ID}}/images/{{.ID}}" alt="{{.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{end}}</div>{{end}}</div>{{else}}<p class="muted">No messages yet.</p>{{end}}
     </div>
   </div>
   <div class="card">

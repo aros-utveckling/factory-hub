@@ -27,6 +27,8 @@ func (s *Server) funcs() template.FuncMap {
 	f["hasID"] = func(list []int64, v int64) bool { return slices.Contains(list, v) }
 	f["workerActor"] = store.WorkerActor
 	f["holds"] = s.store.HoldsBack
+	f["imgW"] = func(im store.Image) int { w, _ := fitImage(im.Width, im.Height); return w }
+	f["imgH"] = func(im store.Image) int { _, h := fitImage(im.Width, im.Height); return h }
 	f["when"] = func(v string) string {
 		if t := store.ParseTime(v); !t.IsZero() {
 			return t.In(s.loc.Load()).Format("2006-01-02 15:04 MST")

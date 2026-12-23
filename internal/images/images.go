@@ -100,6 +100,12 @@ func NewDefault(dataDir string) (*Folder, error) {
 	return f, nil
 }
 
+// SetLimits sets the time limit of a read and of a write. Call it before the
+// folder is used; it is meant for tests.
+func (f *Folder) SetLimits(read, write time.Duration) {
+	f.readLimit, f.writeLimit = read, write
+}
+
 // Dir returns the folder's path.
 func (f *Folder) Dir() string {
 	if f == nil {

@@ -42,6 +42,9 @@ type Server struct {
 	sessions *sessionStore
 	waiters  *waiters
 
+	// uploadLimit is the most bytes one upload may hold (tests lower it).
+	uploadLimit int64
+
 	// stopping is closed when shutdown starts, so waiting claims end at
 	// once instead of holding the server open.
 	stopping chan struct{}
@@ -80,6 +83,7 @@ func New(cfg Config, st *store.Store) *Server {
 		store:    st,
 		sessions: newSessionStore(),
 		waiters:  newWaiters(),
+		uploadLimit: maxUploadBytes,
 		stopping: make(chan struct{}),
 	}
 	loc, err := st.TimeZone()
@@ -204,6 +208,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("GET /sessions/{session}", s.handleSession)
 	ui("GET /sessions/{session}/live", s.handleSessionLive)
 	ui("POST /sessions/{session}/messages", s.handleSessionMessage)
+	ui("GET /sessions/{session}/images/{image}", s.handleSessionImage)
 	ui("POST /sessions/{session}/close", s.sessionAction(s.closeSession))
 	ui("POST /sessions/{session}/reopen", s.sessionAction(s.reopenSession))
 	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))
