@@ -47,7 +47,7 @@ type SessionView struct {
 	Choices []choiceForm
 	// Unanswered are the IDs of all unanswered choices, open session or not.
 	Unanswered []int64
-	Stamp     string
+	Stamp      string
 }
 
 type sessionData struct {
@@ -65,6 +65,7 @@ type draftView struct {
 	TitleChanged    bool
 	TextChanged     bool
 	PriorityChanged bool
+	PicturesChanged bool // the pictures differ from the approved version's: image, order or caption
 	Tests           []testDiff
 }
 
@@ -75,6 +76,19 @@ type testDiff struct {
 	Status string // new, removed, changed or same
 }
 
+// picturesDiffer says whether two lists differ in image, order or caption.
+func picturesDiffer(a, b []store.Image) bool {
+	if len(a) != len(b) {
+		return true
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].Caption != b[i].Caption {
+			return true
+		}
+	}
+	return false
+}
+
 func compareDraft(r store.Requirement) draftView {
 	d := draftView{Number: r.Number, Draft: *r.Draft, Approved: r.Approved}
 	old := map[int64]*store.Test{}
@@ -82,6 +96,7 @@ func compareDraft(r store.Requirement) draftView {
 		d.TitleChanged = a.Title != d.Draft.Title
 		d.TextChanged = a.Text != d.Draft.Text
 		d.PriorityChanged = a.Priority != d.Draft.Priority
+		d.PicturesChanged = picturesDiffer(a.Pictures, d.Draft.Pictures)
 		for i := range a.Tests {
 			old[a.Tests[i].Number] = &a.Tests[i]
 		}
@@ -306,4 +321,12 @@ func (s *Server) reopenSession(sessionID, workerID int64, _ string) error {
 
 func (s *Server) moveSession(sessionID, workerID int64, who string) error {
 	return s.store.MoveSession(sessionID, workerID, who)
+}
+
+// draftPics is one side of a draft's pictures on the session page. Mark is
+// "old" or "new" when the pictures differ from the approved version's.
+type draftPics struct {
+	Project, Number int64
+	Pics            []store.Image
+	Mark            string
 }
