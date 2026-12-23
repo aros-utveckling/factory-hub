@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aros-utveckling/factory-hub/internal/images"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 	"github.com/aros-utveckling/factory-hub/internal/version"
 	"github.com/aros-utveckling/house-auth-client"
@@ -25,12 +26,13 @@ import (
 // Config holds the environment this server needs, mirroring the env vars
 // wired up in cmd/factory-hub/main.go.
 type Config struct {
-	Addr            string // listen address, e.g. ":8080"
-	AuthURL         string // homeauth base URL, e.g. https://auth.kallsaby.se
-	ServiceKey      string // this service's homeauth service_key
-	ServiceSecret   string // this service's homeauth service secret
-	RedirectURI     string // OIDC callback registered with homeauth
-	InsecureCookies bool   // drop the Secure cookie flag (plain-HTTP local dev only)
+	Addr            string         // listen address, e.g. ":8080"
+	AuthURL         string         // homeauth base URL, e.g. https://auth.kallsaby.se
+	ServiceKey      string         // this service's homeauth service_key
+	ServiceSecret   string         // this service's homeauth service secret
+	RedirectURI     string         // OIDC callback registered with homeauth
+	InsecureCookies bool           // drop the Secure cookie flag (plain-HTTP local dev only)
+	Images          *images.Folder // the image folder; nil means always unavailable
 }
 
 type Server struct {
