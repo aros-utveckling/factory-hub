@@ -881,6 +881,11 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				return err
 			}
 		}
+		if rep.Outcome == OutcomeSuccess && (task.Kind == KindWrite || task.Kind == KindPlan) {
+			if err := applyAutoSteps(tx, task.ProjectID, limits.RoundLimit, ts(now)); err != nil {
+				return err
+			}
+		}
 		if err := tx.QueryRow(`SELECT state FROM tasks WHERE id = ?`, task.ID).Scan(&a.TaskState); err != nil {
 			return err
 		}

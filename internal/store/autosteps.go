@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 // Keys of the steps that can run without the human (R45).
@@ -121,6 +122,10 @@ func (s *Store) SetAutoSteps(projectID int64, steps []string, who string) error 
 		}
 		want[k] = true
 	}
+	limits, err := s.Limits()
+	if err != nil {
+		return err
+	}
 	return s.write(func(tx *sql.Tx) error {
 		var one int
 		if err := tx.QueryRow(`SELECT 1 FROM projects WHERE id = ?`, projectID).Scan(&one); err == sql.ErrNoRows {
@@ -150,6 +155,56 @@ func (s *Store) SetAutoSteps(projectID int64, steps []string, who string) error 
 				return err
 			}
 		}
-		return nil
+		return applyAutoSteps(tx, projectID, limits.RoundLimit, now)
 	})
+}
+
+func isWorkerActor(a string) bool { return strings.HasPrefix(a, "worker:") }
+
+// applyAutoSteps does what the project's ticks allow for what is waiting:
+// approve worker drafts, then proposed epics. It is safe to repeat.
+func applyAutoSteps(tx *sql.Tx, projectID int64, roundLimit int, now string) error {
+	steps, err := autoSteps(tx, projectID)
+	if err != nil {
+		return err
+	}
+	on := map[string]bool{}
+	for _, st := range steps {
+		on[st.Key] = st.On
+	}
+	if on[StepApproveDrafts] {
+		reqs, err := loadRequirements(tx, projectID, 0)
+		if err != nil {
+			return err
+		}
+		for _, r := range reqs {
+			d := r.Draft
+			if d == nil || len(d.Tests) == 0 || !isWorkerActor(d.CreatedBy) || !isWorkerActor(d.UpdatedBy) {
+				continue
+			}
+			if err := approveDraftTx(tx, r, SettingActor, now); err != nil {
+				return err
+			}
+		}
+	}
+	if on[StepApproveEpics] {
+		epics, err := loadEpics(tx, projectID, 0)
+		if err != nil {
+			return err
+		}
+		approved := false
+		for _, e := range epics {
+			if e.State != EpicProposed {
+				continue
+			}
+			if err := approveEpicTx(tx, e, roundLimit, SettingActor, now); err != nil {
+				return err
+			}
+			approved = true
+		}
+		if approved {
+			return refreshReadiness(tx, projectID, ServerActor, now)
+		}
+	}
+	return nil
 }

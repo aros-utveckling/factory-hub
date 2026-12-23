@@ -581,20 +581,25 @@ func (s *Store) ApproveDraft(projectID, number int64, who string) error {
 		if len(r.Draft.Tests) == 0 {
 			return &ValidationError{Problems: []string{fmt.Sprintf("R%d needs at least one test before it can be approved", number)}}
 		}
-		now := ts(s.Now())
-		if r.Approved != nil {
-			if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'replaced' WHERE id = ?`, r.Approved.ID); err != nil {
-				return err
-			}
-			if err := addRequirementEvent(tx, r.ID, r.Approved.ID, "replaced", now, ServerActor); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'approved' WHERE id = ?`, r.Draft.ID); err != nil {
+		return approveDraftTx(tx, r, who, ts(s.Now()))
+	})
+}
+
+// approveDraftTx approves r's draft, which must exist and have a test. The
+// approved version it replaces becomes "replaced".
+func approveDraftTx(tx *sql.Tx, r Requirement, who, now string) error {
+	if r.Approved != nil {
+		if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'replaced' WHERE id = ?`, r.Approved.ID); err != nil {
 			return err
 		}
-		return addRequirementEvent(tx, r.ID, r.Draft.ID, "approved", now, who)
-	})
+		if err := addRequirementEvent(tx, r.ID, r.Approved.ID, "replaced", now, ServerActor); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'approved' WHERE id = ?`, r.Draft.ID); err != nil {
+		return err
+	}
+	return addRequirementEvent(tx, r.ID, r.Draft.ID, "approved", now, who)
 }
 
 // DiscardDraft discards a requirement's draft.

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/clock"
+	"github.com/aros-utveckling/factory-hub/internal/fakeworker"
+	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
 var allSixSteps = []string{"approve_drafts", "start_planning", "approve_epics", "accept_epics", "approve_protected", "release"}
@@ -164,4 +166,91 @@ func TestAutoSteps(t *testing.T) {
 			t.Fatalf("ticks: %v", on)
 		}
 	})
+}
+
+func TestAutoStepsActing(t *testing.T) {
+	t.Run("T150: a saved tick applies to what is waiting", func(t *testing.T) {
+		h := newPlanSetup(t, 1)
+		h.propose(epicFor("First", 1))
+		es := h.epics()
+		if len(es) != 1 || es[0].State != store.EpicProposed {
+			t.Fatalf("epics: %+v", es)
+		}
+		h.mustPost("/projects/"+itoa(h.pid)+"/automatic-steps", url.Values{"step": {"approve_epics"}})
+		e := h.epic(es[0].ID)
+		if e.State == store.EpicProposed {
+			t.Fatalf("epic is still %s", e.State)
+		}
+		if tasks := h.tasksOf(e.ID, store.KindSplit); len(tasks) != 1 {
+			t.Fatalf("%d split tasks", len(tasks))
+		}
+		evs, _ := h.st.EpicEvents(e.ID)
+		if evs[len(evs)-1].Who != store.SettingActor && evs[0].Who != store.SettingActor {
+			t.Fatalf("events %+v", evs)
+		}
+		page := h.get("/epics/" + itoa(e.ID)).Body.String()
+		if !strings.Contains(page, "project setting") {
+			t.Error("the epic page does not show the project setting")
+		}
+		st := h.tasksOf(e.ID, store.KindSplit)[0]
+		if p := h.get("/tasks/" + itoa(st.ID)).Body.String(); !strings.Contains(p, "project setting") {
+			t.Error("the task page does not show the project setting")
+		}
+		// Unticking undoes nothing.
+		h.mustPost("/projects/"+itoa(h.pid)+"/automatic-steps", url.Values{})
+		if h.epic(e.ID).State == store.EpicProposed {
+			t.Error("unticking undid the approval")
+		}
+	})
+
+	t.Run("T150: another project's proposed epic stays proposed", func(t *testing.T) {
+		a := newPlanSetup(t, 1)
+		b := a.project("b")
+		wid, wk := a.worker("W2", b)
+		_ = wid
+		sb := planSetup{harness: a.harness, pid: b, wk: wk}
+		nb := sb.approve("B req")
+		a.propose(epicFor("First", 1))
+		sb.mustPost("/projects/"+itoa(b)+"/plan", url.Values{"requirement": {itoa(nb)}})
+		c := sb.claim("plan")
+		sb.accepted(c, fakeworker.Report{Outcome: "success", Summary: "planned", Epics: []fakeworker.Epic{epicFor("Second", nb)}})
+		a.mustPost("/projects/"+itoa(a.pid)+"/automatic-steps", url.Values{"step": {"approve_epics"}})
+		bes, _ := a.st.Epics(b)
+		if len(bes) != 1 || bes[0].State != store.EpicProposed {
+			t.Fatalf("other project's epics: %+v", bes)
+		}
+	})
+
+	t.Run("T153: drafts by hand still wait", func(t *testing.T) {
+		h := newHarness(t)
+		p := h.project("p")
+		h.mustPost("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_drafts"}})
+		h.mustPost("/projects/"+itoa(p)+"/requirements", reqForm("Boots", "The app boots.", "3", [5]string{"", "Starts", "Run it", "ready", "automatic"}))
+		if r := h.requirement(p, 1); r.Draft == nil || r.Approved != nil {
+			t.Fatalf("draft by hand: %+v", r)
+		}
+		// Ticking later still leaves it waiting.
+		h.mustPost("/projects/"+itoa(p)+"/automatic-steps", url.Values{})
+		h.mustPost("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_drafts"}})
+		if r := h.requirement(p, 1); r.Draft == nil || r.Approved != nil {
+			t.Fatalf("draft by hand after ticking: %+v", r)
+		}
+	})
+}
+
+func TestAutoStepsRequirementPageShowsSetting(t *testing.T) {
+	h := newHarness(t)
+	p := h.project("p")
+	wid, _ := h.worker("W", p)
+	if _, err := h.st.SaveDraft(p, store.RequirementInput{Title: "W", Text: "t", Priority: 3,
+		Tests: []store.TestInput{{Title: "t", How: "h", Expected: "e", Kind: "automatic"}}}, store.WorkerActor(wid)); err != nil {
+		t.Fatal(err)
+	}
+	h.mustPost("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_drafts"}})
+	if r := h.requirement(p, 1); r.Approved == nil {
+		t.Fatalf("worker draft not approved: %+v", r)
+	}
+	if body := h.get("/projects/" + itoa(p) + "/requirements/1").Body.String(); !strings.Contains(body, "project setting") {
+		t.Error("the requirement page does not show the project setting")
+	}
 }

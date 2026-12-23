@@ -448,17 +448,23 @@ func (s *Store) ApproveEpic(epicID int64, who string) error {
 			return err
 		}
 		now := ts(s.Now())
-		if err := setEpicState(tx, e, EpicApproved, who, "", now, EpicProposed); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE epics SET rounds_allowed = ? WHERE id = ?`, limits.RoundLimit, e.ID); err != nil {
-			return err
-		}
-		if _, err := createEpicTask(tx, KindSplit, e, 1, 0, who, now); err != nil {
+		if err := approveEpicTx(tx, e, limits.RoundLimit, who, now); err != nil {
 			return err
 		}
 		return refreshReadiness(tx, e.ProjectID, who, now)
 	})
+}
+
+// approveEpicTx approves a proposed epic and creates its first split task.
+func approveEpicTx(tx *sql.Tx, e Epic, roundLimit int, who, now string) error {
+	if err := setEpicState(tx, e, EpicApproved, who, "", now, EpicProposed); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE epics SET rounds_allowed = ? WHERE id = ?`, roundLimit, e.ID); err != nil {
+		return err
+	}
+	_, err := createEpicTask(tx, KindSplit, e, 1, 0, who, now)
+	return err
 }
 
 // RejectEpic rejects a proposed epic. Feedback is required (TQ-26).
