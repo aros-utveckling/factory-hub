@@ -137,8 +137,9 @@ func reviewPrompt(c *Claim) string {
 	writeEpic(&b, rv.Epic)
 	b.WriteString("# Requirements\n\n")
 	for _, r := range rv.Requirements {
-		writeRequirement(&b, r)
+		writeRequirementPictures(&b, r, c)
 	}
+	b.WriteString(c.pictureAdvice())
 	b.WriteString("# The tasks that built it\n\n")
 	for _, t := range rv.Tasks {
 		fmt.Fprintf(&b, "## #%d %s (%s)\n\nBrief:\n%s\n\nAcceptance criteria:\n%s\n\nTests:\n%s\n\n", t.TaskID, t.Title, t.State, t.Brief, t.Criteria, t.Tests)

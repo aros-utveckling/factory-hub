@@ -120,6 +120,7 @@ func writePrompt(c *Claim) string {
 				for _, tt := range v.Tests {
 					fmt.Fprintf(&t, "- T%d %s (%s)\n  How: %s\n  Expected: %s\n", tt.Number, tt.Title, tt.Kind, tt.How, tt.Expected)
 				}
+				t.WriteString(c.pictureLines(r.Number, v))
 				parts = append(parts, t.String())
 			}
 			if len(parts) > 0 {
@@ -131,6 +132,7 @@ func writePrompt(c *Claim) string {
 	if shown == 0 {
 		b.WriteString("None yet.\n\n")
 	}
+	b.WriteString(c.pictureAdvice())
 
 	b.WriteString("# Conversation\n\n")
 	if c.Write != nil {

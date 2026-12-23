@@ -137,6 +137,8 @@ type Claim struct {
 	imgs map[imageKey]imageFile
 	// fbImgs is the same for the feedback's images, by feedback number.
 	fbImgs map[imageKey]imageFile
+	// pics is the same for the requirements' reference pictures.
+	pics map[pictureKey]imageFile
 }
 
 // readBranch is the branch a run reads: for split and check the one the
@@ -158,17 +160,10 @@ type WriteClaim struct {
 	SessionID    int64          `json:"session_id"`
 	Messages     []ClaimMessage `json:"messages"`
 	Requirements []struct {
-		Number   int64  `json:"number"`
-		Progress string `json:"progress"`
-		Retired  bool   `json:"retired"`
-		Versions []struct {
-			Version  int    `json:"version"`
-			State    string `json:"state"`
-			Title    string `json:"title"`
-			Text     string `json:"text"`
-			Priority int    `json:"priority"`
-			Tests    []Test `json:"tests"`
-		} `json:"versions"`
+		Number   int64          `json:"number"`
+		Progress string         `json:"progress"`
+		Retired  bool           `json:"retired"`
+		Versions []ClaimVersion `json:"versions"`
 	} `json:"requirements"`
 }
 
