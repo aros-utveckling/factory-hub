@@ -133,11 +133,11 @@ type Claim struct {
 			Progress string `json:"progress"`
 			Retired  bool   `json:"retired"`
 			Versions []struct {
-				Version  int    `json:"version"`
-				State    string `json:"state"`
-				Title    string `json:"title"`
-				Text     string `json:"text"`
-				Priority int    `json:"priority"`
+				Version  int     `json:"version"`
+				State    string  `json:"state"`
+				Title    string  `json:"title"`
+				Text     string  `json:"text"`
+				Priority int     `json:"priority"`
 				Tests    []Test  `json:"tests"`
 				Pictures []Image `json:"pictures"`
 			} `json:"versions"`
