@@ -5,13 +5,14 @@
 {{template "problems" .Problems}}
 <div class="card">
   <div class="card__head"><h2>Epics</h2></div>
+  <div class="card__body">{{template "state-filter" .Filter}}</div>
   {{if .Epics}}<div class="table-wrap"><table class="table table--hover">
     <thead><tr>{{if not .One}}<th>Project</th>{{end}}<th>#</th><th>Title</th><th>State</th><th class="num">Priority</th><th>Progress</th><th>Requirements</th></tr></thead>
     <tbody>{{range .Epics}}<tr>{{if not $.One}}<td data-label="Project">{{.Project.Name}}</td>{{end}}<td data-label="#" class="num"><a href="/epics/{{.ID}}">E{{.Number}}</a></td><td data-label="Title"><a href="/epics/{{.ID}}">{{.Title}}</a></td>
       <td data-label="State">{{template "state" .State}}{{if .Stuck}} <span class="badge badge--danger">stuck</span>{{end}}{{if .AtLimit}} <span class="badge badge--danger">round limit</span>{{end}}</td>
       <td data-label="Priority" class="num">{{.Priority}}</td><td data-label="Progress" class="num">{{.Finished}} of {{.Total}}</td>
       <td data-label="Requirements">{{range .Requirements}}R{{.Number}} {{end}}{{if .RequirementChanged}}<span class="badge badge--warning">requirement changed</span>{{end}}</td></tr>{{end}}</tbody>
-  </table></div>{{else}}<div class="card__body"><p class="muted">No epics yet.</p></div>{{end}}
+  </table></div>{{else}}<div class="card__body"><p class="muted">{{if .AnyEpics}}No epic has a ticked state.{{else}}No epics yet.{{end}}</p></div>{{end}}
   <div class="card__foot">
     {{range .OpenPlans}}<p>Planning{{if not $.One}} ({{.Project.Name}}){{end}}: <a href="/tasks/{{.Task.ID}}">plan task #{{.Task.ID}}</a> {{template "state" .Task.State}}</p>{{end}}
     {{if .One}}{{if not .OpenPlans}}{{if .Plannable}}

@@ -178,7 +178,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Pages
 
-- TQ-36: The UI must show each project's epics with state and progress (finished `build` tasks out of all not `cancelled`), and each epic's tasks by state, with stuck tasks and stuck epics marked.
+- TQ-36: The UI must show the epics whose state is ticked, with state and progress (finished `build` tasks out of all not `cancelled`), and each epic's tasks by state, with stuck tasks and stuck epics marked. The Epics and Tasks pages must have a checkbox for every state and show the items whose state is ticked; every state can be ticked. Finished states (done, rejected and cancelled epics; done, skipped and cancelled tasks) must start unticked.
 - TQ-52: The UI must show a task with its brief and earlier versions of it, acceptance criteria, state, runs, commits, and comments with the worker's answers. A `build` or `fix` task must have a comment box.
 - TQ-44: The UI must show a `proposed` epic with its goal, acceptance criteria, requirements, dependencies and test note, next to approve, reject and edit.
 - TQ-58: The UI must show each epic's breakdown versions with approach, drafts, findings and answers, and the current round out of the limit.

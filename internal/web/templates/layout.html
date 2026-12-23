@@ -20,6 +20,9 @@
       <div class="project-choice">
         <form method="post" action="/choice" class="project-choice__form">
           <input type="hidden" name="page" value="{{.Active}}">
+          {{with .Filter}}{{if .Explicit}}<input type="hidden" name="filter" value="1">
+          {{range .Ticked}}<input type="hidden" name="state" value="{{.}}">
+          {{end}}{{end}}{{end}}
           <label class="sr-only" for="project-select">Project</label>
           <select id="project-select" name="project" autocomplete="off" onchange="this.form.submit()">
             <option value="all"{{if eq .Chosen 0}} selected{{end}}>All projects</option>
