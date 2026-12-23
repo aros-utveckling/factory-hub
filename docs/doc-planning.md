@@ -58,7 +58,7 @@ flowchart LR
 
 | Kind | Fields |
 |---|---|
-| `plan` | `epics`: `key`, `title`, `goal`, `criteria`, `test_note`, `priority`, `requirements` (numbers), `depends_on` (keys), `depends_on_epics` (numbers). `not_covered`: `requirement`, `reason`. Every requirement to plan needs an epic or a reason. |
+| `plan` | `epics`: `key`, `title`, `goal`, `criteria`, `test_note`, `priority`, `requirements` (numbers), `depends_on` (keys), `depends_on_epics` (numbers), `images` (optional diagrams: `[{name, caption, data}]`, same form and limits as in a write report; one bad diagram refuses the whole plan, naming the epic and image). `not_covered`: `requirement`, `reason`. Every requirement to plan needs an epic or a reason. |
 | `split` | `approach`, `tasks`: `key`, `title`, `brief`, `criteria`, `tests`, `priority`, `depends_on` (keys), `capabilities`. `answers`: `finding`, `answer`, one per finding to answer. |
 | `check` | `findings`: `severity` (`blocking` or `minor`), `about` (a task key or `breakdown`), `text`. `verdicts`: `finding`, `solved`, `note`, one per finding to judge. |
 | `build` | success: `commit` on the epic branch, or `skip_reason` to skip. `comment_answers`: `comment`, `answer`. `task_change`: whole new `brief`, `criteria`, and a `reason`; the old text is kept. `new_tasks`: as split tasks, plus `depends_on_tasks` (IDs); tasks waiting on this one wait on them too. `test_command` sets the project's; `try_steps` says how to try the epic. A failure carries only `summary` and maybe `commit`. |
