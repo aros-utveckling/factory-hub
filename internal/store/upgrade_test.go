@@ -14,7 +14,7 @@ import (
 )
 
 // schemaVersion is the newest migration's number.
-const schemaVersion = 11
+const schemaVersion = 12
 
 // testdata/hub-0.1.0.sql is a dump of a database made by the released
 // 0.1.0 store code: project "game", R1 approved, R2 a draft, worker
