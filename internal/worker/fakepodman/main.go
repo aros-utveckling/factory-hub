@@ -347,7 +347,7 @@ func startClaude(program string, o op, done chan<- event) *exec.Cmd {
 	}
 	cmd := exec.Command(program, args...)
 	cmd.Dir = repo
-	cmd.Env = env("CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude"))
+	cmd.Env = append(env("CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude")), "FACTORY_TEST_OUT="+host("/out"))
 	cmd.Stdin = strings.NewReader(hostImages(o.Prompt))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := cmd.StdoutPipe()

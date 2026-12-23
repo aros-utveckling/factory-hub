@@ -175,6 +175,12 @@ func (r *buildRun) boxRules(b *strings.Builder) {
 		kind = "merge"
 	}
 	b.WriteString(protectRules(r.pb, kind))
+	r.boxFacts(b)
+}
+
+// boxFacts tells what the box has: tools, network, notes. Reviews get it
+// too, without the rules on protected files.
+func (r *buildRun) boxFacts(b *strings.Builder) {
 	b.WriteString("\nThe box:\n- Tools and versions:\n")
 	ck := r.w.boxChecks[r.pb.ProjectID]
 	for _, t := range append([]BoxTool{{Name: "git"}, {Name: "claude"}}, r.pb.Tools...) {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -573,4 +574,62 @@ func (s *Server) handleAPIImage(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Length", strconv.Itoa(len(data)))
 	w.Write(data)
+}
+
+// handleAPIRunImageUpload takes one picture of a review run (E16). The body
+// is the raw picture and ?name= its original name. The hub decides the kind
+// from the content. A picture of the same bytes in the same run gives the
+// first one's ID. The worker uses the ID in its report.
+func (s *Server) handleAPIRunImageUpload(w http.ResponseWriter, r *http.Request) {
+	wk := workerFromContext(r.Context())
+	runID, ok := apiRunID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.store.CanUploadImage(wk.ID, runID); err != nil {
+		apiRunError(w, err)
+		return
+	}
+	rc := http.NewResponseController(w)
+	rc.SetReadDeadline(time.Now().Add(uploadReadTime))
+	rc.SetWriteDeadline(time.Now().Add(uploadWriteTime))
+	bad := func(reason string) {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: reason})
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxImageBytes)
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			bad(fmt.Sprintf("the picture is bigger than %d MB", maxImageBytes>>20))
+			return
+		}
+		bad("the upload was cut off before it ended; try again")
+		return
+	}
+	kind, err := images.Detect(data)
+	if err != nil {
+		bad(reason(err))
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	sv, err := s.cfg.Images.Save(r.Context(), data, kind.Ext)
+	if errors.Is(err, images.ErrUnavailable) {
+		writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "image_unavailable", Reason: "the image folder is not available right now; try again later"})
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	im, existed, err := s.store.RecordRunImage(wk.ID, runID, store.Image{File: sv.Name, Name: r.URL.Query().Get("name"),
+		ContentType: kind.ContentType, Size: sv.Size, Width: kind.Width, Height: kind.Height, SHA256: sv.SHA256})
+	if err != nil || existed {
+		s.cfg.Images.Discard(ctx, []string{sv.Name})
+	}
+	if err != nil {
+		apiRunError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": im.ID, "width": im.Width, "height": im.Height})
 }

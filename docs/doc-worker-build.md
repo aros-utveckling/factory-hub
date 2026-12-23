@@ -63,7 +63,13 @@ flowchart LR
 
 - Runs in the same box as a build, at the claim's commit, with the base branch as `refs/remotes/in/r<run>/base`.
 - Always a new session and the model `opus`, whatever the worker's model.
-- Nothing is pushed: no epic branch, base branch or rescue branch. Only the report goes to the hub.
+- Nothing is pushed: no epic branch, base branch or rescue branch. Only the report and the pictures it names go to the hub.
+- Pictures (E16): the answer may hold `screenshots` (`caption`, `size`, `image`, `before`, `new_view`; file names) or `no_screenshots` (the reason). Claude saves plain files directly in `/out`.
+- The prompt asks for captioned screenshots of each changed view from the commit under review (phone 390, computer 1280 wide), a before picture from the base branch in a `git worktree` (same size) or `new_view`, or the reason in `no_screenshots`. It names Playwright's Chromium and Firefox (`$PLAYWRIGHT_BROWSERS_PATH`, `--no-sandbox`), the limits, and says to open each picture with Read before copying it to `/out`. It lists the box's tools, hosts and notes, but not the rules on protected files. Only a review may write to `/out` in its sandbox.
+- The worker reads only the named files, as untrusted data: no links (`O_NOFOLLOW`), regular, not empty, at most 10 MB, at most 40, names like `a-1.png` (`.png`, `.jpg`, `.jpeg`, `.webp`). A wrong file goes back to Claude, naming it; nothing is uploaded then.
+- Each file is uploaded with `POST /runs/{run}/images`; the report holds the image IDs and is saved after all uploads. 400 goes back to Claude. 503 or no connection: tried again for 10 minutes, then the task is given back (an hour ahead), not failed. 404: an older hub; given back. 403 or 409: the run is over, dropped.
+- The worker does not decode pictures; the hub decides the kind and whether a before picture is missing.
+- **Hub and worker must be updated together.**
 - Tests use a stand-in for the box and a fake Claude, so no podman is needed.
 
 ## A merge
@@ -98,7 +104,7 @@ flowchart LR
 | Network | `--network none`. A proxy in the worker, on a Unix socket, allows HTTPS (port 443) to Claude's `api.anthropic.com` and the project's hosts. It refuses the hub, this machine, local and private addresses, and logs each refusal. |
 | Login | box-init reads the token on stdin and puts it only in Claude's environment |
 | Command sandbox | Claude's commands run in Claude Code's own sandbox, set by `--settings`: required, no way out, `CLAUDE_CODE_OAUTH_TOKEN` denied, only the project's hosts (through the box's proxy). It needs `unmask=/proc/*` for a fresh `/proc`, set only on Claude's box. |
-| Sandbox writes | the workspace, `/tmp`, `~/.npm`, `~/.cache`, `~/.config/mozilla` (Firefox). The rest of the home folder is read-only. |
+| Sandbox writes | the workspace, `/tmp`, `~/.npm`, `~/.cache`, `~/.config/mozilla` (Firefox); in a review run also `/out`, for its pictures. The rest of the home folder is read-only. |
 | Placeholders | the sandbox covers files like `.bashrc`, `.mcp.json` and `.claude/` in the workspace while a command runs. The workspace's `.git/info/exclude` ignores them, so `git add -A` works. |
 | Claude | `--tools Bash,Read,Edit,Write,Glob,Grep` allowed without prompts, `--safe-mode`, no tool servers, no repo settings or hooks |
 | Logs | `--log-driver none`: podman keeps no copy of what a box prints |

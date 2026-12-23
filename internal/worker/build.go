@@ -592,9 +592,14 @@ func (r *buildRun) sandboxSettings() string {
 	set := map[string]any{}
 	json.Unmarshal([]byte(pluginSettings()), &set)
 	hosts := append([]string{}, r.pb.AllowHosts...)
+	write := append([]string{}, sandboxCaches...)
+	if r.reviewing {
+		// A review saves its pictures in /out, the run's output folder.
+		write = append(write, reviewOutDir)
+	}
 	set["sandbox"] = map[string]any{
 		"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false, "autoAllowBashIfSandboxed": true,
-		"filesystem":  map[string]any{"allowWrite": sandboxCaches},
+		"filesystem":  map[string]any{"allowWrite": write},
 		"network":     map[string]any{"allowedDomains": hosts, "strictAllowlist": true},
 		"credentials": map[string]any{"envVars": []map[string]string{{"name": EnvOAuthToken, "mode": "deny"}}},
 	}
