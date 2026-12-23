@@ -178,6 +178,17 @@ type ClaimMessage struct {
 	Text   string       `json:"text"`
 	At     string       `json:"at"`
 	Images []ClaimImage `json:"images"`
+	// Choice is set when the message offers images to pick from.
+	Choice *ClaimChoice `json:"choice,omitempty"`
+}
+
+// ClaimChoice is a worker message's choice and what became of it.
+type ClaimChoice struct {
+	Question        string  `json:"question"`
+	Images          []int64 `json:"images"`
+	Answered        bool    `json:"answered"`
+	Picked          []int64 `json:"picked"`
+	AnswerMessageID int64   `json:"answer_message_id"`
 }
 
 // claimAsk is what the worker says with a claim (TQ-62): the kinds it

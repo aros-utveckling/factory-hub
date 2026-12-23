@@ -835,6 +835,7 @@ type report struct {
 	Reply   string        `json:"reply,omitempty"`
 	Drafts  []Draft       `json:"drafts,omitempty"`
 	Images  []reportImage `json:"images,omitempty"`
+	Choice  *Choice       `json:"choice,omitempty"`
 	// plan
 	Epics      []PlanEpic   `json:"epics,omitempty"`
 	NotCovered []NotCovered `json:"not_covered,omitempty"`

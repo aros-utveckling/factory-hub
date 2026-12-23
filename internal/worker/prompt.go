@@ -2,7 +2,9 @@ package worker
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Test is a requirement's test, in a claim or a draft. Number 0 is new.
@@ -31,6 +33,15 @@ type Answer struct {
 	// Images are pictures to show with the reply (answerimages.go). Each has
 	// a caption and one source: today a path in the repo.
 	Images []AnswerImage `json:"images,omitempty"`
+	// Choice offers some of the images with a question (WK-14).
+	Choice *Choice `json:"choice,omitempty"`
+}
+
+// Choice offers images of one answer to the human: Images are 1-based
+// places in the answer's images.
+type Choice struct {
+	Question string `json:"question"`
+	Images   []int  `json:"images"`
 }
 
 // answerSchema is passed to --json-schema.
@@ -38,6 +49,7 @@ const answerSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"reply":{"type":"string","description":"Your message to the human."},` +
 	`"summary":{"type":"string","description":"One line for the log: what you did."},` +
 	`"images":{"type":"array","description":"Optional pictures to show with the reply.","items":{"type":"object","additionalProperties":false,"required":["caption"],"properties":{"caption":{"type":"string","description":"One short line."},"path":{"type":"string","description":"Path of a picture file in the project's repo."}}}},` +
+	`"choice":{"type":"object","description":"Optional. Offer two or more of your images to the human with a question.","additionalProperties":false,"required":["question","images"],"properties":{"question":{"type":"string"},"images":{"type":"array","items":{"type":"integer","minimum":1},"description":"1-based numbers of the images in your answer's images."}}},` +
 	`"drafts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["title","text","priority","tests"],"properties":{` +
 	`"number":{"type":"integer","description":"The requirement's number when editing one; leave out for a new requirement."},` +
 	`"title":{"type":"string"},"text":{"type":"string"},` +
@@ -118,6 +130,7 @@ func writePrompt(c *Claim) string {
 			}
 			fmt.Fprintf(&b, "%s (%s):\n%s\n\n", who, m.At, m.Text)
 			b.WriteString(c.imageLines(m))
+			b.WriteString(c.choiceLines(m))
 		}
 		if c.hasImages() {
 			b.WriteString(imageAdvice)
@@ -191,12 +204,77 @@ func checkAnswer(a *Answer) []string {
 			}
 		}
 	}
+	if a.Choice != nil {
+		q := strings.TrimSpace(a.Choice.Question)
+		switch {
+		case q == "":
+			p = append(p, "choice: the question is required")
+		case utf8.RuneCountInString(q) > 500:
+			p = append(p, "choice: the question is over 500 characters")
+		}
+		a.Choice.Question = q
+		seen := map[int]bool{}
+		for _, n := range a.Choice.Images {
+			switch {
+			case n < 1 || n > len(a.Images):
+				p = append(p, fmt.Sprintf("choice: image %d does not exist; your answer has %d images, numbered from 1", n, len(a.Images)))
+			case seen[n]:
+				p = append(p, fmt.Sprintf("choice: image %d is offered twice", n))
+			}
+			seen[n] = true
+		}
+		if len(seen) < 2 {
+			p = append(p, "choice: offer at least two different images")
+		}
+	}
 	return p
+}
+
+// choiceLines describes a message's choice under its images: the question,
+// the numbers offered and the outcome. It is empty when there is none.
+func (c *Claim) choiceLines(m ClaimMessage) string {
+	ch := m.Choice
+	if ch == nil {
+		return ""
+	}
+	pos := map[int64]int{}
+	caption := map[int64]string{}
+	for i, im := range m.Images {
+		pos[im.ID] = i + 1
+		caption[im.ID] = im.Caption
+	}
+	var offered []string
+	for _, id := range ch.Images {
+		if n, ok := pos[id]; ok {
+			offered = append(offered, strconv.Itoa(n))
+		}
+	}
+	var b strings.Builder
+	b.WriteString("Choice: " + ch.Question + "\n")
+	b.WriteString("Offered images: " + strings.Join(offered, ", ") + "\n")
+	switch {
+	case !ch.Answered:
+		b.WriteString("Outcome: not answered yet\n")
+	case len(ch.Picked) == 0:
+		b.WriteString("Outcome: the human picked none of them\n")
+	default:
+		var ps []string
+		for _, id := range ch.Picked {
+			s := "image " + strconv.Itoa(pos[id])
+			if caption[id] != "" {
+				s += " (" + caption[id] + ")"
+			}
+			ps = append(ps, s)
+		}
+		b.WriteString("Outcome: the human picked " + strings.Join(ps, ", ") + "\n")
+	}
+	b.WriteString("\n")
+	return b.String()
 }
 
 // imageReplyAdvice ends a write prompt: pictures in a reply are optional.
 const imageReplyAdvice = `
 # Pictures in your reply
 
-Your reply may show pictures that are files in the project's repo, for example when you ask what the human means. Add them to "images" in your answer: each has a "path" (relative to your working folder, or absolute and inside it) and a short one-line "caption" (at most 200 characters). Pictures are optional; most replies need none. A path must be a plain file inside the repo: links, anything under .git and anything outside the repo are refused. Each picture can be PNG, JPEG, WebP or GIF, at most 10 MB; at most 10 pictures per reply and 100 MB in all. If a picture is refused you get the reason and may correct your answer.
+Your reply may show pictures that are files in the project's repo, for example when you ask what the human means. Add them to "images" in your answer: each has a "path" (relative to your working folder, or absolute and inside it) and a short one-line "caption" (at most 200 characters). Pictures are optional; most replies need none. A path must be a plain file inside the repo: links, anything under .git and anything outside the repo are refused. Each picture can be PNG, JPEG, WebP or GIF, at most 10 MB; at most 10 pictures per reply and 100 MB in all. To let the human choose between alternatives, add "choice" with a "question" and "images": the numbers (from 1) of two or more of your pictures. The human can pick one, several or none and add a comment; the answer comes back as a message, and the conversation shows which were picked. If a picture is refused you get the reason and may correct your answer.
 `

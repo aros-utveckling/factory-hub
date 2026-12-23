@@ -534,7 +534,7 @@ func buildWrite(output json.RawMessage) (report, []string) {
 	if p := checkAnswer(&a); len(p) > 0 {
 		return report{}, p
 	}
-	return report{Outcome: "success", Summary: a.Summary, Reply: a.Reply, Drafts: a.Drafts}, nil
+	return report{Outcome: "success", Summary: a.Summary, Reply: a.Reply, Drafts: a.Drafts, Choice: a.Choice}, nil
 }
 
 // buildPlan checks the form of a plan answer (WK-14). The hub checks
