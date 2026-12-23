@@ -435,6 +435,11 @@ func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, 
 		if err := addRequirementEvent(tx, reqID, versionID, action, now, who); err != nil {
 			return nil, err
 		}
+		if scope.sessionID != 0 {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO session_drafts(session_id, version_id) VALUES (?, ?)`, scope.sessionID, versionID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return nums, nil
 }
@@ -581,20 +586,24 @@ func (s *Store) ApproveDraft(projectID, number int64, who string) error {
 		if len(r.Draft.Tests) == 0 {
 			return &ValidationError{Problems: []string{fmt.Sprintf("R%d needs at least one test before it can be approved", number)}}
 		}
-		now := ts(s.Now())
-		if r.Approved != nil {
-			if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'replaced' WHERE id = ?`, r.Approved.ID); err != nil {
-				return err
-			}
-			if err := addRequirementEvent(tx, r.ID, r.Approved.ID, "replaced", now, ServerActor); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'approved' WHERE id = ?`, r.Draft.ID); err != nil {
+		return approveDraftTx(tx, r, ts(s.Now()), who)
+	})
+}
+
+// approveDraftTx approves r's draft, which must exist and have a test.
+func approveDraftTx(tx *sql.Tx, r Requirement, now, who string) error {
+	if r.Approved != nil {
+		if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'replaced' WHERE id = ?`, r.Approved.ID); err != nil {
 			return err
 		}
-		return addRequirementEvent(tx, r.ID, r.Draft.ID, "approved", now, who)
-	})
+		if err := addRequirementEvent(tx, r.ID, r.Approved.ID, "replaced", now, ServerActor); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'approved' WHERE id = ?`, r.Draft.ID); err != nil {
+		return err
+	}
+	return addRequirementEvent(tx, r.ID, r.Draft.ID, "approved", now, who)
 }
 
 // DiscardDraft discards a requirement's draft.

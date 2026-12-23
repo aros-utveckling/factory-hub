@@ -589,13 +589,19 @@ type requirementsData struct {
 	baseData
 	Groups []reqGroup
 	One    *store.Project // the chosen project, nil for All projects
+	Accept *acceptForm    // Accept all, with one project chosen and drafts to approve
+	Result *acceptResult
 	Choose chooseNote
 }
 
 // handleRequirements is the Requirements page: the requirements of the
 // chosen project, or of every project (RQ-18).
 func (s *Server) handleRequirements(w http.ResponseWriter, r *http.Request) {
-	data := requirementsData{baseData: s.baseData(r)}
+	s.renderRequirements(w, r, nil)
+}
+
+func (s *Server) renderRequirements(w http.ResponseWriter, r *http.Request, res *acceptResult) {
+	data := requirementsData{baseData: s.baseData(r), Result: res}
 	for _, p := range choiceFromContext(r.Context()).Projects {
 		if data.Chosen != 0 && p.ID != data.Chosen {
 			continue
@@ -609,6 +615,9 @@ func (s *Server) handleRequirements(w http.ResponseWriter, r *http.Request) {
 		if data.Chosen != 0 {
 			pp := p
 			data.One = &pp
+			if f := newAcceptForm("/projects/"+strconv.FormatInt(p.ID, 10)+"/requirements/accept-all", reqs); f.N > 0 {
+				data.Accept = &f
+			}
 		}
 	}
 	data.Choose = chooseNote{For: "write a new requirement", NoProjects: len(data.ChoiceProjects) == 0}

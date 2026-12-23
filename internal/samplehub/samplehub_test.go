@@ -4,6 +4,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -148,6 +150,47 @@ func TestSampleHubGallery(t *testing.T) {
 	for _, want := range []string{"How the sound is played", "How the start page looks now", "(message)", "(screenshot"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("gallery lacks %q", want)
+		}
+	}
+}
+
+func TestSampleHubApproveAllButtons(t *testing.T) {
+	h := start(t)
+	var sess string
+	for _, p := range h.Paths {
+		if strings.HasPrefix(p, "/sessions/") {
+			sess = p
+		}
+	}
+	_, body, _ := get(t, h, sess)
+	for _, want := range []string{"Accept all (2)", "Start page", "High score banner"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session page lacks %q", want)
+		}
+	}
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	resp, err := c.PostForm("http://"+h.Addr+"/choice", url.Values{"project": {"1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	resp, err = c.Get("http://" + h.Addr + "/epics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eb, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(eb), "Approve all (2)") {
+		t.Error("Epics page with the project chosen lacks Approve all (2)")
+	}
+	_, body, _ = get(t, h, h.Paths[0])
+	if !strings.Contains(body, "data-approve-all") || strings.Count(body, `name="ask_file"`) != 3 {
+		t.Errorf("reviewed epic: button or three ask files missing (%d files)", strings.Count(body, `name="ask_file"`))
+	}
+	for _, f := range []string{"reqs/req-game.md", "reqs/req-scores.md", "docs/doc-game.md"} {
+		if !strings.Contains(body, "explains "+f) {
+			t.Errorf("no explanation for %s", f)
 		}
 	}
 }

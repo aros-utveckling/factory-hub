@@ -153,3 +153,4 @@ pre { white-space: pre-wrap; }
 .gallery__item.is-missing .gallery__missing { display: block; }
 .gallery__item.is-missing .gallery__pic { display: none; }
 .gallery__pager { margin-top: var(--sp-4, 1.5rem); }
+[data-approve-all] { min-height: 44px; }

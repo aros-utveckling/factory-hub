@@ -13,6 +13,7 @@
   </div>
 </div>
 {{template "problems" .Problems}}
+{{with .Result}}{{template "accept-all-result" .}}{{end}}
 {{template "session-live" .SessionView}}
 <div id="choices">{{range .Choices}}{{template "choice-form" .}}{{end}}</div>
 {{if $s.Open}}
@@ -45,8 +46,9 @@
     </div>
   </div>
   <div class="card">
-    <div class="card__head"><h2>Drafts</h2></div>
+    <div class="card__head"><h2>Drafts</h2>{{with .Accept}}{{template "accept-all-form" .}}{{end}}</div>
     <div class="card__body">
+      {{if and .OtherDrafts .Drafts}}<p class="muted">Accept all covers only the drafts from this session.</p>{{end}}
       {{range .Drafts}}{{$d := .}}
       <div class="draft">
         <h3>R{{.Number}} {{.Draft.Title}} {{if .Approved}}<span class="badge">changes v{{.Approved.Version}}</span>{{else}}<span class="badge badge--accent">new</span>{{end}}</h3>
