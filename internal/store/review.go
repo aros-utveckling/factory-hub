@@ -292,6 +292,7 @@ func checkReviewFields(rep *Report) []string {
 			p = append(p, fmt.Sprintf("%s: nothing said for %s", t.key, t.words))
 		}
 	}
+	p = append(p, checkScreenshotFields(rep)...)
 	for i := range rep.ReviewVerdicts {
 		rep.ReviewVerdicts[i].Note = strings.TrimSpace(rep.ReviewVerdicts[i].Note)
 	}
@@ -328,6 +329,11 @@ func acceptReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now stri
 	if err != nil {
 		return nil, err
 	}
+	sp, err := checkScreenshotImages(tx, runID, rep.Screenshots)
+	if err != nil {
+		return nil, err
+	}
+	problems = append(problems, sp...)
 	if problems = append(problems, vp...); len(problems) > 0 {
 		return problems, nil
 	}
@@ -429,6 +435,9 @@ func storeReview(tx *sql.Tx, task Task, runID int64, rep *Report, who, now strin
 			runID, i+1, sev, f.Text, cmd, res, down); err != nil {
 			return err
 		}
+	}
+	if err := storeScreenshots(tx, runID, rep); err != nil {
+		return err
 	}
 	for _, v := range rep.ReviewVerdicts {
 		if _, err := tx.Exec(`INSERT INTO review_verdicts(run_id, finding, solved, note) VALUES (?, ?, ?, ?)`, runID, v.Finding, v.Solved, clipText(v.Note, 20000)); err != nil {
@@ -549,6 +558,10 @@ type ReviewReport struct {
 	Tried       []ReviewTriedArea
 	Findings    []ReviewFinding
 	NotReviewed string // why the epic skipped the review, or ""
+	// Screenshots are the review's pictures in order; NoScreenshots is the
+	// reason there are none. Both are empty for a review from before E16.
+	Screenshots   []ReviewShot
+	NoScreenshots string
 }
 
 // ReviewPartText is one part of the summary with its text. For "tried"
@@ -651,6 +664,9 @@ func (s *Store) EpicReview(epicID int64) (ReviewReport, error) {
 		return rr, err
 	}
 	frows.Close()
+	if rr.Screenshots, rr.NoScreenshots, err = s.reviewScreenshots(rr.RunID); err != nil {
+		return rr, err
+	}
 	return rr, s.fixedAndLeft(&rr)
 }
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -234,6 +235,9 @@ type Report struct {
 	AskFileNotes   []AskFileNote   `json:"ask_file_notes,omitempty"`
 	// review (R6): a round 2 review judges each earlier blocking finding.
 	ReviewVerdicts []ReviewVerdict `json:"review_verdicts,omitempty"`
+	// review (E16): screenshots, or the reason there are none.
+	Screenshots   []Screenshot `json:"screenshots,omitempty"`
+	NoScreenshots string       `json:"no_screenshots,omitempty"`
 	// build (R6): a fix task answers that a finding is wrong, and why.
 	FindingAnswers []FindingAnswer `json:"finding_answers,omitempty"`
 }
@@ -448,11 +452,15 @@ type AskFileNote struct {
 	Explanation string `json:"explanation"`
 }
 
-// FullParts sets the five texts of the reviewer's summary and explains
+// FullParts sets the five texts of the reviewer's summary, a reason for no
+// screenshots (unless screenshots are set) and explains
 // each of the given ask file paths.
 func (r Report) FullParts(askPaths ...string) Report {
 	r.Changes, r.Found, r.Fixed, r.Left, r.CheckYourself = "it adds the snake", "nothing wrong", "nothing yet", "nothing", "play one game"
 	r.AskFileNotes = nil
+	if len(r.Screenshots) == 0 && r.NoScreenshots == "" {
+		r.NoScreenshots = "nothing visible changed"
+	}
 	for _, p := range askPaths {
 		r.AskFileNotes = append(r.AskFileNotes, AskFileNote{Path: p, Explanation: "explains " + p})
 	}
@@ -483,4 +491,34 @@ type ReviewVerdict struct {
 type FindingAnswer struct {
 	Finding int    `json:"finding"`
 	Answer  string `json:"answer"`
+}
+
+// Screenshot is one screenshot of a review report. Image and Before are
+// image IDs from UploadImage; Before is 0 for a new view.
+type Screenshot struct {
+	Caption string `json:"caption"`
+	Size    string `json:"size"`
+	Image   int64  `json:"image"`
+	Before  int64  `json:"before,omitempty"`
+	NewView bool   `json:"new_view,omitempty"`
+}
+
+// UploadImage sends one picture of a review run. The answer holds
+// {id, width, height} on success.
+func (w *Worker) UploadImage(runID int64, name string, data []byte) (Response, error) {
+	req, err := http.NewRequest(http.MethodPost, w.URL+fmt.Sprintf("/api/worker/runs/%d/images?name=%s", runID, url.QueryEscape(name)), bytes.NewReader(data))
+	if err != nil {
+		return Response{}, err
+	}
+	if w.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+w.Token)
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err := w.HTTP.Do(req)
+	if err != nil {
+		return Response{}, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return Response{Status: resp.StatusCode, Body: b}, err
 }

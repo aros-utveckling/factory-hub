@@ -53,8 +53,8 @@ Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Work
 | Auth and config | `users`, `settings` |
 | Requirements | `projects`, `requirements`, `requirement_versions`, `tests`, `test_versions`, `requirement_events`, `test_results` |
 | Workers | `workers`, `capabilities`, `worker_capabilities`, `worker_projects` |
-| Work | `writing_sessions`, `messages`, `images`, `message_images`, `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
-| Build | `task_comments`, `comment_answers`, `task_changes`, `test_command_events` |
+| Work | `writing_sessions`, `messages`, `images`, `message_images`, `run_images`, `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
+| Build | `task_comments`, `comment_answers`, `task_changes`, `test_command_events`, `review_screenshots`, `review_no_screenshots` |
 | Epics | `epics`, `epic_requirements`, `epic_dependencies`, `epic_events`, `plan_requirements`, `plan_reasons`, `run_versions`, `merge_conflicts` |
 | Tests | `test_days`, `task_tests`, `triage_reasons`, `fix_allowances`, `fix_test_changes` |
 | Breakdowns | `breakdowns`, `breakdown_drafts`, `draft_dependencies`, `draft_capabilities`, `findings`, `finding_answers`, `finding_verdicts` |

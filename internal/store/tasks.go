@@ -748,6 +748,9 @@ type Report struct {
 	AskFileNotes  []ReviewAskNote `json:"ask_file_notes,omitempty"`
 	// review (R6): a round 2 review judges each earlier blocking finding.
 	ReviewVerdicts []ReviewVerdict `json:"review_verdicts,omitempty"`
+	// review (E16): screenshots, or the reason there are none.
+	Screenshots   []ReviewScreenshotInput `json:"screenshots,omitempty"`
+	NoScreenshots string                  `json:"no_screenshots,omitempty"`
 	// build (R6): a fix task says a finding is wrong, and why.
 	FindingAnswers []FixAnswer `json:"finding_answers,omitempty"`
 }
@@ -1113,7 +1116,7 @@ func checkReport(kind string, rep *Report) []string {
 		KindTest:   len(rep.Results) > 0,
 		KindTriage: len(rep.Fixes) > 0 || len(rep.AddTo) > 0 || len(rep.NotFixed) > 0,
 		KindFix:    len(rep.ChangedTests) > 0,
-		KindReview: rep.Tried != nil || len(rep.ReviewFindings) > 0 || rep.Changes != "" || rep.Found != "" || rep.Fixed != "" || rep.Left != "" || rep.CheckYourself != "" || len(rep.AskFileNotes) > 0 || len(rep.ReviewVerdicts) > 0,
+		KindReview: rep.Tried != nil || len(rep.ReviewFindings) > 0 || rep.Changes != "" || rep.Found != "" || rep.Fixed != "" || rep.Left != "" || rep.CheckYourself != "" || len(rep.AskFileNotes) > 0 || len(rep.ReviewVerdicts) > 0 || len(rep.Screenshots) > 0 || rep.NoScreenshots != "",
 	}
 	if kind != KindBuild && kind != KindFix && (rep.SkipReason != "" || len(rep.CommentAnswers) > 0 || rep.TaskChange != nil || len(rep.NewTasks) > 0 || rep.TestCommand != nil || rep.TrySteps != "") {
 		p = append(p, fmt.Sprintf("this %s report carries fields of a build report", kind))
