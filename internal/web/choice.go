@@ -146,5 +146,6 @@ func (s *Server) handleChoice(w http.ResponseWriter, r *http.Request) {
 		id = n
 	}
 	s.choose(w, r, id)
-	redirect(w, r, switchTarget(r.PostFormValue("page")))
+	page := r.PostFormValue("page")
+	redirect(w, r, switchPath(page, r.PostFormValue("filter") != "", r.PostForm["state"]))
 }

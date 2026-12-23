@@ -59,6 +59,8 @@ type epicsData struct {
 	Plannable []store.Requirement
 	Choose    chooseNote
 	Problems  []string
+	Filter    *stateFilter
+	AnyEpics  bool // the shown projects have epics, whatever is ticked
 }
 
 func (s *Server) handleEpics(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +71,8 @@ func (s *Server) renderEpics(w http.ResponseWriter, r *http.Request, problems []
 	data := epicsData{baseData: s.baseData(r), Problems: problems}
 	projects, one := s.scope(r)
 	data.One = one
+	data.Filter = readStateFilter(r, "epics")
+	data.baseData.Filter = data.Filter
 	for _, p := range projects {
 		epics, err := s.store.Epics(p.ID)
 		if err != nil {
@@ -76,6 +80,10 @@ func (s *Server) renderEpics(w http.ResponseWriter, r *http.Request, problems []
 			return
 		}
 		for _, e := range epics {
+			data.AnyEpics = true
+			if !data.Filter.shows(e.State) {
+				continue
+			}
 			data.Epics = append(data.Epics, epicRow{Project: p, Epic: e})
 		}
 		tasks, err := s.store.Tasks(p.ID)
@@ -111,15 +119,19 @@ func (s *Server) renderEpics(w http.ResponseWriter, r *http.Request, problems []
 
 type tasksData struct {
 	baseData
-	One    *store.Project
-	Tasks  []taskRow
-	Choose chooseNote
+	One      *store.Project
+	Tasks    []taskRow
+	Choose   chooseNote
+	Filter   *stateFilter
+	AnyTasks bool
 }
 
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	data := tasksData{baseData: s.baseData(r)}
 	projects, one := s.scope(r)
 	data.One = one
+	data.Filter = readStateFilter(r, "tasks")
+	data.baseData.Filter = data.Filter
 	for _, p := range projects {
 		tasks, err := s.store.Tasks(p.ID)
 		if err != nil {
@@ -132,6 +144,10 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, t := range tasks {
+			data.AnyTasks = true
+			if !data.Filter.shows(t.State) {
+				continue
+			}
 			data.Tasks = append(data.Tasks, taskRow{Project: p, Task: t, Stuck: stuck[t.ID]})
 		}
 	}

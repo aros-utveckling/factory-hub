@@ -325,6 +325,9 @@ type baseData struct {
 	ChoiceProjects []store.Project
 	Chosen         int64
 	Menu           []menuItem
+	// Filter is set only by the Epics and Tasks pages; the dropdown form
+	// carries its ticks when it is explicit.
+	Filter *stateFilter
 }
 
 func (s *Server) baseData(r *http.Request) baseData {

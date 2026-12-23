@@ -15,3 +15,13 @@
 {{define "step"}}<span class="badge{{if eq . "pass"}} badge--success{{else if eq . "fail"}} badge--danger{{end}}">{{.}}</span>{{end}}
 {{define "result-outcome"}}<span class="badge{{if eq . "success"}} badge--success{{else}} badge--danger{{end}}">{{.}}</span>{{end}}
 {{define "choose-project"}}<p class="muted">Choose a project first, in the list at the top, to {{.For}}.{{if .NoProjects}} There is no project yet: use the + button next to the list to add one.{{end}}</p>{{end}}
+{{define "state-filter"}}
+<form class="state-filter" method="get" action="{{.Action}}">
+  <input type="hidden" name="filter" value="1">
+  <fieldset><legend class="label">Show states</legend>
+    {{range .Boxes}}<label class="check"><input type="checkbox" name="state" value="{{.State}}"{{if .Checked}} checked{{end}} autocomplete="off" onchange="this.form.submit()"> {{.State}}</label>
+    {{end}}
+  </fieldset>
+  <noscript><button type="submit" class="btn">Show</button></noscript>
+</form>
+{{end}}

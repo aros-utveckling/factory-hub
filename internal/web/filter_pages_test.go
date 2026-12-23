@@ -86,7 +86,7 @@ func pageMarks(path string, p projData) []string {
 	case "/requirements":
 		return []string{p.name, p.draft}
 	case "/epics":
-		return []string{p.name, p.review, p.merged}
+		return []string{p.name, p.review}
 	case "/tasks":
 		return []string{p.name, p.failedTask}
 	case "/sessions":
@@ -117,6 +117,10 @@ func TestFilterPages(t *testing.T) {
 			}
 		}
 		// Needs you counts only the chosen project.
+		done := mainOf(t, s.get("/epics?filter=1&state=done").Body.String())
+		mustContain(t, "done epics", done, "Merged goal Alpha")
+		mustLack(t, "done epics", done, "Merged goal Bravo")
+		mustLack(t, "default epics", mainOf(t, s.get("/epics").Body.String()), "Merged goal")
 		home := mainOf(t, s.get("/").Body.String())
 		mustContain(t, "Needs you", home, "Requirement drafts <span class=\"count\">1</span>")
 	})
@@ -128,6 +132,8 @@ func TestFilterPages(t *testing.T) {
 			mustContain(t, path, page, pageMarks(path, s.a)...)
 			mustContain(t, path, page, pageMarks(path, s.b)...)
 		}
+		done := mainOf(t, s.get("/epics?filter=1&state=done").Body.String())
+		mustContain(t, "done epics", done, "Merged goal Alpha", "Merged goal Bravo")
 		home := mainOf(t, s.get("/").Body.String())
 		mustContain(t, "Needs you", home, "Requirement drafts <span class=\"count\">2</span>")
 	})
@@ -231,7 +237,7 @@ func TestMenuAndSwitching(t *testing.T) {
 		form := body[i : i+strings.Index(body[i:], "</form>")]
 		vals := url.Values{"project": {itoa(id)}}
 		for _, m := range regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)"`).FindAllStringSubmatch(form, -1) {
-			vals.Set(m[1], m[2])
+			vals.Add(m[1], m[2])
 		}
 		w := s.post("/choice", vals)
 		loc := w.Header().Get("Location")
