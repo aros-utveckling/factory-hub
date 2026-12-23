@@ -19,7 +19,6 @@ func read(t *testing.T, p string) string {
 
 func TestImageMountSetup(t *testing.T) {
 	compose := read(t, "docker-compose.yml")
-	env := read(t, ".env.example")
 	doc := read(t, "../../docs/doc-deploy.md")
 	for _, want := range []string{
 		"propagation: rslave",
@@ -32,13 +31,13 @@ func TestImageMountSetup(t *testing.T) {
 			t.Errorf("compose lacks %q", want)
 		}
 	}
-	for _, name := range []string{"FACTORY_HUB_IMAGE_MOUNT=", "FACTORY_HUB_IMAGE_DIR="} {
-		if !strings.Contains(env, name) {
-			t.Errorf(".env.example lacks %q", name)
-		}
-	}
 	if !strings.Contains(doc, images.MarkerName) {
 		t.Errorf("doc-deploy.md lacks marker %q", images.MarkerName)
+	}
+	for _, v := range []string{"FACTORY_HUB_IMAGE_MOUNT", "FACTORY_HUB_IMAGE_DIR"} {
+		if !strings.Contains(doc, v) {
+			t.Errorf("doc-deploy.md lacks %s", v)
+		}
 	}
 	if !strings.Contains(doc, "readTimeout") {
 		t.Error("doc-deploy.md lacks the Traefik readTimeout note")
