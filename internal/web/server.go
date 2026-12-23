@@ -210,7 +210,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /sessions/{session}/messages", s.handleSessionMessage)
 	ui("POST /sessions/{session}/choices/{message}", s.handleSessionChoice)
 	ui("GET /sessions/{session}/images/{image}", s.handleSessionImage)
-	ui("GET /epics/{epic}/images/{image}", s.handleEpicImage)
 	ui("POST /sessions/{session}/close", s.sessionAction(s.closeSession))
 	ui("POST /sessions/{session}/reopen", s.sessionAction(s.reopenSession))
 	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))
@@ -227,6 +226,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /tasks/{task}/plan-from-fix", s.handlePlanFromFix)
 	ui("POST /projects/{project}/tests/{number}/allow-fixes", s.handleAllowFixes)
 	ui("GET /epics/{epic}", s.handleEpic)
+	ui("GET /epics/{epic}/images/{image}", s.handleEpicImage)
 	ui("GET /epics/{epic}/edit", s.handleEpicEdit)
 	ui("POST /epics/{epic}/edit", s.handleEpicUpdate)
 	ui("POST /epics/{epic}/approve", s.epicAction(simple((*store.Store).ApproveEpic)))
@@ -262,6 +262,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	api("POST /api/worker/runs/{run}/report", s.handleAPIReport)
 	api("POST /api/worker/runs/{run}/give-back", s.handleAPIGiveBack)
 	api("GET /api/worker/runs/{run}/images/{image}", s.handleAPIImage)
+	api("POST /api/worker/runs/{run}/images", s.handleAPIRunImageUpload)
 }
 
 // --- session context plumbing ---

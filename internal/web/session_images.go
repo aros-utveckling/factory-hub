@@ -276,7 +276,7 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request) {
 	s.serveImage(w, r, im)
 }
 
-// handleEpicImage returns one diagram of an epic. Like the session's, the
+// handleEpicImage returns one diagram of an epic, or a picture of its review. Like the session's, the
 // page never touches the folder; only this does.
 func (s *Server) handleEpicImage(w http.ResponseWriter, r *http.Request) {
 	eid, ok := pathID(w, r, "epic")
@@ -288,6 +288,9 @@ func (s *Server) handleEpicImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	im, err := s.store.EpicImage(eid, iid)
+	if errors.Is(err, store.ErrNotFound) {
+		im, err = s.store.ReviewImage(eid, iid)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		http.NotFound(w, r)
 		return

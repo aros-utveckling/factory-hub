@@ -40,6 +40,7 @@ sequenceDiagram
 | `POST /runs/{run_id}/report` | report | `{accepted, run_id, task_state, draft_numbers, new_task_ids}` |
 | `POST /runs/{run_id}/give-back` | give back | `{accepted, run_id, task_state: "ready"}` |
 | `GET /runs/{run_id}/images/{image_id}` | none | 200 the image bytes, with its content type |
+| `POST /runs/{run_id}/images?name=…` | the raw picture (review runs only) | `{id, width, height}` |
 
 ## Limits
 
@@ -85,6 +86,7 @@ sequenceDiagram
 - A message with images has `images`: `[{id, name, type, size, sha256, width, height, caption}]`, in order; left out when empty; `caption` only on a worker's image. A message of only images has a fixed `text` that says so. The claim never reads the image folder.
 - A worker message that offers images has `choice`: `{question, images: [image ids], answered, picked: [image ids], answer_message_id}`; left out when there is none. The human's answer is also an ordinary human message that says which images were picked, then the comment. `picked` is empty after "None of these"; `answer_message_id` is left out until it is answered.
 - Fetch an image with `GET /runs/{run_id}/images/{image_id}` only for an image in the claim. Check `size` and `sha256`. An answer can take about 10 s before a 503 `image_unavailable`: the folder is away; tell the AI and go on.
+- Review pictures (E16): upload each with `POST /runs/{run_id}/images?name=file.png`, body the raw bytes, at most 10 MB, PNG, JPEG, WebP or GIF by content. Only the worker holding a review run, before its lease ends. The same bytes twice in a run give the first ID; at most 160 uploads per run. Errors: 400 `invalid` (not a picture, too big, too many), 403/409/404 as for other run calls, 503 `image_unavailable`. A picture from a refused or abandoned report stays in the image folder, unused; nothing deletes it.
 - `versions` is newest first. States: `draft`, `approved`, `discarded`, `replaced`, `retired`.
 - `progress` is empty without an `approved` version.
 
@@ -100,6 +102,7 @@ sequenceDiagram
 - The worker starts a new Claude session with the model `opus`, with `commit` checked out and the base branch available. It keeps and pushes nothing.
 - Report: `tried` with six non-empty strings (`untested_cases`, `false_passes`, `weakened_tests`, `broken_rules`, `outside_changes`, `upgrade`), and `review_findings`: a list of `{severity: blocking|minor, text, proof: {command, result}}`. No `commit`. Also five non-empty texts (`changes`, `found`, `fixed`, `left`, `check_yourself`) and `ask_file_notes`: one `{path, explanation}` for each ask file in the claim, no other path. A missing part or note is refused, naming it.
 - A report with an empty area is refused with the area named, and the task stays running. A blocking finding without both proof parts is stored as minor.
+- Report also has `screenshots`: `[{caption, size: phone|computer, image, before, new_view}]`, with `image` and `before` the IDs from the upload call, or `no_screenshots`: the reason there are none. Not both; one of them is required (an empty list or a blank reason counts as missing), and a report with neither is refused with 400 telling an older worker to update. Each screenshot has a caption and either `before` or `new_view: true`; before and after must have the same pixel width; every ID must come from this run; at most 40. A refusal names the screenshot by number and caption.
 - A round 2 report also has `review_verdicts`: one `{finding, solved, note}` for each blocking finding of the round before. A round 1 report has none. A missing verdict is refused, naming the finding.
 - A success moves the epic to the human's review, unless the review is round 1 and has a blocking finding: then the hub makes one build task "Fix review findings (round 1)" and the epic stays active. Round 2 always goes to the human.
 - A fix task's build claim has `review_findings` (`number`, `severity`, `text`, `proof_command`, `proof_result`). Its done or skip report may carry `finding_answers`: `{finding, answer}` saying a finding is wrong, and why. Each names one of its findings, once, with an answer. No other build report may carry them.

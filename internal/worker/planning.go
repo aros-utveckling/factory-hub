@@ -283,6 +283,8 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"left":{"type":"string","description":"What is left."},` +
 	`"check_yourself":{"type":"string","description":"What the human should check themselves."},` +
 	`"review_verdicts":{"type":"array","description":"Round 2 only: a verdict on each earlier blocking finding.","items":{"type":"object","additionalProperties":false,"required":["finding","solved","note"],"properties":{"finding":{"type":"integer"},"solved":{"type":"boolean"},"note":{"type":"string"}}}},` +
+	`"no_screenshots":{"type":"string","description":"Only if there are no screenshots: why, for example that nothing visible changed."},` +
+	`"screenshots":{"type":"array","description":"Screenshots of changed views: files you saved directly in /out. Each has a before picture of the same view in the same size from the base branch, or new_view true.","items":{"type":"object","additionalProperties":false,"required":["caption","size","image"],"properties":{"caption":{"type":"string"},"size":{"type":"string","enum":["phone","computer"]},"image":{"type":"string","description":"File name in /out."},"before":{"type":"string","description":"File name in /out of the same view from the base branch."},"new_view":{"type":"boolean","description":"True for a view that is new and has no before picture."}}}},` +
 	`"ask_file_notes":{"type":"array","description":"One plain explanation for each ask file in the claim.","items":{"type":"object","additionalProperties":false,"required":["path","explanation"],"properties":{"path":{"type":"string"},"explanation":{"type":"string"}}}},` +
 	`"tried":{"type":"object","additionalProperties":false,"required":["untested_cases","false_passes","weakened_tests","broken_rules","outside_changes","upgrade"],"properties":{` +
 	`"untested_cases":{"type":"string","description":"What you tried for cases the tests don't cover."},` +
@@ -300,7 +302,7 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 // reviewRole is appended to Claude's system prompt for a review run. It
 // is a fresh reviewer: it did not write the work.
 func reviewRole(project string) string {
-	return `You review one finished epic of the project "` + project + `". You are a fresh reviewer: you did not write the work. You work in a box: a container with a copy of the repository as your working directory, at the commit under review. Nothing you change is kept: only your answer leaves the box.
+	return `You review one finished epic of the project "` + project + `". You are a fresh reviewer: you did not write the work. You work in a box: a container with a copy of the repository as your working directory, at the commit under review. Nothing you change is kept: only your answer leaves the box, and the pictures it names, which you save in /out.
 
 How to work:
 - Read the repository's CLAUDE.md yourself, and the files it points to, if they exist. They were not loaded for you.

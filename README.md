@@ -11,6 +11,8 @@ make run      # :8080, DB in ./data
 
 Needs a homeauth. Use `AUTH_URL=https://auth.kallsaby.se make run`, or a local one (see `/verify` skill). Grant yourself the `user` role in homeauth first.
 
+No homeauth? `go run ./cmd/sample-hub` runs the pages on sample data with a stand-in sign-in (tests and reviews only, loopback only).
+
 ## Config (env)
 
 | Variable | Default |

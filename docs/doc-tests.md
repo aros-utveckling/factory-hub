@@ -63,3 +63,26 @@ The log has its own section for each further reason the case fails:
 - "Unfinished tests:" each test (with its package) that started but has no result.
 
 On SIGTERM or SIGINT, test-results sends SIGTERM to go test's process group (SIGKILL after 3 seconds), still writes the XML, and exits 1. Leftover processes in the group are killed at the end. Exit code: 0 pass, 1 fail, 2 if `FACTORY_RESULTS` is unset.
+
+## The sample hub (for tests and reviews only)
+
+`go run ./cmd/sample-hub` starts the real hub pages on fixed sample data (a fixed clock, so two starts give the same pages) with a stand-in sign-in, with no network. A headless browser opens any page by its URL alone. It is not part of the released hub: `cmd/factory-hub` and the Dockerfile do not use it.
+
+| | |
+|---|---|
+| `-addr` | default `127.0.0.1:8400`; any address that is not loopback is refused |
+| Output | one line with the address and the main pages, the epic reviewed with screenshots first |
+| Data | a project with requirements and tests; epics proposed, active, and in review (with screenshots, and with a reason for none); a writing session with an image; a worker |
+| Stop | SIGINT or SIGTERM; its temporary folders are removed |
+
+Example: start it, take a phone and a computer picture of the reviewed epic, stop it (use the browser the box has):
+
+```bash
+go build -o /tmp/sample-hub ./cmd/sample-hub && /tmp/sample-hub -addr 127.0.0.1:8400 > /tmp/sample.log & sleep 3
+P=$(grep -o 'pages: [^ ]*' /tmp/sample.log | cut -d' ' -f2)
+chromium --headless --no-sandbox --window-size=390,844 --screenshot=/tmp/phone.png http://127.0.0.1:8400$P
+chromium --headless --no-sandbox --window-size=1280,900 --screenshot=/tmp/computer.png http://127.0.0.1:8400$P
+kill -INT %1
+```
+
+If the base branch has no sample hub yet, copy `cmd/sample-hub` and `internal/samplehub` from the commit under review into a scratch copy of the base branch, and run it there. It needs `internal/fakeworker`, which the base branch has.
