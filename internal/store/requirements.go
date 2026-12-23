@@ -570,6 +570,10 @@ func addRequirementEvent(tx *sql.Tx, requirementID, versionID int64, action, at,
 // replaces becomes "replaced". Only the human calls this (RQ-1). A draft
 // without a test is refused (RQ-3).
 func (s *Store) ApproveDraft(projectID, number int64, who string) error {
+	limits, err := s.Limits()
+	if err != nil {
+		return err
+	}
 	return s.write(func(tx *sql.Tx) error {
 		r, err := requirementByNumber(tx, projectID, number)
 		if err != nil {
@@ -581,7 +585,11 @@ func (s *Store) ApproveDraft(projectID, number int64, who string) error {
 		if len(r.Draft.Tests) == 0 {
 			return &ValidationError{Problems: []string{fmt.Sprintf("R%d needs at least one test before it can be approved", number)}}
 		}
-		return approveDraftTx(tx, r, who, ts(s.Now()))
+		now := ts(s.Now())
+		if err := approveDraftTx(tx, r, who, now); err != nil {
+			return err
+		}
+		return applyAutoSteps(tx, projectID, limits.RoundLimit, now)
 	})
 }
 

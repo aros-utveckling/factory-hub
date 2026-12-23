@@ -526,6 +526,7 @@ func (s *Server) handleRequirementAction(action func(st *store.Store, projectID,
 			serverError(w, err)
 			return
 		}
+		s.waiters.wakeAll() // an approval may have started planning
 		redirect(w, r, returnTo(r, fmt.Sprintf("/projects/%d/requirements/%d", p.ID, req.Number)))
 	}
 }

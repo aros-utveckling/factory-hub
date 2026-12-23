@@ -254,3 +254,198 @@ func TestAutoStepsRequirementPageShowsSetting(t *testing.T) {
 		t.Error("the requirement page does not show the project setting")
 	}
 }
+
+func (s planSetup) planTasks() []store.Task {
+	s.t.Helper()
+	ts, err := s.st.Tasks(s.pid)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var out []store.Task
+	for _, t := range ts {
+		if t.Kind == store.KindPlan {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (s planSetup) held(taskID int64) []int64 {
+	s.t.Helper()
+	n, err := s.st.PlanRequirements(taskID)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return n
+}
+
+func (s planSetup) tick(steps ...string) {
+	s.t.Helper()
+	f := url.Values{}
+	for _, k := range steps {
+		f.Add("step", k)
+	}
+	s.mustPost("/projects/"+itoa(s.pid)+"/automatic-steps", f)
+}
+
+// approveVia saves a draft and approves it through the requirement page.
+func (s planSetup) approveVia(title string, number int64) int64 {
+	s.t.Helper()
+	n, err := s.st.SaveDraft(s.pid, store.RequirementInput{Number: number, Title: title, Text: title + " text", Priority: 3,
+		Tests: []store.TestInput{{Title: "Check " + title, How: "run it", Expected: "it works", Kind: "automatic"}}}, "user:1")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.mustPost("/projects/"+itoa(s.pid)+"/requirements/"+itoa(n)+"/approve", nil)
+	return n
+}
+
+func eqNums(a []int64, b ...int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func notCovered(nums ...int64) fakeworker.Report {
+	r := fakeworker.Report{Outcome: "success", Summary: "planned"}
+	for _, n := range nums {
+		r.NotCovered = append(r.NotCovered, fakeworker.NotCovered{Requirement: n, Reason: "later"})
+	}
+	return r
+}
+
+func TestAutoPlanning(t *testing.T) {
+	t.Run("T155: an approved requirement is planned", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		s.tick("start_planning")
+		n := s.approveVia("One", 0)
+		pt := s.planTasks()
+		if len(pt) != 1 || pt[0].State != store.TaskReady || !eqNums(s.held(pt[0].ID), n) {
+			t.Fatalf("plan tasks: %+v", pt)
+		}
+		evs, _ := s.st.TaskEvents(pt[0].ID)
+		if evs[0].Who != store.SettingActor {
+			t.Errorf("made by %q", evs[0].Who)
+		}
+	})
+
+	t.Run("T156: waits for the plan task in progress", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		s.tick("start_planning")
+		r1 := s.approveVia("One", 0)
+		c := s.claim("plan")
+		r2 := s.approveVia("Two", 0)
+		r3 := s.approveVia("Three", 0)
+		if len(s.planTasks()) != 1 {
+			t.Fatalf("%d plan tasks while one runs", len(s.planTasks()))
+		}
+		s.accepted(c, notCovered(r1))
+		pt := s.planTasks()
+		if len(pt) != 2 || !eqNums(s.held(pt[0].ID), r2, r3) {
+			t.Fatalf("plan tasks after done: %+v", pt)
+		}
+	})
+
+	t.Run("T157: no planning loop", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		r1 := s.approve("One")
+		r2 := s.approve("Two")
+		s.tick("start_planning")
+		c := s.claim("plan")
+		rep := notCovered(r2)
+		rep.Epics = []fakeworker.Epic{epicFor("First", r1)}
+		s.accepted(c, rep)
+		es := s.epics()
+		s.mustPost("/epics/"+itoa(es[0].ID)+"/reject", url.Values{"feedback": {"no"}})
+		if n := len(s.planTasks()); n != 1 {
+			t.Fatalf("%d plan tasks after a reject", n)
+		}
+		s.approveVia("Two again", r2)
+		pt := s.planTasks()
+		if len(pt) != 2 || !eqNums(s.held(pt[0].ID), r2) {
+			t.Fatalf("plan tasks after a new version: %+v", pt)
+		}
+		c = s.claim("plan")
+		s.accepted(c, notCovered(r2))
+		// By hand still works for the rejected requirement.
+		if w := s.startPlan(r1); w.Code >= 400 {
+			t.Fatalf("by hand: %d %s", w.Code, w.Body.String())
+		}
+	})
+}
+
+func TestAutoPlanningMore(t *testing.T) {
+	t.Run("a requirement planned by hand is not planned when ticked", func(t *testing.T) {
+		s := newPlanSetup(t, 1)
+		s.mustPost("/projects/"+itoa(s.pid)+"/plan", url.Values{"requirement": {"1"}})
+		c := s.claim("plan")
+		s.accepted(c, notCovered(1))
+		s.approve("Two")
+		s.tick("start_planning")
+		pt := s.planTasks()
+		if len(pt) != 2 || !eqNums(s.held(pt[0].ID), 2) {
+			t.Fatalf("plan tasks: %+v", pt)
+		}
+	})
+
+	t.Run("a failed plan task holds back a new one; cancelling starts one", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		s.tick("start_planning")
+		r1 := s.approveVia("One", 0)
+		pt := s.planTasks()
+		s.setState(pt[0].ID, store.TaskFailed)
+		r2 := s.approveVia("Two", 0)
+		if len(s.planTasks()) != 1 {
+			t.Fatal("a second plan task was made next to a failed one")
+		}
+		s.mustPost("/tasks/"+itoa(pt[0].ID)+"/cancel", nil)
+		pt = s.planTasks()
+		if len(pt) != 2 || !eqNums(s.held(pt[0].ID), r2) {
+			t.Fatalf("plan tasks: %+v (r1 %d)", pt, r1)
+		}
+	})
+
+	t.Run("a version approved before the claim is held by the task", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		r1 := s.approveVia("One", 0)
+		s.tick("start_planning")
+		s.approveVia("One v2", r1)
+		c := s.claim("plan")
+		s.accepted(c, notCovered(r1))
+		if len(s.planTasks()) != 1 {
+			t.Fatalf("%d plan tasks", len(s.planTasks()))
+		}
+	})
+
+	t.Run("two worker drafts from one report give one plan task", func(t *testing.T) {
+		s := newPlanSetup(t, 0)
+		s.tick("approve_drafts", "start_planning")
+		sid := s.openSession(s.pid, s.wid)
+		s.send(sid, "write two")
+		c := s.claim("write")
+		d := func(title string) fakeworker.Draft {
+			return fakeworker.Draft{Title: title, Text: title, Priority: 3,
+				Tests: []fakeworker.Test{{Title: "t", How: "h", Expected: "e", Kind: "automatic"}}}
+		}
+		s.accepted(c, fakeworker.Report{Outcome: "success", Summary: "drafted", Reply: "done", Drafts: []fakeworker.Draft{d("A"), d("B")}})
+		pt := s.planTasks()
+		if len(pt) != 1 || !eqNums(s.held(pt[0].ID), 1, 2) {
+			t.Fatalf("plan tasks: %+v", pt)
+		}
+	})
+
+	t.Run("another project is untouched", func(t *testing.T) {
+		s := newPlanSetup(t, 1)
+		b := s.project("b")
+		s.tick("start_planning")
+		if ts, _ := s.st.Tasks(b); len(ts) != 0 {
+			t.Fatalf("other project tasks: %+v", ts)
+		}
+	})
+}

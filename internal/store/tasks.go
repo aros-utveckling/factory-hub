@@ -424,6 +424,11 @@ func (s *Store) Claim(workerID int64, token string, req ClaimRequest) (*Claim, e
 			if err := recordRunVersions(tx, runID, projectOfTask(tx, taskID)); err != nil {
 				return err
 			}
+			if kind == KindPlan {
+				if err := recordPlanVersions(tx, runID, taskID); err != nil {
+					return err
+				}
+			}
 		}
 		return touchSessionOfTask(tx, taskID, ts(now))
 	})
@@ -1158,6 +1163,10 @@ func checkReport(kind string, rep *Report) []string {
 // Cancel moves a task to cancelled at once, ending any run without
 // contacting the worker (TQ-20, TQ-43).
 func (s *Store) Cancel(taskID int64, who string) error {
+	limits, err := s.Limits()
+	if err != nil {
+		return err
+	}
 	return s.write(func(tx *sql.Tx) error {
 		task, err := taskByID(tx, taskID)
 		if err != nil {
@@ -1177,6 +1186,9 @@ func (s *Store) Cancel(taskID int64, who string) error {
 		if task.Kind == KindReview {
 			// The review will not happen: the human gets the epic as it is.
 			return skipReview(tx, task.EpicID, "review cancelled", who, now)
+		}
+		if task.Kind == KindPlan {
+			return applyAutoSteps(tx, task.ProjectID, limits.RoundLimit, now)
 		}
 		// A running write task has ended: messages it never received go
 		// into the next one at once (RQ-21). A ready one received nothing,

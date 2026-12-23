@@ -188,11 +188,11 @@ func applyAutoSteps(tx *sql.Tx, projectID int64, roundLimit int, now string) err
 		}
 	}
 	if on[StepApproveEpics] {
+		approved := false
 		epics, err := loadEpics(tx, projectID, 0)
 		if err != nil {
 			return err
 		}
-		approved := false
 		for _, e := range epics {
 			if e.State != EpicProposed {
 				continue
@@ -203,8 +203,48 @@ func applyAutoSteps(tx *sql.Tx, projectID int64, roundLimit int, now string) err
 			approved = true
 		}
 		if approved {
-			return refreshReadiness(tx, projectID, ServerActor, now)
+			if err := refreshReadiness(tx, projectID, ServerActor, now); err != nil {
+				return err
+			}
 		}
 	}
+	if on[StepStartPlanning] {
+		return autoPlan(tx, projectID, now)
+	}
 	return nil
+}
+
+// autoPlan makes one plan task for the uncovered requirements whose approved
+// version no plan task has held. It waits while a plan task is unfinished.
+func autoPlan(tx *sql.Tx, projectID int64, now string) error {
+	var open int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM tasks WHERE project_id = ? AND kind = ? AND state NOT IN (?, ?)`,
+		projectID, KindPlan, TaskDone, TaskCancelled).Scan(&open); err != nil {
+		return err
+	}
+	if open > 0 {
+		return nil
+	}
+	reqs, err := loadRequirements(tx, projectID, 0)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for _, r := range reqs {
+		if r.Progress != ProgressUncovered || r.Approved == nil {
+			continue
+		}
+		var held int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM plan_versions WHERE version_id = ?`, r.Approved.ID).Scan(&held); err != nil {
+			return err
+		}
+		if held == 0 {
+			ids = append(ids, r.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err = createPlanTask(tx, projectID, ids, SettingActor, now)
+	return err
 }
