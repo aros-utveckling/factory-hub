@@ -101,3 +101,18 @@ pre { white-space: pre-wrap; }
 .state-filter { margin: 0; }
 .state-filter fieldset { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); border: 0; padding: 0; margin: 0; min-width: 0; }
 .state-filter .check { white-space: nowrap; }
+
+/* Review screenshots: before and after side by side. */
+.shot { margin: 0 0 var(--space-4, 1rem); }
+.shot figcaption { margin-bottom: .5rem; }
+.shot__pair { display: flex; gap: .75rem; align-items: flex-start; }
+.shot__side { min-width: 0; flex: 0 1 auto; }
+.shot__label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: .25rem; }
+.shot__side a { display: block; }
+.shot__side img { display: block; max-width: 100%; height: auto; object-fit: contain; background: var(--border); }
+@media (max-width: 640px) {
+  .shot--computer .shot__pair { flex-direction: column; }
+  .shot--computer .shot__side { width: 100%; }
+  .shot--phone .shot__pair { flex-direction: row; }
+  .shot--phone .shot__side { flex: 1 1 0; }
+}

@@ -266,6 +266,33 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.serveImage(w, r, im)
+}
+
+// handleEpicImage returns one picture of a review of an epic.
+func (s *Server) handleEpicImage(w http.ResponseWriter, r *http.Request) {
+	eid, ok := pathID(w, r, "epic")
+	if !ok {
+		return
+	}
+	iid, ok := pathID(w, r, "image")
+	if !ok {
+		return
+	}
+	im, err := s.store.ReviewImage(eid, iid)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	s.serveImage(w, r, im)
+}
+
+// serveImage writes a stored image with the headers all image routes share.
+func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, im store.Image) {
 	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(imageWriteTime))
 	data, err := s.cfg.Images.Read(r.Context(), im.File, maxImageBytes, im.Size)
 	h := w.Header()

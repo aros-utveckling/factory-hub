@@ -225,6 +225,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /tasks/{task}/plan-from-fix", s.handlePlanFromFix)
 	ui("POST /projects/{project}/tests/{number}/allow-fixes", s.handleAllowFixes)
 	ui("GET /epics/{epic}", s.handleEpic)
+	ui("GET /epics/{epic}/images/{image}", s.handleEpicImage)
 	ui("GET /epics/{epic}/edit", s.handleEpicEdit)
 	ui("POST /epics/{epic}/edit", s.handleEpicUpdate)
 	ui("POST /epics/{epic}/approve", s.epicAction(simple((*store.Store).ApproveEpic)))

@@ -60,6 +60,24 @@ Result: {{.ProofResult}}</div>{{end}}</li>{{end}}</ul>{{end}}{{end}}
   </div>
 </div>
 {{end}}
+{{if or .Review.Screenshots .Review.NoScreenshots}}
+<div class="card">
+  <div class="card__head"><h2>Screenshots</h2></div>
+  <div class="card__body">
+    {{if .Review.Screenshots}}{{range .Review.Screenshots}}{{$s := .}}
+    <figure class="shot shot--{{.Size}}">
+      <figcaption><strong>{{.Caption}}</strong> <span class="badge">{{.Size}}</span>{{if .NewView}} <span class="badge badge--accent">New</span>{{end}}</figcaption>
+      <div class="shot__pair">
+        {{with .Before}}<div class="shot__side"><span class="shot__label">Before</span>
+          <a href="/epics/{{$.Epic.ID}}/images/{{.ID}}"><img src="/epics/{{$.Epic.ID}}/images/{{.ID}}" alt="Before: {{$s.Caption}} ({{$s.Size}})" width="{{.Width}}" height="{{.Height}}" loading="lazy"></a></div>{{end}}
+        <div class="shot__side">{{if .Before}}<span class="shot__label">After</span>{{end}}
+          <a href="/epics/{{$.Epic.ID}}/images/{{.After.ID}}"><img src="/epics/{{$.Epic.ID}}/images/{{.After.ID}}" alt="{{if .Before}}After: {{end}}{{.Caption}} ({{.Size}})" width="{{.After.Width}}" height="{{.After.Height}}" loading="lazy"></a></div>
+      </div>
+    </figure>
+    {{end}}{{else}}<p>No screenshots: <span class="pre">{{.Review.NoScreenshots}}</span></p>{{end}}
+  </div>
+</div>
+{{end}}
 {{with .Review.NotReviewed}}<div class="alert alert--warning" role="status"><p>Not reviewed: {{.}}</p></div>{{end}}
 {{if eq $e.State "review"}}
 <div class="card">
