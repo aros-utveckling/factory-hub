@@ -85,6 +85,6 @@ Default: no setup. Images go to `data/images/` (`/data/images`), which the hub m
 
 - The parent folder is bound with `rslave`, so a NAS that goes away and comes back works without restarting the hub.
 - A folder without the marker `.factory-hub-images` counts as unavailable: nothing is written there, the pages still work, and the images show as unavailable.
-- Nothing deletes images.
+- All images go there: session messages, worker replies, epic diagrams and send-back feedback. They stay after restarts and after the session or epic is finished. Nothing deletes images, and no page offers to.
 - The nightly backup covers only the database. Back up the image folder on the NAS itself, and keep it out of the dated backup folders (`$NAS_BACKUP_DIR/<date>/`), where the retention would delete it.
 - Traefik can cut a slow upload before the hub does: the entry point's `respondingTimeouts.readTimeout` must be at least `10m`. It is static Traefik config in the `home-server` repo; check and set it there.

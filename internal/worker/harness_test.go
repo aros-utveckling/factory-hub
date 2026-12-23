@@ -123,16 +123,18 @@ type env struct {
 	log           *syncBuf
 	browser       *http.Client // the human, signed in; see human()
 	imgDir        string       // the hub's image folder
+	dataDir       string       // the hub's database folder
 }
 
 func newEnv(t *testing.T, runs ...run) *env {
 	t.Helper()
 	e := &env{t: t, clk: clock.NewFake(time.Now().UTC().Truncate(time.Second)), log: &syncBuf{}}
-	st, err := store.Open(t.TempDir(), e.clk)
+	e.dataDir = t.TempDir()
+	st, err := store.Open(e.dataDir, e.clk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { e.st.Close() }) // the store of the day; restart swaps it
 	e.st = st
 	imgs, err := images.NewDefault(t.TempDir())
 	if err != nil {
@@ -498,3 +500,24 @@ func (s *syncBuf) String() string {
 }
 
 func newLogger(w io.Writer) *log.Logger { return log.New(w, "", log.LstdFlags|log.Lmicroseconds) }
+
+// restart stops the hub, closes its store and starts a new hub on the same
+// database folder and image folder path. The new hub listens on a new
+// address, and the human has to sign in again. Stop the worker first.
+func (e *env) restart() {
+	e.t.Helper()
+	e.down()
+	if err := e.st.Close(); err != nil {
+		e.t.Fatal(err)
+	}
+	st, err := store.Open(e.dataDir, e.clk)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.st = st // the cleanup closes this one
+	imgs := images.New(e.imgDir)
+	e.hub = web.New(web.Config{AuthURL: newStubHomeauth(e.t), ServiceKey: stubKey, ServiceSecret: stubSecret, InsecureCookies: true, Images: imgs}, st)
+	e.addr = "127.0.0.1:0"
+	e.up()
+	e.browser = nil
+}
