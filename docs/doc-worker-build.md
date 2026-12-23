@@ -57,6 +57,7 @@ flowchart LR
 | Checks | uncommitted files, a protected file, a failing test or a rebase conflict go back to Claude (up to 3 corrections). Unanswered comments go back too and are not a correction. |
 | Test | the reported test command runs on the committed work in a fresh box: no login, the project's hosts only, 10 minutes |
 | End | done or skipped deletes the rescue branch. Failure or a stop keeps it. |
+| Feedback images | after a send back, the worker fetches the feedback's images into the run's `in/images/` (folder 0755, files 0644) before the box starts. The box sees them read-only at `/in/images`; it never reaches the hub. Claude gets `--add-dir /in/images` only when one is there; if Read refuses the path, the prompt says to copy the file to `.git/factory-images/` in the workspace (never committed). Never in the repo or the rescue branch; gone with the run folder. An image the hub can't give is named unavailable and the run goes on. |
 
 ## A review
 

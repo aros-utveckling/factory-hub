@@ -223,6 +223,11 @@ func buildPrompt(c *Claim, resumed bool) string {
 		b.WriteString("None.\n")
 	}
 	writeComments(&b, bc.Comments)
+	if len(bc.Feedback) > 0 {
+		b.WriteString("\n")
+		b.WriteString(c.feedbackSection("## The human's feedback from sending the epic back",
+			"This is background for your task: the human sent the epic back with it, and this breakdown answers it. Do only your task.", buildImageAdvice))
+	}
 	if len(bc.ReviewFindings) > 0 {
 		b.WriteString("\n## Review findings to fix\n\n")
 		for _, f := range bc.ReviewFindings {

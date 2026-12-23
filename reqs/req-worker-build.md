@@ -32,6 +32,7 @@
 ### Building
 
 - WK-38: A `build` run must start from the newest commit of the epic branch, or of the base branch if there is no epic branch yet.
+- WK-64: The images of the human's send-back feedback must go into a `build` run's box read-only, through the run's input folder, fetched by the worker before the box starts; the box must not reach the hub for them, and the box's mounts and network must be the same as without images. They must be readable by the box user, never added to the repository or the rescue branch, and removed with the run's folder. An image that cannot be had must be named in the prompt as unavailable and must never stop the run. With no images, the command line and the prompt must be as without this rule.
 - WK-39: All work must be committed before success is reported. Uncommitted work must go back to Claude to sort out.
 - WK-40: A success report must name a command that tests the change, or say why there is none. The worker must run it itself on the committed work, in a fresh box without Claude, for at most 10 minutes. If it fails, the output must go back to Claude.
 - WK-41: If the epic branch has moved during the run, the work must be put on top of it and tested again as in WK-40 before it is pushed.
