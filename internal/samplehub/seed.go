@@ -169,7 +169,7 @@ func seed(h *Hub, base string) ([]string, error) {
 	if err := s.activate(ids["Moving snake"]); err != nil {
 		return nil, err
 	}
-	if err := s.buildAndReview(1, func(c *fakeworker.Claim) (fakeworker.Report, error) {
+	if err := s.buildAndReview(1, []string{"reqs/req-game.md", "reqs/req-scores.md", "docs/doc-game.md"}, func(c *fakeworker.Claim) (fakeworker.Report, error) {
 		return s.screenshotReview(c)
 	}); err != nil {
 		return nil, err
@@ -178,7 +178,7 @@ func seed(h *Hub, base string) ([]string, error) {
 	if err := s.activate(ids["Scores"]); err != nil {
 		return nil, err
 	}
-	if err := s.buildAndReview(2, func(c *fakeworker.Claim) (fakeworker.Report, error) {
+	if err := s.buildAndReview(2, []string{"reqs/req-game.md"}, func(c *fakeworker.Claim) (fakeworker.Report, error) {
 		return fakeworker.Report{NoScreenshots: "Nothing visible changed: the score is kept in the database only."}, nil
 	}); err != nil {
 		return nil, err
@@ -199,6 +199,23 @@ func seed(h *Hub, base string) ([]string, error) {
 		return nil, err
 	}
 	if _, err := st.SendMessageImages(sid, "user:1", "Here is a sketch of the start page.", []store.Image{sketch}); err != nil {
+		return nil, err
+	}
+
+	// The worker answers with a reply and three drafts: a new one with a
+	// test, a change to an approved requirement, and one without a test.
+	c, err = s.claim("write")
+	if err != nil {
+		return nil, err
+	}
+	one := func(title string) []fakeworker.Test {
+		return []fakeworker.Test{{Title: "Check " + title, How: "Run the automatic test.", Expected: "It passes.", Kind: "automatic"}}
+	}
+	if err := s.report(c, fakeworker.Report{Outcome: "success", Summary: "answered", Reply: "Here are three drafts from your sketch.", Drafts: []fakeworker.Draft{
+		{Title: "Start page", Text: "The start page shows the title and a play button.", Priority: 3, Tests: one("the start page")},
+		{Number: nums[1], Title: titles[1], Text: "Scores are kept between games.", Priority: 3, Tests: one("scores")},
+		{Title: "High score banner", Text: "A banner shows the best score.", Priority: 2, Tests: []fakeworker.Test{}},
+	}}); err != nil {
 		return nil, err
 	}
 
@@ -237,7 +254,7 @@ func (s *seeder) activate(epicID int64) error {
 
 // buildAndReview finishes the three build tasks of the active epic and its
 // review. part gives the screenshots or reason of the review.
-func (s *seeder) buildAndReview(n int, part func(*fakeworker.Claim) (fakeworker.Report, error)) error {
+func (s *seeder) buildAndReview(n int, askPaths []string, part func(*fakeworker.Claim) (fakeworker.Report, error)) error {
 	for i := 0; i < 3; i++ {
 		c, err := s.claim("build")
 		if err != nil {
@@ -245,7 +262,9 @@ func (s *seeder) buildAndReview(n int, part func(*fakeworker.Claim) (fakeworker.
 		}
 		rep := fakeworker.Report{Outcome: "success", Summary: "built", Commit: fmt.Sprintf("a%d0%dbeef", n, i)}
 		if i == 2 {
-			rep.AskFiles = []fakeworker.AskFile{{Path: "reqs/req-game.md", Diff: "+The snake moves one cell a step."}}
+			for _, p := range askPaths {
+				rep.AskFiles = append(rep.AskFiles, fakeworker.AskFile{Path: p, Diff: "+The snake moves one cell a step, see " + p + "."})
+			}
 		}
 		if err := s.report(c, rep); err != nil {
 			return err
@@ -261,7 +280,7 @@ func (s *seeder) buildAndReview(n int, part func(*fakeworker.Claim) (fakeworker.
 		return err
 	}
 	rep.Screenshots, rep.NoScreenshots = p.Screenshots, p.NoScreenshots
-	return s.report(c, rep.FullParts("reqs/req-game.md"))
+	return s.report(c, rep.FullParts(askPaths...))
 }
 
 // screenshotReview uploads a changed view in phone and computer size, with

@@ -69,7 +69,7 @@
 
 - RL-28: The local settings must split a project's protected paths into a `never` and an `ask` list. A path in both counts as `never`. The old single list counts as `never`.
 - RL-29: A `build` run may change `ask` files on its epic branch. Its success report must list every `ask` file the epic branch changes against the base branch, with its diff.
-- RL-30: The review page, which the human sees after the epic's `review` task (TQ-29), must show those files first, with their diffs. Accepting such an epic must need a separate tick for exactly the accepted commit.
+- RL-30: The review page, which the human sees after the epic's `review` task (TQ-29), must show those files first, with their diffs. When files need approval, the page must have an Approve all button that ticks every file and the commit without accepting the epic; a file can be unticked again. Accepting such an epic must need a separate tick for exactly the accepted commit.
 - RL-31: A `merge` run must check the tick again for the commit it merges. Without it, nothing reaches the base branch and the reason names the files. If the base branch moved and, after Claude's merge, an `ask` file is not exactly as in the approved commit, the worker must still run the tests, then push the merged commit to the epic branch, never to the base branch. The epic goes straight back to the human's review, without a new `review` task, with that commit, its new `ask` diffs and the reason. Accepting it again needs a new tick, and then it merges cleanly.
 - RL-32: A `fix` run must never change `ask` or `never` files. A fix that needs to must report failure and say why. Such a fix must not be tried again: it is failed at once and shown in "Needs you" with the planning button. The fix's page must also offer "Start planning from this", which starts a `plan` task for the fix's requirements with that text.
 - RL-33: The prompts of `plan`, `split`, `check`, `build` and `fix` runs must name both lists and say what each means.
@@ -93,6 +93,7 @@ Checks use a fake hub, a scratch repo and fake recipe steps. None touches a live
 | R8 | a `never` file changed between the two versions | the worker would update itself | it refuses and names the file | 22 |
 | R9 | an epic that changes an `ask` file | it is reviewed by a `review` task, then by the human and accepted, then a new commit comes | the file is shown first; accept needs the tick; the merge checks the tick for the commit | 29, 30, 31 |
 | R10 | a fix that changes an `ask` file | the worker checks the work | nothing is pushed and Claude is told; a fix that reports the need gets the planning button | 32 |
+| R13 | an epic in `review` that changes three `ask` files, and one that changes none | the human opens both, presses Approve all on the first, unticks one file and presses it again, then accepts | only the first has the button; each press ticks all files and the commit and accepts nothing; the epic is accepted only by the accept button, still checked for the commit | 30 |
 
 ## Open questions
 
