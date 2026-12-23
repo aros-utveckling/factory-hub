@@ -130,7 +130,7 @@ func (s *Store) AcceptAllDrafts(projectID, sessionID int64, shown []ShownDraft, 
 			case len(r.Draft.Tests) == 0:
 				left = append(left, LeftDraft{sh.Number, title, LeftNoTest})
 			default:
-				if err := approveDraftTx(tx, r, now, who); err != nil {
+				if err := approveDraftTx(tx, r, who, now); err != nil {
 					return err
 				}
 				approved = append(approved, sh.Number)

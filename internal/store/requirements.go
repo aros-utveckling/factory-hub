@@ -575,6 +575,10 @@ func addRequirementEvent(tx *sql.Tx, requirementID, versionID int64, action, at,
 // replaces becomes "replaced". Only the human calls this (RQ-1). A draft
 // without a test is refused (RQ-3).
 func (s *Store) ApproveDraft(projectID, number int64, who string) error {
+	limits, err := s.Limits()
+	if err != nil {
+		return err
+	}
 	return s.write(func(tx *sql.Tx) error {
 		r, err := requirementByNumber(tx, projectID, number)
 		if err != nil {
@@ -586,12 +590,17 @@ func (s *Store) ApproveDraft(projectID, number int64, who string) error {
 		if len(r.Draft.Tests) == 0 {
 			return &ValidationError{Problems: []string{fmt.Sprintf("R%d needs at least one test before it can be approved", number)}}
 		}
-		return approveDraftTx(tx, r, ts(s.Now()), who)
+		now := ts(s.Now())
+		if err := approveDraftTx(tx, r, who, now); err != nil {
+			return err
+		}
+		return applyAutoSteps(tx, projectID, limits.RoundLimit, now)
 	})
 }
 
-// approveDraftTx approves r's draft, which must exist and have a test.
-func approveDraftTx(tx *sql.Tx, r Requirement, now, who string) error {
+// approveDraftTx approves r's draft, which must exist and have a test. The
+// approved version it replaces becomes "replaced".
+func approveDraftTx(tx *sql.Tx, r Requirement, who, now string) error {
 	if r.Approved != nil {
 		if _, err := tx.Exec(`UPDATE requirement_versions SET state = 'replaced' WHERE id = ?`, r.Approved.ID); err != nil {
 			return err

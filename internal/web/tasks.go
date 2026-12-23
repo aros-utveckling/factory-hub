@@ -132,6 +132,7 @@ func (s *Server) taskAction(do func(st *store.Store, id int64, who string) error
 			actionError(w, r, err)
 			return
 		}
+		s.waiters.wakeAll() // a cancelled plan task may start the next one
 		if t, err := s.store.Task(id); err == nil && t.SessionID != 0 {
 			if ss, err := s.store.Session(t.SessionID); err == nil {
 				s.waiters.wake(ss.WorkerID)

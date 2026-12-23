@@ -226,6 +226,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))
 	ui("POST /projects/{project}/plan", s.handleStartPlanning)
 	ui("POST /projects/{project}/test-command", s.handleTestCommand)
+	ui("POST /projects/{project}/automatic-steps", s.handleAutoSteps)
 	ui("POST /projects/{project}/test-worker", s.handleTestWorker)
 	ui("POST /projects/{project}/test-runs", s.handleStartTestRun)
 	ui("GET /tests", s.handleTestPage)

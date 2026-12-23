@@ -136,7 +136,7 @@ sequenceDiagram
 - A bad image (not an image, too big, no caption, too many) refuses the whole report, with the image named in `problems`: no message, no file kept, you still hold the run. The body can be 160 MB. With the image folder away you get 503 `image_unavailable`: send the same report again later. In a `plan` report, each epic may carry `images` the same way (at most 10 per epic); a bad one refuses the whole plan and names the epic.
 - A bad `choice` (no question, fewer than two or repeated or unknown places, on a failure or another kind of report) refuses the whole report the same way.
 - Unknown fields are refused.
-- Workers cannot approve, discard or retire. Only the human can.
+- Workers cannot approve, discard or retire. Only the human can; a worker never can. The project's setting approves some drafts and epics (see the planning doc).
 - A failure report counts as a failed attempt. After the attempt limit (default 3) the task is `failed` until the human retries it.
 
 ## Give back

@@ -7,7 +7,7 @@
 - Out: everything in `vision-factories.md`. Also out: automatic creation of workers.
 - Human sign-in follows `req-auth.md`. Worker tokens are issued by this app, not by homeauth.
 
-The human decides on epics: first the proposal, then the finished result. Tasks run without the human, who can watch and comment.
+The human decides on epics: first the proposal, then the finished result. The project's setting may approve proposals instead (TQ-39). Tasks run without the human, who can watch and comment.
 
 ## Terms
 
@@ -41,7 +41,7 @@ The human decides on epics: first the proposal, then the finished result. Tasks 
 | Kind | The worker | Belongs to | Created by |
 |---|---|---|---|
 | `write` | answers the human and drafts requirements | writing session | human's message (RQ-21) |
-| `plan` | turns requirements into proposed epics | project | human (RQ-7) |
+| `plan` | turns requirements into proposed epics | project | human, or the project's setting (RQ-7) |
 | `split` | writes or revises an epic's breakdown | epic | server (TQ-40, TQ-56) |
 | `check` | reviews a breakdown and lists findings | epic | server (TQ-54) |
 | `build` | implements, including tests and test environments, and merges into the epic branch | epic | server (TQ-56), or `build` report |
@@ -57,7 +57,7 @@ The human decides on epics: first the proposal, then the finished result. Tasks 
 | From | To | Trigger | Who |
 |---|---|---|---|
 | (new) | `proposed` | `plan` task succeeds | worker |
-| `proposed` | `approved` | approve the proposal | human |
+| `proposed` | `approved` | approve the proposal | human, or the project's setting |
 | `proposed` | `rejected` | reject with feedback | human |
 | `approved` | `active` | a check finds nothing blocking / go ahead anyway (see TQ-57) | server / human |
 | `active` | `paused` | pause | human |
@@ -95,11 +95,11 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Projects
 
-- TQ-39: A project must have a name, a git repo URL, a base branch and a test approach: a text on how this project is tested. It may have a test command (see RQ-30) and a breakdown checklist: a text on what a good breakdown must meet.
+- TQ-39: A project must have a name, a git repo URL, a base branch and a test approach: a text on how this project is tested. It may have a test command (see RQ-30) and a breakdown checklist: a text on what a good breakdown must meet. A project must also have six ticks for steps that run without the human: approve requirement drafts, start planning, approve proposed epics, accept finished epics, approve protected files, and tag and deploy. All must be off by default, also for existing projects. Only the human must be able to change them. The page must show who changed them and when. A saved change must apply at once to what is already waiting, and only in that project. Only the first three must work for now; the other three must be shown but cannot be ticked yet. Every automatic approval must be stored and shown in history, with its time, as made by the project's setting.
 
 ### Epics
 
-- TQ-26: Only the human must be able to edit, prioritise, approve, reject, pause, resume, accept, send back and cancel epics, skip a waiting, ready or running review, and go ahead with an unfinished breakdown. Rejecting and sending back must require feedback. A send back may carry images, with the same kinds and limits as RQ-21; if a file is refused the epic must not be sent back, and the written feedback must be kept.
+- TQ-26: Only the human must be able to edit, prioritise, reject, pause, resume, accept, send back and cancel epics, skip a waiting, ready or running review, and go ahead with an unfinished breakdown. Approving a proposed epic must also be done by the project's setting (TQ-39), never by a worker. Rejecting and sending back must require feedback. A send back may carry images, with the same kinds and limits as RQ-21; if a file is refused the epic must not be sent back, and the written feedback must be kept.
 - TQ-27: An epic must have a project, a title of at most 60 characters, a goal, acceptance criteria, a priority, one or more of that project's requirements, and a test note: which tests or test environments it builds, or why none. It may depend on other epics.
 - TQ-46: An epic may depend only on epics in the same project, and never in a circle. Its `split` task must not be `ready` until all of them are `done`.
 - TQ-53: Each epic must have its own epic branch name, unique in the project.

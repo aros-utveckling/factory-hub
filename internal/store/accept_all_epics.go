@@ -80,6 +80,9 @@ func (s *Store) ApproveAllEpics(projectID int64, shown []ShownEpic, who string) 
 				if err := approveEpicTx(tx, e, limits.RoundLimit, who, now); err != nil {
 					return err
 				}
+				if err := refreshReadiness(tx, e.ProjectID, who, now); err != nil {
+					return err
+				}
 				approved = append(approved, e.Number)
 			}
 		}
