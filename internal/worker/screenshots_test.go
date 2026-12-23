@@ -386,3 +386,60 @@ func uniq(in []string) []string {
 	}
 	return out
 }
+
+// gatedReview runs the build, then a review whose first answer is bad and
+// whose second waits at the gate. It returns once the correction call is
+// made, with the review task still running.
+func (b *boxEnv) gatedReview(branch string, first run, second map[string]any) (int64, int64, []call) {
+	b.t.Helper()
+	b.boxScript(run{Sh: commit("a.txt", "a", "add a"), Output: doneAnswer("test -f a.txt")}, first,
+		run{WaitFile: filepath.Join(b.fake, "go"), Output: second})
+	eid, ids := b.epic(branch, "First")
+	b.start(b.boxConfig())
+	b.waitState(ids[0], 60*time.Second, store.TaskDone, store.TaskFailed)
+	rid := b.waitReviewTask(eid)
+	b.waitFor("the correction call", 60*time.Second, func() bool { return len(b.boxCalls()) >= 3 })
+	calls := b.boxCalls()
+	if st := b.task(rid).State; st != store.TaskRunning {
+		b.t.Errorf("the review task is %s, want running", st)
+	}
+	if rr, _ := b.st.EpicReview(eid); rr.Tried != nil {
+		b.t.Errorf("a refused report was stored: %+v", rr)
+	}
+	return eid, rid, calls
+}
+
+func TestReviewRefusedWithoutPictures(t *testing.T) {
+	needSocket(t)
+
+	t.Run("T117: neither screenshots nor a reason is refused, then the reason is accepted", func(t *testing.T) {
+		b := newStandInEnv(t)
+		bad := fullReview()
+		delete(bad, "no_screenshots")
+		eid, rid, calls := b.gatedReview("epic/e1-t117", run{Output: bad}, fullReview())
+		for _, w := range []string{"no_screenshots", "update the worker"} {
+			if !strings.Contains(calls[2].Stdin, w) {
+				t.Errorf("the correction does not hold %q:\n%s", w, calls[2].Stdin)
+			}
+		}
+		b.openGate()
+		if rt := b.waitState(rid, 60*time.Second, store.TaskDone, store.TaskFailed); rt.State != store.TaskDone {
+			t.Fatalf("the corrected review ended %s\n%s", rt.State, b.log.String())
+		}
+		if body := b.page(fmt.Sprintf("/epics/%d", eid)); !strings.Contains(body, "nothing visible changed") {
+			t.Errorf("the page does not show the reason")
+		}
+	})
+
+	t.Run("T131: a missing before picture is refused and the screenshot is named", func(t *testing.T) {
+		b := newStandInEnv(t)
+		d := sizedPNG(t, 8, 8, 11)
+		bad := reviewAnswerWith(shot("Lonely list", "phone", "x.png", "", false))
+		_, rid, calls := b.gatedReview("epic/e1-t131", run{Sh: putFiles(t, map[string][]byte{"x.png": d}), Output: bad}, fullReview())
+		if !strings.Contains(calls[2].Stdin, "Lonely list") || !strings.Contains(calls[2].Stdin, "before") {
+			t.Errorf("the correction does not name the screenshot:\n%s", calls[2].Stdin)
+		}
+		b.openGate()
+		b.waitState(rid, 60*time.Second, store.TaskDone, store.TaskFailed)
+	})
+}

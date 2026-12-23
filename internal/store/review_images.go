@@ -122,6 +122,9 @@ func checkScreenshotFields(rep *Report) []string {
 	if len(rep.Screenshots) > 0 && rep.NoScreenshots != "" {
 		p = append(p, "screenshots: give screenshots or a reason why there are none (no_screenshots), not both")
 	}
+	if len(rep.Screenshots) == 0 && rep.NoScreenshots == "" {
+		p = append(p, "screenshots: give screenshots with captions, or say in no_screenshots why there are none. A worker from before this change can't send them: update the worker.")
+	}
 	if len(rep.Screenshots) > MaxReviewScreenshots {
 		p = append(p, fmt.Sprintf("screenshots: %d screenshots, at most %d", len(rep.Screenshots), MaxReviewScreenshots))
 	}

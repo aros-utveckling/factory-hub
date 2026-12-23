@@ -130,9 +130,11 @@ func TestEpicPageScreenshots(t *testing.T) {
 			t.Errorf("unreviewed: %d", w.Code)
 		}
 		e2, c := s.reviewClaim()
-		rep := fullReview().FullParts("reqs/a.md", "reqs/b.md")
-		rep.NoScreenshots = ""
-		s.accepted(c, rep)
+		s.accepted(c, fullReview().FullParts("reqs/a.md", "reqs/b.md"))
+		// A review from before this change has no rows.
+		if _, err := s.st.DB().Exec(`DELETE FROM review_no_screenshots`); err != nil {
+			t.Fatal(err)
+		}
 		w = s.get("/epics/" + itoa(e2.ID))
 		if w.Code != 200 || strings.Contains(w.Body.String(), "Screenshots</h2>") {
 			t.Errorf("old review: %d", w.Code)

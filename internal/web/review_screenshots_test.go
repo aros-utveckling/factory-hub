@@ -158,12 +158,24 @@ func TestReviewScreenshotReport(t *testing.T) {
 		}
 	})
 
-	t.Run("a review without either field is still accepted", func(t *testing.T) {
+	t.Run("a report without either field is refused, naming both and the worker update", func(t *testing.T) {
 		s := newPlanSetup(t, 0)
 		_, c := s.reviewClaim()
-		rep := fullReview().FullParts("reqs/a.md", "reqs/b.md")
-		rep.NoScreenshots = ""
-		s.accepted(c, rep)
+		base := fullReview().FullParts("reqs/a.md", "reqs/b.md")
+		spaces := base
+		spaces.NoScreenshots = "   \t "
+		empty := base
+		empty.NoScreenshots, empty.Screenshots = "", []fakeworker.Screenshot{}
+		none := base
+		none.NoScreenshots = ""
+		for name, rep := range map[string]fakeworker.Report{"older worker": none, "blank reason": spaces, "empty list": empty} {
+			r := s.refused(c, rep)
+			for _, w := range []string{"screenshots", "no_screenshots", "update the worker"} {
+				if !strings.Contains(string(r.Body), w) {
+					t.Errorf("%s: want %q in %s", name, w, r.Body)
+				}
+			}
+		}
 	})
 
 	t.Run("bad screenshots are refused, name the screenshot, and the task stays running", func(t *testing.T) {
