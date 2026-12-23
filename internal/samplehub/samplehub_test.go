@@ -134,3 +134,20 @@ func TestReleasedHubDoesNotImportSampleCode(t *testing.T) {
 		}
 	}
 }
+
+func TestSampleHubGallery(t *testing.T) {
+	h := start(t)
+	found := false
+	for _, p := range h.Paths {
+		found = found || p == "/gallery"
+	}
+	code, body, _ := get(t, h, "/gallery")
+	if !found || code != 200 {
+		t.Fatalf("/gallery listed %v, answers %d", found, code)
+	}
+	for _, want := range []string{"How the sound is played", "How the start page looks now", "(message)", "(screenshot"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("gallery lacks %q", want)
+		}
+	}
+}

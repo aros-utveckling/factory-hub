@@ -70,7 +70,7 @@ pre { white-space: pre-wrap; }
 .project-add { font-size: 1.25rem; line-height: 1; min-width: 2.25rem; min-height: 2.25rem; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 
 /* Header layout. house-style's burger shows at a shell width of 720px (@container shell).
-   Above it all nine menu items are shown: tighter gaps, and the header may wrap to a
+   Above it all ten menu items are shown: tighter gaps, and the header may wrap to a
    second row (its height follows) rather than overlap. */
 .topbar { height: auto; min-height: var(--bar-h); flex-wrap: wrap; column-gap: var(--sp-2); row-gap: 0; }
 .topnav { flex-wrap: wrap; gap: 0; margin-left: var(--sp-2); min-width: 0; }
@@ -132,7 +132,6 @@ pre { white-space: pre-wrap; }
   .shot--phone .shot__pair { flex-direction: row; }
   .shot--phone .shot__side { flex: 1 1 0; }
 }
-=======
 /* Reference pictures on a requirement */
 .pic-thumb { display: block; object-fit: contain; max-width: 160px; height: auto; background: var(--border); margin-bottom: var(--sp-1); }
 .pic-picks { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -141,3 +140,16 @@ pre { white-space: pre-wrap; }
 .req-pictures img { display: block; object-fit: contain; max-width: 100%; background: var(--border); }
 .req-picture { margin: 0; max-width: 100%; }
 .req-picture figcaption { font-size: var(--fs-sm, 0.875rem); color: var(--muted, inherit); margin-top: var(--sp-1); }
+
+/* Gallery page: a grid that fits a computer and a phone; long text wraps */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--sp-4, 1.5rem) var(--sp-3, 1rem); }
+.gallery__item { margin: 0; min-width: 0; max-width: 100%; border: 1px solid var(--border, #ccc); padding: var(--sp-2); overflow-wrap: anywhere; }
+.gallery__pic { display: block; }
+.gallery__pic img { display: block; max-width: 100%; height: auto; object-fit: contain; background: var(--border); }
+.gallery__item figcaption { margin-top: var(--sp-1); font-size: var(--fs-sm, 0.875rem); }
+.gallery__caption { font-weight: 600; }
+.gallery__places { margin: var(--sp-1) 0 0; padding-left: 1.1rem; }
+.gallery__missing { display: none; margin: 0; padding: var(--sp-2); background: var(--border); }
+.gallery__item.is-missing .gallery__missing { display: block; }
+.gallery__item.is-missing .gallery__pic { display: none; }
+.gallery__pager { margin-top: var(--sp-4, 1.5rem); }

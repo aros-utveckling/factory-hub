@@ -29,6 +29,7 @@ var menu = []menuItem{
 	{"epics", "/epics", "Epics"},
 	{"tasks", "/tasks", "Tasks"},
 	{"sessions", "/sessions", "Sessions"},
+	{"gallery", "/gallery", "Gallery"},
 	{"tests", "/tests", "Tests"},
 	{"release", "/release", "Release"},
 	{"workers", "/workers", "Workers"},

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -54,6 +55,9 @@ func seedProject(h *harness, name, commit, version string) projData {
 	s.setState(f.ID, store.TaskFailed)
 	d.failedID = f.ID
 	d.sessionID = h.openSession(pid, wid)
+	if w := h.postImages(d.sessionID, "a picture", []upFile{{"g.png", pngBytes(h.t, 5, 5, int(pid)+500)}}, false); w.Code != http.StatusSeeOther {
+		h.t.Fatalf("send image: %d", w.Code)
+	}
 	return d
 }
 
@@ -91,6 +95,8 @@ func pageMarks(path string, p projData) []string {
 		return []string{p.name, p.failedTask}
 	case "/sessions":
 		return []string{p.name, "/sessions/" + itoa(p.sessionID)}
+	case "/gallery":
+		return []string{p.name, "/sessions/" + itoa(p.sessionID)}
 	case "/tests":
 		return []string{p.name, p.commit[:7]}
 	case "/release":
@@ -99,7 +105,7 @@ func pageMarks(path string, p projData) []string {
 	return nil
 }
 
-var projectPages = []string{"/", "/requirements", "/epics", "/tasks", "/sessions", "/tests", "/release"}
+var projectPages = []string{"/", "/requirements", "/epics", "/tasks", "/sessions", "/gallery", "/tests", "/release"}
 
 func TestFilterPages(t *testing.T) {
 	s := newTwoProjects(t)
@@ -156,8 +162,8 @@ func TestFilterPages(t *testing.T) {
 	})
 }
 
-var menuPaths = []string{"/", "/requirements", "/epics", "/tasks", "/sessions", "/tests", "/release", "/workers", "/settings"}
-var menuLabels = []string{"Needs you", "Requirements", "Epics", "Tasks", "Sessions", "Tests", "Release", "Workers", "Settings"}
+var menuPaths = []string{"/", "/requirements", "/epics", "/tasks", "/sessions", "/gallery", "/tests", "/release", "/workers", "/settings"}
+var menuLabels = []string{"Needs you", "Requirements", "Epics", "Tasks", "Sessions", "Gallery", "Tests", "Release", "Workers", "Settings"}
 
 func TestMenuAndSwitching(t *testing.T) {
 	s := newTwoProjects(t)
@@ -204,7 +210,7 @@ func TestMenuAndSwitching(t *testing.T) {
 			body := w.Body.String()
 			a, b := strings.Index(body, `<nav class="topnav"`), strings.Index(body, "</nav>")
 			items := navRE.FindAllStringSubmatch(body[a:b], -1)
-			if len(items) != 9 {
+			if len(items) != 10 {
 				t.Fatalf("%s: %d menu items", path, len(items))
 			}
 			marked := 0
