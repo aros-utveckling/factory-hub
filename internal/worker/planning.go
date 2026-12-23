@@ -319,7 +319,11 @@ type kindSpec struct {
 }
 
 var kinds = map[string]kindSpec{
-	"write":  {writeRole, answerSchema, writePrompt, buildWrite},
+	"write": {writeRole, answerSchema, writePrompt, buildWrite},
+	// drawKind is for the command line only (claudeArgs): the schema of a
+	// worker with a working box, which can render drawings. Reports, the
+	// hub and AIKinds keep the kind write.
+	drawKind: {writeRole, answerDrawSchema, writePrompt, buildWrite},
 	"plan":   {planRole, planSchema, planPrompt, buildPlan},
 	"split":  {splitRole, splitSchema, splitPrompt, buildSplit},
 	"check":  {checkRole, checkSchema, checkPrompt, buildCheck},

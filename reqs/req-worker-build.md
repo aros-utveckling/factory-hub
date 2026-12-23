@@ -24,7 +24,7 @@
 - WK-32: The box must reach only what Claude itself needs and the project's allowlist. It must not reach the hub, the host or the local network. Neither the hub nor the repo can change the allowlist.
 - WK-33: The box must have limits on memory, processor, disk and number of processes, set in the local settings.
 - WK-34: Nothing started in a box may live on after the run, also when the worker is killed. The workspace must be deleted when the run is over and its work is safe.
-- WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits and test results (WK-52) may leave the box, as data.
+- WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits and test results (WK-52) may leave the box, as data. A rendered image (a drawing of a `write` answer) may also leave it, as data in a result file; that box has no network, no login and no Claude.
 - WK-49: When the worker checks out a repo on the host, for read-only runs, work from a box may be in it. Git filters, hooks, submodules and symbolic links must be off.
 - WK-36: The box must give Claude only its login. Settings, history or memory from the host must not go in, and nothing from the box may come back, apart from a renewed login.
 - WK-37: The box's image, with a fixed Claude Code version, must be chosen in the local settings per project. At start the worker must check that each box starts and has the tools for the capabilities it claims, and not claim `build` tasks it can't do.

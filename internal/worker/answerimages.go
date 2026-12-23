@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -24,11 +25,15 @@ const (
 	maxCaptionLen       = 200
 )
 
-// AnswerImage is a picture of an answer. Path is the first source; other
-// sources may follow as more fields.
+// AnswerImage is a picture of an answer: exactly one of Path (a file in the
+// repo), HTML or SVG (a drawing the worker renders, draw.go).
 type AnswerImage struct {
 	Caption string `json:"caption"`
 	Path    string `json:"path,omitempty"`
+	HTML    string `json:"html,omitempty"`
+	SVG     string `json:"svg,omitempty"`
+	Width   int    `json:"width,omitempty"`
+	Height  int    `json:"height,omitempty"`
 }
 
 // reportImage is a picture in a report, as docs/doc-worker-api.md says.
@@ -50,7 +55,17 @@ func (w *Worker) attachImages(ctx context.Context, p *pending, dir string, res c
 	if json.Unmarshal(res.Output, &a) != nil || len(a.Images) == 0 || json.Unmarshal(rep, &r) != nil || r.Outcome != "success" {
 		return rep, nil, false
 	}
-	imgs, problems := readAnswerImages(dir, a.Images)
+	pb := w.drawBox(p)
+	imgs, jobs, problems := readAnswerImages(dir, a.Images, pb != nil)
+	if len(problems) == 0 && len(jobs) > 0 {
+		var png map[int][]byte
+		png, problems = w.renderDrawings(ctx, p.RunID, pb, dir, jobs)
+		for _, j := range jobs {
+			if png[j.Index] != nil {
+				imgs[j.Index].Data = png[j.Index]
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		w.ended(ctx, p.RunID)
 		return nil, nil, true
@@ -66,11 +81,14 @@ func (w *Worker) attachImages(ctx context.Context, p *pending, dir string, res c
 	return b, nil, false
 }
 
-// readAnswerImages reads every named picture, or says what is wrong.
-func readAnswerImages(dir string, in []AnswerImage) ([]reportImage, []string) {
+// readAnswerImages reads every named picture, or says what is wrong. A
+// drawing (when canDraw) is not read: its place in the result has no data,
+// and it is returned as a job to render.
+func readAnswerImages(dir string, in []AnswerImage, canDraw bool) ([]reportImage, []drawJob, []string) {
 	var p []string
+	var jobs []drawJob
 	if len(in) > maxAnswerImages {
-		return nil, []string{fmt.Sprintf("images: %d pictures; at most %d are allowed in a reply", len(in), maxAnswerImages)}
+		return nil, nil, []string{fmt.Sprintf("images: %d pictures; at most %d are allowed in a reply", len(in), maxAnswerImages)}
 	}
 	var out []reportImage
 	total := 0
@@ -85,8 +103,12 @@ func readAnswerImages(dir string, in []AnswerImage) ([]reportImage, []string) {
 		case utf8.RuneCountInString(c) > maxCaptionLen:
 			p = append(p, fmt.Sprintf("%s: the caption has %d characters; at most %d are allowed", l, utf8.RuneCountInString(c), maxCaptionLen))
 		}
-		if strings.TrimSpace(im.Path) == "" {
-			p = append(p, l+": give the picture's path in the repo")
+		if job, drawing, why := drawJobOf(im, len(out), canDraw); why != "" {
+			p = append(p, l+": "+why)
+			continue
+		} else if drawing {
+			jobs = append(jobs, job)
+			out = append(out, reportImage{Name: "drawing-" + strconv.Itoa(i+1) + ".png", Caption: c})
 			continue
 		}
 		data, err := readRepoFile(dir, im.Path)
@@ -102,9 +124,9 @@ func readAnswerImages(dir string, in []AnswerImage) ([]reportImage, []string) {
 		out = append(out, reportImage{Name: filepath.Base(filepath.Clean(im.Path)), Caption: c, Data: data})
 	}
 	if len(p) > 0 {
-		return nil, p
+		return nil, nil, p
 	}
-	return out, nil
+	return out, jobs, nil
 }
 
 // repoRel turns a path into one relative to the clone, or says why not.

@@ -133,7 +133,12 @@ func (w *Worker) handleBuild(ctx context.Context, c *Claim) {
 // workingBox returns the project's box if it passed the start check, or
 // why there is none.
 func (w *Worker) workingBox(c *Claim) (*ProjectBox, string) {
-	pb := w.boxes.boxFor(c.Project.ID, c.Project.RepoURL)
+	return w.workingBoxFor(c.Project.ID, c.Project.RepoURL)
+}
+
+// workingBoxFor is workingBox for a project's id and repo URL.
+func (w *Worker) workingBoxFor(projectID int64, repoURL string) (*ProjectBox, string) {
+	pb := w.boxes.boxFor(projectID, repoURL)
 	if pb == nil {
 		return nil, "this worker has no box for this project in its local settings"
 	}

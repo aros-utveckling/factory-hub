@@ -77,20 +77,20 @@ func TestReadRepoFileRules(t *testing.T) {
 func TestReadAnswerImagesLimits(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.png"), []byte("x"), 0o644)
-	if _, p := readAnswerImages(dir, []AnswerImage{{Path: "a.png"}}); len(p) == 0 {
+	if _, _, p := readAnswerImages(dir, []AnswerImage{{Path: "a.png"}}, false); len(p) == 0 {
 		t.Error("a missing caption was accepted")
 	}
-	if _, p := readAnswerImages(dir, []AnswerImage{{Caption: "a\nb", Path: "a.png"}}); len(p) == 0 {
+	if _, _, p := readAnswerImages(dir, []AnswerImage{{Caption: "a\nb", Path: "a.png"}}, false); len(p) == 0 {
 		t.Error("a two-line caption was accepted")
 	}
 	many := make([]AnswerImage, 11)
 	for i := range many {
 		many[i] = AnswerImage{Caption: "c", Path: "a.png"}
 	}
-	if _, p := readAnswerImages(dir, many); len(p) == 0 {
+	if _, _, p := readAnswerImages(dir, many, false); len(p) == 0 {
 		t.Error("11 images were accepted")
 	}
-	out, p := readAnswerImages(dir, many[:2])
+	out, _, p := readAnswerImages(dir, many[:2], false)
 	if len(p) != 0 || len(out) != 2 || out[0].Name != "a.png" {
 		t.Errorf("got %+v %v", out, p)
 	}

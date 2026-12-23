@@ -44,11 +44,22 @@ type Choice struct {
 	Images   []int  `json:"images"`
 }
 
-// answerSchema is passed to --json-schema.
-const answerSchema = `{"type":"object","additionalProperties":false,"required":["reply","summary","drafts"],"properties":{` +
+// answerSchema is passed to --json-schema. answerDrawSchema is the same
+// with drawings (draw.go), for a worker that has a working box.
+const answerSchema = answerSchemaA + answerSchemaB
+const answerDrawSchema = answerSchemaA + answerSchemaDraw + answerSchemaB
+
+const answerSchemaA = `{"type":"object","additionalProperties":false,"required":["reply","summary","drafts"],"properties":{` +
 	`"reply":{"type":"string","description":"Your message to the human."},` +
 	`"summary":{"type":"string","description":"One line for the log: what you did."},` +
-	`"images":{"type":"array","description":"Optional pictures to show with the reply.","items":{"type":"object","additionalProperties":false,"required":["caption"],"properties":{"caption":{"type":"string","description":"One short line."},"path":{"type":"string","description":"Path of a picture file in the project's repo."}}}},` +
+	`"images":{"type":"array","description":"Optional pictures to show with the reply.","items":{"type":"object","additionalProperties":false,"required":["caption"],"properties":{"caption":{"type":"string","description":"One short line."},"path":{"type":"string","description":"Path of a picture file in the project's repo."}`
+
+const answerSchemaDraw = `,"html":{"type":"string","description":"A drawing as a self-contained HTML page, instead of path."},` +
+	`"svg":{"type":"string","description":"A drawing as SVG source, instead of path."},` +
+	`"width":{"type":"integer","minimum":100,"maximum":2000,"description":"Width in pixels of an html or svg drawing; default 1200."},` +
+	`"height":{"type":"integer","minimum":100,"maximum":2000,"description":"Height in pixels of an html or svg drawing; default 800."}`
+
+const answerSchemaB = `}}},` +
 	`"choice":{"type":"object","description":"Optional. Offer two or more of your images to the human with a question.","additionalProperties":false,"required":["question","images"],"properties":{"question":{"type":"string"},"images":{"type":"array","items":{"type":"integer","minimum":1},"description":"1-based numbers of the images in your answer's images."}}},` +
 	`"drafts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["title","text","priority","tests"],"properties":{` +
 	`"number":{"type":"integer","description":"The requirement's number when editing one; leave out for a new requirement."},` +

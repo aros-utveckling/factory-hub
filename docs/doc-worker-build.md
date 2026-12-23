@@ -8,6 +8,7 @@ A `build` run gives Claude a shell and write access, so it runs in a rootless Po
 |---|---|
 | Podman and passt | `sudo pacman -S podman passt` (rootless; the worker runs as your own user) |
 | Image | `deploy/worker-box/Containerfile`: Playwright `v1.66.1-noble` plus `git`, `bubblewrap`, `socat`, Claude Code pinned to one version, uid 1000. Build with `podman build -t localhost/factory-box:<tag> deploy/worker-box`, then `podman images --digests localhost/factory-box`, and put `localhost/factory-box@sha256:<digest>` in the box settings. Digests live only there. |
+| Chromium | The box image needs Chromium to render drawings of replies (Playwright's headless shell under `PLAYWRIGHT_BROWSERS_PATH`, or `chromium` on `PATH`). The Playwright image above has it. Without it, drawings fail with "no browser" and Claude answers without them. |
 | Image for factory-hub itself | `deploy/hub-box/rebuild.sh` after each go.mod change: Go from go.mod, gotestsum, make, and every module of go.sum, private ones downloaded with your own git login. Go is offline (`GOPROXY=off`, `GOTOOLCHAIN=local`). It holds private code: never push it. It prints the digest. |
 | Box token | `CLAUDE_CONFIG_DIR=… claude setup-token`, put it in `FACTORY_WORKER_BOX_TOKEN`. Use a token of its own, not `CLAUDE_CODE_OAUTH_TOKEN`. |
 | Box settings | a JSON file named by `FACTORY_WORKER_BOXES`, below |
