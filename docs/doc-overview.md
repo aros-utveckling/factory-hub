@@ -1,3 +1,4 @@
+| `internal/samplehub`, `cmd/sample-hub` | sample data and a stand-in sign-in on loopback, for tests and reviews; never in the released hub |
 # Overview
 
 Two Go binaries. The hub: server-rendered HTML with htmx, SQLite on disk, sign-in via homeauth. The worker: calls the hub's JSON API with a bearer token and runs Claude Code.
