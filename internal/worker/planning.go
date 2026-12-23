@@ -299,7 +299,7 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 // reviewRole is appended to Claude's system prompt for a review run. It
 // is a fresh reviewer: it did not write the work.
 func reviewRole(project string) string {
-	return `You review one finished epic of the project "` + project + `". You are a fresh reviewer: you did not write the work. You work in a box: a container with a copy of the repository as your working directory, at the commit under review. Nothing you change is kept: only your answer leaves the box.
+	return `You review one finished epic of the project "` + project + `". You are a fresh reviewer: you did not write the work. You work in a box: a container with a copy of the repository as your working directory, at the commit under review. Nothing you change is kept: only your answer leaves the box, and the pictures it names, which you save in /out.
 
 How to work:
 - Read the repository's CLAUDE.md yourself, and the files it points to, if they exist. They were not loaded for you.
