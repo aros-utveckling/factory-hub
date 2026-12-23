@@ -22,7 +22,7 @@ flowchart LR
   acc -- merge failed, send back --> again
 ```
 
-Edit project has six ticks, all off. Three work (auto below); the other three can't be ticked yet.
+Edit project has six ticks, all off. Five work; only tag and deploy can't be ticked yet. Steps 1 to 3 are below; accept and approve protected files are in the table.
 
 ```mermaid
 flowchart LR
@@ -40,6 +40,8 @@ flowchart LR
 | Auto drafts | Approved with the accepted report only if a worker created and last edited the draft and it has a test. Human-written or human-edited drafts wait. |
 | Auto planning | Approved `uncovered` requirements, one plan task at a time, each version at most once (`plan_versions`). Failing ones never start it; planning by hand still works. |
 | Auto epics | Every proposed epic is approved with one split task. Rejecting or cancelling one starts no planning. |
+| Auto accept | A reviewed epic with no reason to wait is accepted by the setting, with one merge task. It waits in Needs you, with every reason on its page, if a blocking finding is left, it was not reviewed, its newest commit is not the reviewed one, or ask files need approval. After a send back it needs a new review. |
+| Auto files | With approve protected files on, ask files need no tick; the hub approves exactly the accepted commit, for the human's accept too. Never files stay refused. |
 | Pictures | A requirement version holds up to 10 reference pictures with captions. A change to them is an edit (a new draft); older versions keep theirs. Added by upload or from a project session; removing one never deletes the image. |
 | Versions | Epics link to the requirement version the plan claim gave. A newer approved version marks the epic "requirement changed". |
 | One open | One plan task per project, one split or check per epic. |
@@ -48,7 +50,7 @@ flowchart LR
 | Edits | `proposed`: everything. `approved`: priority and dependencies. `active`, `paused`: priority. Title: in every state but `done`, `rejected`, `cancelled`; it never changes the branch. |
 | Diagrams | a plan epic may carry images with captions. They are shown on the epic page (card above Reject while proposed, below the build work otherwise) and open at `/epics/{id}/images/{image}`. The page never reads the image folder. Editing or approving keeps them. |
 | Titles | at most 60 characters. A plan report without one gets the goal's first line, cut at a word. Migration 0004 did the same for old epics. |
-| Accept | stores the commit the review page showed; refused if the epic has a newer one. The merge uses exactly that commit. |
+| Accept | by the human or the setting. Stores the commit the review page showed; refused if the epic has a newer one. The merge uses exactly that commit. |
 | Send back | needs feedback, and may carry images (same kinds and limits as session messages; the epic page shows them under Feedback). From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |
 | Cycle 2+ | split and check go only to a claim that also lists `merge`: they read the epic branch, which a 0.3.0 worker can't. |
 | Merge | one `running` per project. Success makes the epic `done` and frees dependents' splits. GitHub links use commits, so they outlive the branch. |
