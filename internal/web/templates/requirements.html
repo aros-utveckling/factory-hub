@@ -6,9 +6,10 @@
     <a class="btn btn--primary" href="/projects/{{.ID}}/requirements/new">{{icon "plus"}}New requirement</a>
   </div>{{end}}
 </div>
+{{with .Result}}{{template "accept-all-result" .}}{{end}}
 {{if not .One}}<div class="card"><div class="card__body">{{template "choose-project" .Choose}}</div></div>{{end}}
 <div class="card">
-  <div class="card__head"><h2>Requirements</h2></div>
+  <div class="card__head"><h2>Requirements</h2>{{with .Accept}}{{template "accept-all-form" .}}{{end}}</div>
   {{if .HasRequirements}}
   <div class="table-wrap"><table class="table table--hover">
     <thead><tr>{{if not .One}}<th>Project</th>{{end}}<th>#</th><th>Title</th><th class="num">Priority</th><th>Versions</th><th>Progress</th><th>Epics</th><th>Current results</th></tr></thead>

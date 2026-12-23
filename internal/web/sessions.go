@@ -47,7 +47,11 @@ type SessionView struct {
 	Choices []choiceForm
 	// Unanswered are the IDs of all unanswered choices, open session or not.
 	Unanswered []int64
-	Stamp      string
+	// Accept is the Accept all form for this session's own drafts (nil when
+	// none has a test); OtherDrafts: the list has drafts from elsewhere.
+	Accept      *acceptForm
+	OtherDrafts bool
+	Stamp       string
 }
 
 type sessionData struct {
@@ -55,6 +59,7 @@ type sessionData struct {
 	SessionView
 	Problems []string
 	Text     string // the written text, kept after a refusal
+	Result   *acceptResult
 }
 
 // draftView is a draft compared with its approved version.
@@ -181,10 +186,23 @@ func (s *Server) loadSessionView(id int64) (SessionView, error) {
 	if err != nil {
 		return v, err
 	}
+	linked, err := s.store.SessionDraftVersions(id)
+	if err != nil {
+		return v, err
+	}
+	var own []store.Requirement
 	for _, r := range reqs {
 		if r.Draft != nil {
 			v.Drafts = append(v.Drafts, compareDraft(r))
+			if linked[r.Draft.ID] {
+				own = append(own, r)
+			} else {
+				v.OtherDrafts = true
+			}
 		}
+	}
+	if f := newAcceptForm("/sessions/"+strconv.FormatInt(id, 10)+"/accept-all", own); f.N > 0 {
+		v.Accept = &f
 	}
 	if v.Names, err = s.store.ActorNames(); err != nil {
 		return v, err
@@ -329,4 +347,17 @@ type draftPics struct {
 	Project, Number int64
 	Pics            []store.Image
 	Mark            string
+}
+
+// renderSessionResult renders the page after Accept all left drafts.
+func (s *Server) renderSessionResult(w http.ResponseWriter, r *http.Request, id int64, res *acceptResult) {
+	v, err := s.loadSessionView(id)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	v.Stamp, _ = s.liveStamp(v)
+	data := sessionData{baseData: s.baseData(r), SessionView: v, Result: res}
+	data.Active = "sessions"
+	render(w, s.sessionTmpl, "layout", data)
 }
