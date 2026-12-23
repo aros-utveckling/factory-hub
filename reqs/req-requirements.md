@@ -11,9 +11,9 @@
 | Step | Who | Result |
 |---|---|---|
 | 1. Write requirements and describe their tests | human with a worker (`write`) | drafts |
-| 2. Approve requirements | human | `approved` requirements |
-| 3. Plan | worker (`plan`) | `proposed` epics |
-| 4. Approve epics | human | `approved` epics |
+| 2. Approve requirements | human, or the project's setting | `approved` requirements |
+| 3. Plan | worker (`plan`), started by the human or the project's setting | `proposed` epics |
+| 4. Approve epics | human, or the project's setting | `approved` epics |
 | 5. Break down: draft, check and revise in a loop | worker (`split`, `check`) | `build` tasks |
 | 6. Build, including tests and test environments | worker (`build`) | epic in `review` |
 | 7. Accept the finished epic | human | `accepted` epic |
@@ -43,7 +43,7 @@ A requirement has at most one `draft` and one `approved` version. The `approved`
 | From | To | Trigger | Who |
 |---|---|---|---|
 | (new) | `draft` | create a requirement, or edit one that has no draft | human / worker (`write`) |
-| `draft` | `approved` | approve | human |
+| `draft` | `approved` | approve | human, or the project's setting for a worker's draft |
 | `draft` | `discarded` | discard | human |
 | `approved` | `replaced` | a newer version is approved | server |
 | `draft`, `approved` | `retired` | retire the requirement | human |
@@ -68,7 +68,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Requirements and tests
 
-- RQ-1: The human must be able to create and edit requirements, tests and reference pictures by hand. A worker must be able to do so only through a `write` report, and only as `draft`. Only the human must be able to approve, discard and retire.
+- RQ-1: The human must be able to create and edit requirements, tests and reference pictures by hand. A worker must be able to do so only through a `write` report, and only as `draft`. Only the human must be able to discard and retire. Approving must be done by the human, or by the project's setting (approve requirement drafts, see TQ-39) only for a draft that has a test and that a worker created and was the last to edit. A worker must never be able to approve, discard or retire anything itself.
 - RQ-2: A requirement must have a project, a title, a text, a priority and a number that is unique in the project and never reused. A requirement may have reference pictures, each with an optional caption, taken from an upload or from an image in one of the project's sessions. The kinds and limits are those of RQ-21 (PNG, JPEG, WebP or GIF, up to 10 MB each), and a version has at most 10 pictures.
 - RQ-3: Approving a requirement that has no test must be refused.
 - RQ-4: A test must have a title, a description of how to perform it, an expected result, whether it is automatic or performed by the human, and a number that is unique in the project and never reused.
@@ -91,7 +91,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Planning
 
-- RQ-7: The human must be able to start planning for a project. This must create one `plan` task holding the requirements the human picks among those that are `uncovered` or `failing`, by default all `uncovered` ones. It must be refused if none is picked, or if the project has a `plan` task that is not `done` or `cancelled`.
+- RQ-7: The human must be able to start planning for a project. This must create one `plan` task holding the requirements the human picks among those that are `uncovered` or `failing`, by default all `uncovered` ones. It must be refused if none is picked, or if the project has a `plan` task that is not `done` or `cancelled`. With start planning ticked (TQ-39), the same must start automatically, by the project's setting, for the approved `uncovered` requirements, but only while no `plan` task is unfinished, and each requirement version at most once: a version an earlier `plan` task has held, started by hand or automatically, is not planned again by itself. `failing` requirements must never start planning by themselves. The human must still be able to start planning by hand.
 - RQ-8: A `plan` claim must return the requirements to plan with their tests and current results, all other `approved` requirements, all epics with their states, and the feedback on rejected epics. Each requirement version in it must list its reference pictures (ID, name, type, size, SHA-256, width, height, caption), left out when it has none, and a `plan` run may fetch exactly the pictures its claim lists.
 - RQ-9: A `plan` report must hold epics that each meet TQ-27 and TQ-46, and must cover every requirement to plan with at least one epic or a reason why not. Otherwise all of it must be refused, with the reason, and the task stays `running`. Each epic may carry diagrams with captions (`images`); a bad one refuses the whole plan.
 - RQ-10: An accepted `plan` report must create all its epics as `proposed` in one step, and show each reason why not on its requirement, and keep each epic's diagrams with it.
