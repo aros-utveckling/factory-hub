@@ -31,6 +31,7 @@ flowchart LR
 | Rounds | Round limit in settings (default 5), copied to an epic when it is approved. "More rounds" adds the limit again. |
 | Blocking | A check blocks with a new blocking finding, or an earlier blocking one it judges not solved. |
 | Edits | `proposed`: everything. `approved`: priority and dependencies. `active`, `paused`: priority. Title: in every state but `done`, `rejected`, `cancelled`; it never changes the branch. |
+| Diagrams | a plan epic may carry images with captions. They are shown on the epic page (card above Reject while proposed, below the build work otherwise) and open at `/epics/{id}/images/{image}`. The page never reads the image folder. Editing or approving keeps them. |
 | Titles | at most 60 characters. A plan report without one gets the goal's first line, cut at a word. Migration 0004 did the same for old epics. |
 | Accept | stores the commit the review page showed; refused if the epic has a newer one. The merge uses exactly that commit. |
 | Send back | needs feedback. From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |

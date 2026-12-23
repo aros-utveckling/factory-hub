@@ -122,10 +122,10 @@ type Claim struct {
 	Write *struct {
 		SessionID int64 `json:"session_id"`
 		Messages  []struct {
-			ID     int64   `json:"id"`
-			Author string  `json:"author"`
-			Text   string  `json:"text"`
-			Images []Image `json:"images"`
+			ID     int64        `json:"id"`
+			Author string       `json:"author"`
+			Text   string       `json:"text"`
+			Images []Image      `json:"images"`
 			Choice *ClaimChoice `json:"choice"`
 		} `json:"messages"`
 		Requirements []struct {
@@ -330,6 +330,8 @@ type Epic struct {
 	Requirements   []int64  `json:"requirements"`
 	DependsOn      []string `json:"depends_on,omitempty"`
 	DependsOnEpics []int64  `json:"depends_on_epics,omitempty"`
+	// Images are diagrams with captions (data is base64).
+	Images []ReportImage `json:"images,omitempty"`
 }
 
 // NotCovered is a plan's reason for not covering a requirement.

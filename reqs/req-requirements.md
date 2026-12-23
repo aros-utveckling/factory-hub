@@ -93,8 +93,8 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 - RQ-7: The human must be able to start planning for a project. This must create one `plan` task holding the requirements the human picks among those that are `uncovered` or `failing`, by default all `uncovered` ones. It must be refused if none is picked, or if the project has a `plan` task that is not `done` or `cancelled`.
 - RQ-8: A `plan` claim must return the requirements to plan with their tests and current results, all other `approved` requirements, all epics with their states, and the feedback on rejected epics.
-- RQ-9: A `plan` report must hold epics that each meet TQ-27 and TQ-46, and must cover every requirement to plan with at least one epic or a reason why not. Otherwise all of it must be refused, with the reason, and the task stays `running`.
-- RQ-10: An accepted `plan` report must create all its epics as `proposed` in one step, and show each reason why not on its requirement.
+- RQ-9: A `plan` report must hold epics that each meet TQ-27 and TQ-46, and must cover every requirement to plan with at least one epic or a reason why not. Otherwise all of it must be refused, with the reason, and the task stays `running`. Each epic may carry diagrams with captions (`images`); a bad one refuses the whole plan.
+- RQ-10: An accepted `plan` report must create all its epics as `proposed` in one step, and show each reason why not on its requirement, and keep each epic's diagrams with it.
 
 ### Testing
 

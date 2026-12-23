@@ -210,6 +210,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /sessions/{session}/messages", s.handleSessionMessage)
 	ui("POST /sessions/{session}/choices/{message}", s.handleSessionChoice)
 	ui("GET /sessions/{session}/images/{image}", s.handleSessionImage)
+	ui("GET /epics/{epic}/images/{image}", s.handleEpicImage)
 	ui("POST /sessions/{session}/close", s.sessionAction(s.closeSession))
 	ui("POST /sessions/{session}/reopen", s.sessionAction(s.reopenSession))
 	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))

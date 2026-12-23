@@ -186,12 +186,7 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 func insertMessageImages(tx *sql.Tx, msgID int64, who string, images []Image, now string) ([]int64, error) {
 	var ids []int64
 	for i, im := range images {
-		r, err := tx.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, im.File, CleanImageName(im.Name), im.ContentType, im.Size, im.Width, im.Height, im.SHA256, now, who)
-		if err != nil {
-			return nil, err
-		}
-		imgID, err := r.LastInsertId()
+		imgID, err := insertImage(tx, im, who, now)
 		if err != nil {
 			return nil, err
 		}
@@ -201,6 +196,62 @@ func insertMessageImages(tx *sql.Tx, msgID int64, who string, images []Image, no
 		}
 	}
 	return ids, nil
+}
+
+// insertImage adds one image row and returns its ID.
+func insertImage(tx *sql.Tx, im Image, who, now string) (int64, error) {
+	r, err := tx.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, im.File, CleanImageName(im.Name), im.ContentType, im.Size, im.Width, im.Height, im.SHA256, now, who)
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// insertEpicImages adds an epic's diagrams in order.
+func insertEpicImages(tx *sql.Tx, epicID int64, imgs []ReportImage, who, now string) error {
+	for i, ri := range imgs {
+		im := ri.image()
+		id, err := insertImage(tx, im, who, now)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO epic_images(epic_id, image_id, position, caption) VALUES (?, ?, ?, ?)`, epicID, id, i+1, im.Caption); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const epicImageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, ei.caption, 0, 0`
+
+// EpicImages returns an epic's diagrams in order.
+func (s *Store) EpicImages(epicID int64) ([]Image, error) {
+	rows, err := s.db.Query(`SELECT `+epicImageCols+` FROM images i JOIN epic_images ei ON ei.image_id = i.id
+		WHERE ei.epic_id = ? ORDER BY ei.position`, epicID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Image
+	for rows.Next() {
+		im, err := scanImage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, im)
+	}
+	return out, rows.Err()
+}
+
+// EpicImage returns a diagram of the epic, or ErrNotFound.
+func (s *Store) EpicImage(epicID, imageID int64) (Image, error) {
+	im, err := scanImage(s.db.QueryRow(`SELECT `+epicImageCols+` FROM images i JOIN epic_images ei ON ei.image_id = i.id
+		WHERE ei.epic_id = ? AND i.id = ?`, epicID, imageID))
+	if err == sql.ErrNoRows {
+		return im, ErrNotFound
+	}
+	return im, err
 }
 
 // MaxCaption is the longest image caption, in characters.

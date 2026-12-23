@@ -138,6 +138,8 @@ type EpicInput struct {
 	DependsOn []string `json:"depends_on,omitempty"`
 	// DependsOnEpics are numbers of epics that already exist.
 	DependsOnEpics []int64 `json:"depends_on_epics,omitempty"`
+	// Images are diagrams with captions, in a plan report only (RQ-9).
+	Images []ReportImage `json:"images,omitempty"`
 }
 
 // clean trims the input and lists what TQ-27 finds wrong with it. With

@@ -113,3 +113,7 @@ pre { white-space: pre-wrap; }
 .choice__caption { display: block; margin-top: var(--sp-1, 0.25rem); }
 .msg__figure--picked img { outline: 3px solid var(--success, #2a7); }
 .msg__choice { margin-top: var(--sp-1, 0.25rem); }
+.diagrams { display: flex; flex-direction: column; gap: var(--sp-4, 1.5rem); }
+.diagram { margin: 0; max-width: 100%; }
+.diagram img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border, #ccc); background: #fff; }
+.diagram figcaption { font-size: var(--fs-sm, 0.875rem); color: var(--muted, inherit); margin-top: var(--sp-1); }

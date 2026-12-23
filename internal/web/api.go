@@ -272,7 +272,7 @@ func (s *Server) handleAPIReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var saved []string
-	if len(rep.Images) > 0 {
+	if len(reportImageGroups(&rep)) > 0 {
 		var done bool
 		saved, done = s.prepareReportImages(w, r, wk.ID, runID, &rep)
 		if done {
@@ -308,36 +308,80 @@ func (s *Server) handleAPIReport(w http.ResponseWriter, r *http.Request) {
 	w.Write(answer)
 }
 
-// prepareReportImages decodes, checks and saves a report's images. On return
-// the report holds each image's SHA-256 and file facts and no bytes. done
-// means an answer was already written. If the run is over, nothing is saved
-// and SubmitReport gives the answer (a repeat, or 409).
+// imageGroup is the images of one reply or one epic in a report. They are
+// the report's own slices, so the changes show in the report.
+type imageGroup struct {
+	epic int // 1-based place of the epic in the report; 0 for a reply
+	imgs []store.ReportImage
+}
+
+func (g imageGroup) label(i int) string {
+	c := strings.TrimSpace(g.imgs[i].Caption)
+	if g.epic > 0 {
+		return fmt.Sprintf("epic %d, image %d (%s)", g.epic, i+1, c)
+	}
+	return fmt.Sprintf("image %d (%s)", i+1, c)
+}
+
+// reportImageGroups lists the images of a write report and of each epic of a
+// plan report.
+func reportImageGroups(rep *store.Report) []imageGroup {
+	var gs []imageGroup
+	if len(rep.Images) > 0 {
+		gs = append(gs, imageGroup{imgs: rep.Images})
+	}
+	for i := range rep.Epics {
+		if len(rep.Epics[i].Images) > 0 {
+			gs = append(gs, imageGroup{epic: i + 1, imgs: rep.Epics[i].Images})
+		}
+	}
+	return gs
+}
+
+// prepareReportImages decodes, checks and saves a report's images, those of a
+// reply or of its epics. On return the report holds each image's SHA-256 and
+// file facts and no bytes. done means an answer was already written. If the
+// run is over, nothing is saved and SubmitReport gives the answer (a repeat,
+// or 409).
 func (s *Server) prepareReportImages(w http.ResponseWriter, r *http.Request, workerID, runID int64, rep *store.Report) (saved []string, done bool) {
-	datas := make([][]byte, len(rep.Images))
+	type item struct {
+		g    imageGroup
+		i    int
+		data []byte
+		kind images.Kind
+	}
+	var items []*item
 	var problems []string
 	total := 0
-	label := func(i int) string {
-		return fmt.Sprintf("image %d (%s)", i+1, strings.TrimSpace(rep.Images[i].Caption))
-	}
-	if len(rep.Images) > maxImagesPerSend {
-		problems = append(problems, fmt.Sprintf("a reply can have %d images at most, and %d were sent", maxImagesPerSend, len(rep.Images)))
-	}
-	for i := range rep.Images {
-		im := &rep.Images[i]
-		im.Name = store.CleanImageName(im.Name)
-		if why := store.CheckCaption(im.Caption); why != "" {
-			problems = append(problems, fmt.Sprintf("image %d: %s", i+1, why))
+	for _, g := range reportImageGroups(rep) {
+		if len(g.imgs) > maxImagesPerSend {
+			if g.epic > 0 {
+				problems = append(problems, fmt.Sprintf("epic %d: an epic can have %d diagrams at most, and %d were sent", g.epic, maxImagesPerSend, len(g.imgs)))
+			} else {
+				problems = append(problems, fmt.Sprintf("a reply can have %d images at most, and %d were sent", maxImagesPerSend, len(g.imgs)))
+			}
 		}
-		b, err := base64.StdEncoding.DecodeString(im.Data)
-		if err != nil {
-			problems = append(problems, label(i)+": data is not valid base64")
-			continue
+		for i := range g.imgs {
+			im := &g.imgs[i]
+			im.Name = store.CleanImageName(im.Name)
+			if why := store.CheckCaption(im.Caption); why != "" {
+				if g.epic > 0 {
+					problems = append(problems, fmt.Sprintf("epic %d, image %d: %s", g.epic, i+1, why))
+				} else {
+					problems = append(problems, fmt.Sprintf("image %d: %s", i+1, why))
+				}
+			}
+			b, err := base64.StdEncoding.DecodeString(im.Data)
+			if err != nil {
+				problems = append(problems, g.label(i)+": data is not valid base64")
+				continue
+			}
+			im.Data = ""
+			total += len(b)
+			sum := sha256.Sum256(b)
+			im.SHA256 = hex.EncodeToString(sum[:])
+			items = append(items, &item{g: g, i: i, data: b})
 		}
-		im.Data = ""
-		datas[i] = b
-		total += len(b)
-		sum := sha256.Sum256(b)
-		im.SHA256 = hex.EncodeToString(sum[:])
 	}
 	open, err := s.store.RunOpen(workerID, runID)
 	if err != nil {
@@ -347,21 +391,17 @@ func (s *Server) prepareReportImages(w http.ResponseWriter, r *http.Request, wor
 	if !open {
 		return nil, false // SubmitReport answers; keep nothing
 	}
-	kinds := make([]images.Kind, len(datas))
-	for i, b := range datas {
-		if b == nil {
+	for _, it := range items {
+		if len(it.data) > maxImageBytes {
+			problems = append(problems, fmt.Sprintf("%s: the image is bigger than %d MB", it.g.label(it.i), maxImageBytes>>20))
 			continue
 		}
-		if len(b) > maxImageBytes {
-			problems = append(problems, fmt.Sprintf("%s: the image is bigger than %d MB", label(i), maxImageBytes>>20))
-			continue
-		}
-		k, err := images.Detect(b)
+		k, err := images.Detect(it.data)
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: %s", label(i), reason(err)))
+			problems = append(problems, fmt.Sprintf("%s: %s", it.g.label(it.i), reason(err)))
 			continue
 		}
-		kinds[i] = k
+		it.kind = k
 	}
 	if total > maxReportImages {
 		problems = append(problems, fmt.Sprintf("the images are more than %d MB in total", maxReportImages>>20))
@@ -370,8 +410,8 @@ func (s *Server) prepareReportImages(w http.ResponseWriter, r *http.Request, wor
 		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "refused; nothing changed and the task is still running", Problems: problems})
 		return nil, true
 	}
-	for i, b := range datas {
-		sv, err := s.cfg.Images.Save(r.Context(), b, kinds[i].Ext)
+	for _, it := range items {
+		sv, err := s.cfg.Images.Save(r.Context(), it.data, it.kind.Ext)
 		if err != nil {
 			s.cfg.Images.Discard(context.WithoutCancel(r.Context()), saved)
 			if errors.Is(err, images.ErrUnavailable) {
@@ -382,8 +422,8 @@ func (s *Server) prepareReportImages(w http.ResponseWriter, r *http.Request, wor
 			return nil, true
 		}
 		saved = append(saved, sv.Name)
-		im := &rep.Images[i]
-		im.File, im.ContentType, im.Size, im.Width, im.Height = sv.Name, kinds[i].ContentType, sv.Size, kinds[i].Width, kinds[i].Height
+		im := &it.g.imgs[it.i]
+		im.File, im.ContentType, im.Size, im.Width, im.Height = sv.Name, it.kind.ContentType, sv.Size, it.kind.Width, it.kind.Height
 	}
 	return saved, false
 }
