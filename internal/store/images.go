@@ -393,3 +393,50 @@ func (s *Store) UsedImageFiles(files []string) (map[string]bool, error) {
 	}
 	return used, nil
 }
+
+// RequirementImage returns a picture on any version of the requirement, or
+// ErrNotFound.
+func (s *Store) RequirementImage(projectID, number, imageID int64) (Image, error) {
+	im, err := scanImage(s.db.QueryRow(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0
+		FROM images i WHERE i.id = ? AND EXISTS (SELECT 1 FROM requirement_images ri
+			JOIN requirement_versions v ON v.id = ri.version_id JOIN requirements r ON r.id = v.requirement_id
+			WHERE ri.image_id = i.id AND r.project_id = ? AND r.number = ?)`, imageID, projectID, number))
+	if err == sql.ErrNoRows {
+		return im, ErrNotFound
+	}
+	return im, err
+}
+
+// SessionImages is every image on the messages of one session, in message order.
+type SessionImages struct {
+	SessionID int64
+	OpenedAt  string
+	Images    []Image
+}
+
+// ProjectSessionImages lists the images in a project's sessions, newest
+// session first, in message order. Sessions without images are left out.
+func (s *Store) ProjectSessionImages(projectID int64) ([]SessionImages, error) {
+	rows, err := s.db.Query(`SELECT ws.id, ws.opened_at, `+imageCols+` FROM message_images mi
+		JOIN images i ON i.id = mi.image_id JOIN messages m ON m.id = mi.message_id
+		JOIN writing_sessions ws ON ws.id = m.session_id
+		WHERE ws.project_id = ? ORDER BY ws.id DESC, m.id, mi.position`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SessionImages
+	for rows.Next() {
+		var id int64
+		var opened string
+		var im Image
+		if err := rows.Scan(&id, &opened, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption, &im.Offered, &im.Picked); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].SessionID != id {
+			out = append(out, SessionImages{SessionID: id, OpenedAt: opened})
+		}
+		out[len(out)-1].Images = append(out[len(out)-1].Images, im)
+	}
+	return out, rows.Err()
+}
