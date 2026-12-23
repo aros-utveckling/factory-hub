@@ -80,6 +80,9 @@ type epicData struct {
 	// Changes links to the epic's changes on GitHub, by commit, so it keeps
 	// working once the branch is merged; empty for other hosts (TQ-37).
 	Changes string
+	// ApproveFiles is true when the project's setting approves ask files for
+	// the accepted commit, so the page asks for no tick.
+	ApproveFiles bool
 }
 
 // taskGroup is an epic's tasks in one state (TQ-36).
@@ -154,6 +157,16 @@ func (s *Server) renderEpicText(w http.ResponseWriter, r *http.Request, id int64
 		return
 	}
 	data.RoundLimit = limits.RoundLimit
+	steps, err := s.store.AutoSteps(e.ProjectID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	for _, st := range steps {
+		if st.Key == store.StepApproveProtected {
+			data.ApproveFiles = st.On
+		}
+	}
 	data.Changes = changesLink(data.Project, e, data.Work.LastCommit, data.Merge)
 	for i := len(bs) - 1; i >= 0; i-- {
 		data.Breakdowns = append(data.Breakdowns, bs[i])

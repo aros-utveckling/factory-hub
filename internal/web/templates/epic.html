@@ -90,11 +90,9 @@ Result: {{.ProofResult}}</div>{{end}}</li>{{end}}</ul>{{end}}{{end}}
     {{$ask := and .AskFiles (eq .AskCommit .Work.LastCommit)}}
     {{if $ask}}<div class="alert alert--warning" role="alert"><p><strong>This epic changes {{len .AskFiles}} protected files that need your separate approval.</strong> Read them first.</p></div>{{end}}
     {{if .Work.LastCommit}}<form method="post" action="/epics/{{$e.ID}}/accept"><input type="hidden" name="commit" value="{{.Work.LastCommit}}">
-      {{if $ask}}<p><button type="button" class="btn" data-approve-all>Approve all</button></p><script src="/static/approve-all.js" defer></script>
-      <ul class="list">{{range .AskFiles}}<li class="ask-file"><details open><summary><code>{{.Path}}</code></summary>
-        <div class="pre">{{with index $.Review.AskNotes .Path}}{{.}}{{else}}not explained by the review{{end}}</div>
-        <pre class="pre">{{.Diff}}</pre></details>
-        <label class="check"><input type="checkbox" name="ask_file" value="{{.Path}}" required> I approve the changes to <code>{{.Path}}</code></label></li>{{end}}</ul>
+      {{if and $ask .ApproveFiles}}<p>The project's setting approves the protected files below for exactly the accepted commit <code>{{.Work.LastCommit}}</code>.</p>{{template "askfiles" .}}
+      {{else if $ask}}<p><button type="button" class="btn" data-approve-all>Approve all</button></p><script src="/static/approve-all.js" defer></script>
+      {{template "askfiles" .}}
       <label class="check"><input type="checkbox" name="ask_ok" value="{{.Work.LastCommit}}" required> I approve the changes to these protected files in commit <code>{{.Work.LastCommit}}</code></label>{{end}}
       <button class="btn btn--primary">{{icon "check"}}Accept this commit</button></form>
     <p class="muted">A worker then merges exactly this commit into {{$p.BaseBranch}}.</p>{{end}}
@@ -112,6 +110,12 @@ Result: {{.ProofResult}}</div>{{end}}</li>{{end}}</ul>{{end}}{{end}}
   </div>
 </div>
 {{end}}{{end}}
+{{if and (eq $e.State "accepted" "done") .AskFiles}}
+<div class="card">
+  <div class="card__head"><h2>Protected files</h2></div>
+  <div class="card__body">{{template "askfiles" .}}</div>
+</div>
+{{end}}
 {{if or (eq $e.State "review") (and (eq $e.State "accepted") .Merge (eq .Merge.Task.State "failed"))}}
 <div class="card">
   <div class="card__head"><h2>Send back</h2></div>
@@ -209,3 +213,7 @@ Skipped: {{.SkipReason}}{{end}}</td>
   <div class="card__body"><div class="diagrams">{{range .Diagrams}}<figure class="diagram"><a href="/epics/{{$.Epic.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/epics/{{$.Epic.ID}}/images/{{.ID}}" alt="{{.Caption}} (the image may be unavailable)" loading="lazy" width="{{.Width}}" height="{{.Height}}"></a><figcaption>{{.Caption}}</figcaption></figure>{{end}}</div></div>
 </div>
 {{end}}{{end}}
+{{define "askfiles"}}<ul class="list">{{range .AskFiles}}<li class="ask-file"><details open><summary><code>{{.Path}}</code></summary>
+  <div class="pre">{{with index $.Review.AskNotes .Path}}{{.}}{{else}}not explained by the review{{end}}</div>
+  <pre class="pre">{{.Diff}}</pre></details>
+  {{if and (eq $.Epic.State "review") (not $.ApproveFiles)}}<label class="check"><input type="checkbox" name="ask_file" value="{{.Path}}" required> I approve the changes to <code>{{.Path}}</code></label>{{end}}</li>{{end}}</ul>{{end}}

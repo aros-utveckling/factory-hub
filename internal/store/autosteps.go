@@ -31,7 +31,7 @@ var autoStepList = []AutoStep{
 	{Key: StepStartPlanning, Label: "start planning", Available: true},
 	{Key: StepApproveEpics, Label: "approve proposed epics", Available: true},
 	{Key: StepAcceptEpics, Label: "accept finished epics"},
-	{Key: StepApproveProtected, Label: "approve protected files"},
+	{Key: StepApproveProtected, Label: "approve protected files", Available: true},
 	{Key: StepRelease, Label: "tag and deploy"},
 }
 
@@ -76,6 +76,13 @@ func autoSteps(q queryer, projectID int64) ([]AutoStep, error) {
 		out[i].On = on[out[i].Key]
 	}
 	return out, nil
+}
+
+// stepOn says if a step is on for a project; it works inside a transaction.
+func stepOn(q querier, projectID int64, step string) (bool, error) {
+	var n int
+	err := q.QueryRow(`SELECT COUNT(*) FROM auto_steps WHERE project_id = ? AND step = ?`, projectID, step).Scan(&n)
+	return n > 0, err
 }
 
 // AutoStepEvents returns a project's tick changes, newest first.

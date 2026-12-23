@@ -59,43 +59,64 @@ func (s *Store) AcceptEpicAsk(epicID int64, commit, askCommit, who string) error
 		if err != nil {
 			return err
 		}
-		if e.State != EpicReview {
-			return conflict(fmt.Sprintf("epic E%d is %s; only an epic in review can be accepted", e.Number, e.State))
-		}
-		runID, last, err := reviewRun(tx, e.ID)
-		if err != nil {
-			return err
-		}
-		if last == "" {
-			return conflict(fmt.Sprintf("epic E%d has no commit to merge", e.Number))
-		}
-		if commit != last {
-			return conflict(fmt.Sprintf("the page was out of date: the epic's last commit is now %s, not %s. Look at the epic again before you accept it.", last, commit))
-		}
-		ask, err := askFilesOf(tx, runID)
-		if err != nil {
-			return err
-		}
-		approved := ""
-		if len(ask) > 0 {
-			if askCommit != commit {
-				return conflict(fmt.Sprintf("epic E%d changes %d protected ask files: tick that you approve them for commit %s before you accept", e.Number, len(ask), short(commit)))
-			}
-			approved = commit
-		}
-		now := ts(s.Now())
-		if err := setEpicState(tx, e, EpicAccepted, who, "accepted commit "+commit, now, EpicReview); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE epics SET ask_approved_commit = ? WHERE id = ?`, approved, e.ID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, commit, e.ID); err != nil {
-			return err
-		}
-		_, err = insertTask(tx, Task{Kind: KindMerge, ProjectID: e.ProjectID, EpicID: e.ID, Cycle: e.Cycle, Priority: 3}, TaskReady, who, now)
-		return err
+		return acceptEpicTx(tx, e, commit, askCommit, who, ts(s.Now()))
 	})
+}
+
+// acceptEpicTx accepts an epic in review for exactly commit. When the
+// commit changes ask files, the project's tick approve protected files, read
+// in this transaction, approves them for exactly this commit; without it
+// askCommit must be the commit (RL-30).
+func acceptEpicTx(tx *sql.Tx, e Epic, commit, askCommit, who, now string) error {
+	if e.State != EpicReview {
+		return conflict(fmt.Sprintf("epic E%d is %s; only an epic in review can be accepted", e.Number, e.State))
+	}
+	runID, last, err := reviewRun(tx, e.ID)
+	if err != nil {
+		return err
+	}
+	if last == "" {
+		return conflict(fmt.Sprintf("epic E%d has no commit to merge", e.Number))
+	}
+	if commit != last {
+		return conflict(fmt.Sprintf("the page was out of date: the epic's last commit is now %s, not %s. Look at the epic again before you accept it.", last, commit))
+	}
+	ask, err := askFilesOf(tx, runID)
+	if err != nil {
+		return err
+	}
+	approved := ""
+	if len(ask) > 0 {
+		bySetting, err := stepOn(tx, e.ProjectID, StepApproveProtected)
+		if err != nil {
+			return err
+		}
+		switch {
+		case bySetting:
+			paths := make([]string, len(ask))
+			for i, f := range ask {
+				paths[i] = f.Path
+			}
+			note := fmt.Sprintf("approved protected files for commit %s: %s", commit, strings.Join(paths, ", "))
+			if err := addEpicEvent(tx, e.ID, EpicReview, EpicReview, SettingActor, note, now); err != nil {
+				return err
+			}
+		case askCommit != commit:
+			return conflict(fmt.Sprintf("epic E%d changes %d protected ask files: tick that you approve them for commit %s before you accept", e.Number, len(ask), short(commit)))
+		}
+		approved = commit
+	}
+	if err := setEpicState(tx, e, EpicAccepted, who, "accepted commit "+commit, now, EpicReview); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE epics SET ask_approved_commit = ? WHERE id = ?`, approved, e.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE epics SET accepted_commit = ? WHERE id = ?`, commit, e.ID); err != nil {
+		return err
+	}
+	_, err = insertTask(tx, Task{Kind: KindMerge, ProjectID: e.ProjectID, EpicID: e.ID, Cycle: e.Cycle, Priority: 3}, TaskReady, who, now)
+	return err
 }
 
 // reviewRun is the run whose commit the epic's review shows: the newest
