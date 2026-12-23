@@ -90,7 +90,8 @@ Result: {{.ProofResult}}</div>{{end}}</li>{{end}}</ul>{{end}}{{end}}
     {{$ask := and .AskFiles (eq .AskCommit .Work.LastCommit)}}
     {{if $ask}}<div class="alert alert--warning" role="alert"><p><strong>This epic changes {{len .AskFiles}} protected files that need your separate approval.</strong> Read them first.</p></div>{{end}}
     {{if .Work.LastCommit}}<form method="post" action="/epics/{{$e.ID}}/accept"><input type="hidden" name="commit" value="{{.Work.LastCommit}}">
-      {{if $ask}}<ul class="list">{{range .AskFiles}}<li class="ask-file"><details open><summary><code>{{.Path}}</code></summary>
+      {{if $ask}}<p><button type="button" class="btn" data-approve-all>Approve all</button></p><script src="/static/approve-all.js" defer></script>
+      <ul class="list">{{range .AskFiles}}<li class="ask-file"><details open><summary><code>{{.Path}}</code></summary>
         <div class="pre">{{with index $.Review.AskNotes .Path}}{{.}}{{else}}not explained by the review{{end}}</div>
         <pre class="pre">{{.Diff}}</pre></details>
         <label class="check"><input type="checkbox" name="ask_file" value="{{.Path}}" required> I approve the changes to <code>{{.Path}}</code></label></li>{{end}}</ul>
