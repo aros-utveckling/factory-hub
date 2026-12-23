@@ -43,7 +43,7 @@
 {{range $r.Versions}}
 <div class="card">
   <div class="card__head"><h2>Version {{.Version}} {{template "state" .State}}</h2></div>
-  <div class="card__body">{{template "version" .}}</div>
+  <div class="card__body">{{template "version" .}}{{if .Pictures}}<div class="req-pictures">{{range .Pictures}}<figure class="req-picture"><a href="/projects/{{$p.ID}}/requirements/{{$r.Number}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/projects/{{$p.ID}}/requirements/{{$r.Number}}/images/{{.ID}}" alt="{{if .Caption}}{{.Caption}}{{else}}{{.Name}}{{end}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>{{end}}</div>{{end}}</div>
   <div class="card__foot muted">Created {{when .CreatedAt}} by {{index $.Names .CreatedBy}}{{if ne .UpdatedAt .CreatedAt}} · last edited {{when .UpdatedAt}} by {{index $.Names .UpdatedBy}}{{end}}</div>
 </div>
 {{end}}

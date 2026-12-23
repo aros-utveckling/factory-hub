@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Version states (req-requirements.md, "Requirement versions").
@@ -41,7 +42,31 @@ type RequirementInput struct {
 	Text     string      `json:"text"`
 	Priority int         `json:"priority"`
 	Tests    []TestInput `json:"tests"`
+	// Pictures nil keeps the version's pictures; a list, also an empty one,
+	// is the whole new list.
+	Pictures *[]PictureInput `json:"pictures,omitempty"`
 }
+
+// PictureInput is one reference picture in a draft: an existing image by ID,
+// or (for the human only) a new upload. Upload is never read from JSON.
+type PictureInput struct {
+	Image   int64  `json:"image,omitempty"`
+	Caption string `json:"caption,omitempty"`
+	Upload  *Image `json:"-"`
+}
+
+// MaxPictures is the most reference pictures on one version.
+const MaxPictures = 10
+
+// pictureScope says which images a save may use besides those already on
+// the requirement. A zero sessionID is the human: any session image of the
+// project and new uploads. Otherwise only the images of that session the run
+// has received.
+type pictureScope struct {
+	sessionID int64
+}
+
+var humanScope = pictureScope{}
 
 // Test is one test as stored in a version.
 type Test struct {
@@ -72,6 +97,7 @@ type Version struct {
 	Text      string
 	Priority  int
 	Tests     []Test
+	Pictures  []Image // reference pictures in order, with the caption of the link
 	CreatedAt string
 	CreatedBy string
 	UpdatedAt string
@@ -243,7 +269,7 @@ func (in *RequirementInput) clean(label string) []string {
 func (s *Store) SaveDraft(projectID int64, in RequirementInput, who string) (int64, error) {
 	var number int64
 	err := s.write(func(tx *sql.Tx) error {
-		nums, err := s.saveDrafts(tx, projectID, []RequirementInput{in}, who, func(int) string { return "requirement" })
+		nums, err := s.saveDrafts(tx, projectID, []RequirementInput{in}, who, humanScope, func(int) string { return "requirement" })
 		if err != nil {
 			return err
 		}
@@ -257,7 +283,7 @@ func (s *Store) SaveDraft(projectID int64, in RequirementInput, who string) (int
 // (RQ-24). An input with a number edits that requirement: its draft in
 // place, or a new draft if it has none. Without a number it creates a new
 // requirement. It returns the requirement numbers in input order.
-func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, who string, label func(i int) string) ([]int64, error) {
+func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, who string, scope pictureScope, label func(i int) string) ([]int64, error) {
 	if _, err := projectByID(tx, projectID); err != nil {
 		return nil, err
 	}
@@ -267,6 +293,11 @@ func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, 
 		in := &ins[i]
 		problems = append(problems, in.clean(label(i))...)
 		if in.Number == 0 {
+			pp, err := pictureProblems(tx, projectID, 0, in, scope, label(i))
+			if err != nil {
+				return nil, err
+			}
+			problems = append(problems, pp...)
 			continue
 		}
 		if seen[in.Number] {
@@ -284,6 +315,11 @@ func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, 
 		if r.Retired {
 			problems = append(problems, fmt.Sprintf("%s: requirement R%d is retired", label(i), in.Number))
 		}
+		pp, err := pictureProblems(tx, projectID, r.ID, in, scope, label(i))
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, pp...)
 		owned, err := testNumbers(tx, r.ID)
 		if err != nil {
 			return nil, err
@@ -335,6 +371,13 @@ func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, 
 		switch {
 		case err == sql.ErrNoRows:
 			action = "created"
+			var from int64 // the version a new draft starts from (Requirement.Current)
+			if in.Pictures == nil {
+				if err := tx.QueryRow(`SELECT id FROM requirement_versions WHERE requirement_id = ?
+					ORDER BY state = 'approved' DESC, version DESC LIMIT 1`, reqID).Scan(&from); err != nil && err != sql.ErrNoRows {
+					return nil, err
+				}
+			}
 			res, err := tx.Exec(`INSERT INTO requirement_versions(requirement_id, version, state, title, body, priority, created_at, created_by, updated_at, updated_by)
 				VALUES (?, (SELECT COALESCE(MAX(version), 0) + 1 FROM requirement_versions WHERE requirement_id = ?), 'draft', ?, ?, ?, ?, ?, ?, ?)`,
 				reqID, reqID, in.Title, in.Text, in.Priority, now, who, now, who)
@@ -343,6 +386,12 @@ func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, 
 			}
 			if versionID, err = res.LastInsertId(); err != nil {
 				return nil, err
+			}
+			if from != 0 {
+				if _, err := tx.Exec(`INSERT INTO requirement_images(version_id, image_id, position, caption)
+					SELECT ?, image_id, position, caption FROM requirement_images WHERE version_id = ?`, versionID, from); err != nil {
+					return nil, err
+				}
 			}
 		case err != nil:
 			return nil, err
@@ -353,6 +402,11 @@ func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, 
 			}
 			// A draft is edited in place, tests included.
 			if _, err := tx.Exec(`DELETE FROM test_versions WHERE version_id = ?`, versionID); err != nil {
+				return nil, err
+			}
+		}
+		if in.Pictures != nil {
+			if err := replacePictures(tx, versionID, *in.Pictures, scope, who, now); err != nil {
 				return nil, err
 			}
 		}
@@ -383,6 +437,102 @@ func (s *Store) saveDrafts(tx *sql.Tx, projectID int64, ins []RequirementInput, 
 		}
 	}
 	return nums, nil
+}
+
+// pictureProblems checks an input's pictures (RQ-1) and returns the
+// problems, each prefixed with label. reqID is 0 for a new requirement.
+func pictureProblems(q querier, projectID, reqID int64, in *RequirementInput, scope pictureScope, label string) ([]string, error) {
+	if in.Pictures == nil {
+		return nil, nil
+	}
+	var p []string
+	pics := *in.Pictures
+	if len(pics) > MaxPictures {
+		p = append(p, fmt.Sprintf("%s: at most %d pictures", label, MaxPictures))
+	}
+	seen := map[int64]bool{}
+	for i := range pics {
+		pc := &pics[i]
+		pc.Caption = strings.TrimSpace(pc.Caption)
+		if scope.sessionID != 0 {
+			pc.Upload = nil // a report never uploads
+		}
+		pl := fmt.Sprintf("%s: picture %d", label, i+1)
+		switch {
+		case strings.ContainsAny(pc.Caption, "\r\n\u2028\u2029"):
+			p = append(p, pl+": the caption must be one line")
+		case utf8.RuneCountInString(pc.Caption) > MaxCaption:
+			p = append(p, fmt.Sprintf("%s: the caption is longer than %d characters", pl, MaxCaption))
+		}
+		if pc.Upload != nil {
+			continue
+		}
+		if pc.Image <= 0 {
+			p = append(p, pl+": an image is required")
+			continue
+		}
+		if seen[pc.Image] {
+			p = append(p, fmt.Sprintf("%s: image %d is given twice", pl, pc.Image))
+		}
+		seen[pc.Image] = true
+		ok, err := pictureAllowed(q, projectID, reqID, pc.Image, scope)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			switch {
+			case scope.sessionID == 0:
+				p = append(p, fmt.Sprintf("%s: image %d is not from one of this project's sessions", label, pc.Image))
+			case reqID != 0:
+				p = append(p, fmt.Sprintf("%s: image %d is not an image of this session or a picture of R%d", label, pc.Image, in.Number))
+			default:
+				p = append(p, fmt.Sprintf("%s: image %d is not an image of this session", label, pc.Image))
+			}
+		}
+	}
+	return p, nil
+}
+
+func pictureAllowed(q querier, projectID, reqID, imageID int64, scope pictureScope) (bool, error) {
+	var n int
+	if reqID != 0 {
+		if err := q.QueryRow(`SELECT COUNT(*) FROM requirement_images ri JOIN requirement_versions v ON v.id = ri.version_id
+			WHERE v.requirement_id = ? AND ri.image_id = ?`, reqID, imageID).Scan(&n); err != nil {
+			return false, err
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	if scope.sessionID == 0 {
+		err := q.QueryRow(`SELECT COUNT(*) FROM message_images mi JOIN messages m ON m.id = mi.message_id
+			JOIN writing_sessions ws ON ws.id = m.session_id WHERE ws.project_id = ? AND mi.image_id = ?`, projectID, imageID).Scan(&n)
+		return n > 0, err
+	}
+	err := q.QueryRow(`SELECT COUNT(*) FROM message_images mi JOIN messages m ON m.id = mi.message_id
+		WHERE m.session_id = ? AND mi.image_id = ? AND (m.received_by_run IS NOT NULL OR m.author = 'worker')`, scope.sessionID, imageID).Scan(&n)
+	return n > 0, err
+}
+
+// replacePictures makes the list the version's pictures. It never deletes an
+// image row or a file.
+func replacePictures(tx *sql.Tx, versionID int64, pics []PictureInput, scope pictureScope, who, now string) error {
+	if _, err := tx.Exec(`DELETE FROM requirement_images WHERE version_id = ?`, versionID); err != nil {
+		return err
+	}
+	for i, pc := range pics {
+		id := pc.Image
+		if pc.Upload != nil && scope.sessionID == 0 {
+			var err error
+			if id, err = insertImage(tx, *pc.Upload, who, now); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO requirement_images(version_id, image_id, position, caption) VALUES (?, ?, ?, ?)`, versionID, id, i+1, pc.Caption); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nextNumber takes the next value of a per-project counter, so numbers are
@@ -578,6 +728,28 @@ func loadRequirements(q querier, projectID, number int64) ([]Requirement, error)
 	}
 	trows.Close()
 	if err := trows.Err(); err != nil {
+		return nil, err
+	}
+	prows, err := q.Query(`SELECT ri.version_id, i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, ri.caption, 0, 0
+		FROM requirement_images ri JOIN images i ON i.id = ri.image_id
+		JOIN requirement_versions v ON v.id = ri.version_id JOIN requirements r ON r.id = v.requirement_id
+		WHERE r.project_id = ? ORDER BY ri.version_id, ri.position`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer prows.Close()
+	for prows.Next() {
+		var versionID int64
+		var im Image
+		if err := prows.Scan(&versionID, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption, &im.Offered, &im.Picked); err != nil {
+			return nil, err
+		}
+		if v := byVersion[versionID]; v != nil {
+			v.Pictures = append(v.Pictures, im)
+		}
+	}
+	prows.Close()
+	if err := prows.Err(); err != nil {
 		return nil, err
 	}
 	if err := loadCurrentResults(q, out); err != nil {

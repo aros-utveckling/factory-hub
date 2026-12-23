@@ -398,6 +398,8 @@ type versionJSON struct {
 	Text     string     `json:"text"`
 	Priority int        `json:"priority"`
 	Tests    []testJSON `json:"tests"`
+	// Pictures are the version's reference pictures in order, left out when it has none.
+	Pictures []imageJSON `json:"pictures,omitempty"`
 }
 
 type testJSON struct {
@@ -501,7 +503,7 @@ func claimJSON(c *store.Claim) claimReply {
 			Requirements: []requirementJSON{}, Capabilities: nonNil(f.Capabilities), Comments: commentsToJSON(f.Comments),
 			TestCommand: f.TestCommand, Instruction: f.Instruction}
 		for _, r := range f.Requirements {
-			fj.Requirements = append(fj.Requirements, requirementToJSON(r))
+			fj.Requirements = append(fj.Requirements, requirementToJSONWith(r, false))
 		}
 		out.Fix = fj
 	}
@@ -555,11 +557,23 @@ func claimJSON(c *store.Claim) claimReply {
 }
 
 func requirementToJSON(r store.Requirement) requirementJSON {
+	return requirementToJSONWith(r, true)
+}
+
+// requirementToJSONWith leaves the pictures out when pictures is false: a fix
+// claim does not list them.
+func requirementToJSONWith(r store.Requirement, pictures bool) requirementJSON {
 	rj := requirementJSON{Number: r.Number, Progress: r.Progress, Retired: r.Retired, Versions: []versionJSON{}}
 	for _, v := range r.Versions {
 		vj := versionJSON{Version: v.Version, State: v.State, Title: v.Title, Text: v.Text, Priority: v.Priority, Tests: []testJSON{}}
 		for _, t := range v.Tests {
 			vj.Tests = append(vj.Tests, testJSON{Number: t.Number, Title: t.Title, How: t.How, Expected: t.Expected, Kind: t.Kind()})
+		}
+		if pictures {
+			for _, im := range v.Pictures {
+				vj.Pictures = append(vj.Pictures, imageJSON{ID: im.ID, Name: im.Name, Type: im.ContentType, Size: im.Size,
+					SHA256: im.SHA256, Width: im.Width, Height: im.Height, Caption: im.Caption})
+			}
 		}
 		rj.Versions = append(rj.Versions, vj)
 	}

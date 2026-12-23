@@ -848,7 +848,7 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 			}
 		} else if rep.Outcome == OutcomeSuccess {
 			if task.Kind == KindWrite {
-				nums, err := s.saveDrafts(tx, task.ProjectID, rep.Drafts, who, func(i int) string { return fmt.Sprintf("draft %d", i+1) })
+				nums, err := s.saveDrafts(tx, task.ProjectID, rep.Drafts, who, pictureScope{sessionID: task.SessionID}, func(i int) string { return fmt.Sprintf("draft %d", i+1) })
 				if err != nil {
 					return err
 				}

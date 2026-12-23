@@ -51,8 +51,8 @@
       <div class="draft">
         <h3>R{{.Number}} {{.Draft.Title}} {{if .Approved}}<span class="badge">changes v{{.Approved.Version}}</span>{{else}}<span class="badge badge--accent">new</span>{{end}}</h3>
         <div class="compare">
-          <div><div class="label">Approved</div>{{if .Approved}}<div class="{{if .TitleChanged}}old{{end}}"><strong>{{.Approved.Title}}</strong></div><div class="pre {{if .TextChanged}}old{{end}}">{{.Approved.Text}}</div><div class="{{if .PriorityChanged}}old{{end}}">Priority {{.Approved.Priority}}</div>{{else}}<p class="muted">None: a new requirement.</p>{{end}}</div>
-          <div><div class="label">Draft v{{.Draft.Version}}</div><div class="{{if .TitleChanged}}new{{end}}"><strong>{{.Draft.Title}}</strong></div><div class="pre {{if .TextChanged}}new{{end}}">{{.Draft.Text}}</div><div class="{{if .PriorityChanged}}new{{end}}">Priority {{.Draft.Priority}}</div></div>
+          <div><div class="label">Approved</div>{{if .Approved}}<div class="{{if .TitleChanged}}old{{end}}"><strong>{{.Approved.Title}}</strong></div><div class="pre {{if .TextChanged}}old{{end}}">{{.Approved.Text}}</div><div class="{{if .PriorityChanged}}old{{end}}">Priority {{.Approved.Priority}}</div>{{template "draft-pics" (draftPics $.Project.ID .Number .Approved.Pictures .PicturesChanged "old")}}{{else}}<p class="muted">None: a new requirement.</p>{{end}}</div>
+          <div><div class="label">Draft v{{.Draft.Version}}</div><div class="{{if .TitleChanged}}new{{end}}"><strong>{{.Draft.Title}}</strong></div><div class="pre {{if .TextChanged}}new{{end}}">{{.Draft.Text}}</div><div class="{{if .PriorityChanged}}new{{end}}">Priority {{.Draft.Priority}}</div>{{template "draft-pics" (draftPics $.Project.ID .Number .Draft.Pictures .PicturesChanged "new")}}</div>
         </div>
         {{range .Tests}}
         <div class="compare test-{{.Status}}">
@@ -92,3 +92,5 @@
   <div class="card__foot"><button class="btn btn--primary" type="submit">Send choice</button> <button class="btn" type="submit" name="none" value="1">None of these</button></div>
 </form>
 {{end}}
+
+{{define "draft-pics"}}{{if .Pics}}<div class="req-pictures draft-pictures {{.Mark}}">{{range .Pics}}<figure class="req-picture"><a href="/projects/{{$.Project}}/requirements/{{$.Number}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/projects/{{$.Project}}/requirements/{{$.Number}}/images/{{.ID}}" alt="{{if .Caption}}{{.Caption}}{{else}}{{.Name}}{{end}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>{{end}}</div>{{else if .Mark}}<p class="muted {{.Mark}}">No pictures.</p>{{end}}{{end}}

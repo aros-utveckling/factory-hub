@@ -178,20 +178,37 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 	var im Image
 	switch task.Kind {
 	case KindSplit, KindCheck, KindBuild:
-		im, err = scanImage(s.db.QueryRow(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
-			JOIN epic_event_images eei ON eei.image_id = i.id JOIN epic_events ev ON ev.id = eei.event_id
-			WHERE ev.epic_id = ? AND i.id = ?`, task.EpicID, imageID))
+		im, err = scanImage(s.db.QueryRow(plainImage+`WHERE i.id = ?1 AND (
+			EXISTS (SELECT 1 FROM epic_event_images eei JOIN epic_events ev ON ev.id = eei.event_id WHERE eei.image_id = i.id AND ev.epic_id = ?2)
+			OR EXISTS (SELECT 1 FROM requirement_images ri JOIN epic_requirements er ON er.version_id = ri.version_id WHERE ri.image_id = i.id AND er.epic_id = ?2))`, imageID, task.EpicID))
+	case KindReview:
+		im, err = scanImage(s.db.QueryRow(`SELECT DISTINCT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN requirement_images ri ON ri.image_id = i.id JOIN epic_requirements er ON er.version_id = ri.version_id
+			WHERE er.epic_id = ? AND i.id = ?`, task.EpicID, imageID))
+	case KindPlan:
+		im, err = scanImage(s.db.QueryRow(`SELECT DISTINCT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN requirement_images ri ON ri.image_id = i.id JOIN run_versions rv ON rv.version_id = ri.version_id
+			WHERE rv.run_id = ? AND i.id = ?`, runID, imageID))
 	default:
 		im, err = scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
 			JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
 			JOIN tasks t ON t.session_id = m.session_id
 			WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
 	}
+	if err == sql.ErrNoRows && task.Kind == KindWrite {
+		// A write run also gets the pictures on the project's requirements.
+		im, err = scanImage(s.db.QueryRow(`SELECT DISTINCT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN requirement_images ri ON ri.image_id = i.id JOIN requirement_versions v ON v.id = ri.version_id
+			JOIN requirements r ON r.id = v.requirement_id JOIN tasks t ON t.project_id = r.project_id
+			WHERE t.id = ? AND i.id = ?`, run.TaskID, imageID))
+	}
 	if err == sql.ErrNoRows {
 		return im, ErrNotFound
 	}
 	return im, err
 }
+
+const plainImage = `SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i `
 
 // insertMessageImages adds image rows and links them to a message in order.
 // It returns the new image IDs in order.
@@ -392,4 +409,51 @@ func (s *Store) UsedImageFiles(files []string) (map[string]bool, error) {
 		used[f] = n > 0
 	}
 	return used, nil
+}
+
+// RequirementImage returns a picture on any version of the requirement, or
+// ErrNotFound.
+func (s *Store) RequirementImage(projectID, number, imageID int64) (Image, error) {
+	im, err := scanImage(s.db.QueryRow(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0
+		FROM images i WHERE i.id = ? AND EXISTS (SELECT 1 FROM requirement_images ri
+			JOIN requirement_versions v ON v.id = ri.version_id JOIN requirements r ON r.id = v.requirement_id
+			WHERE ri.image_id = i.id AND r.project_id = ? AND r.number = ?)`, imageID, projectID, number))
+	if err == sql.ErrNoRows {
+		return im, ErrNotFound
+	}
+	return im, err
+}
+
+// SessionImages is every image on the messages of one session, in message order.
+type SessionImages struct {
+	SessionID int64
+	OpenedAt  string
+	Images    []Image
+}
+
+// ProjectSessionImages lists the images in a project's sessions, newest
+// session first, in message order. Sessions without images are left out.
+func (s *Store) ProjectSessionImages(projectID int64) ([]SessionImages, error) {
+	rows, err := s.db.Query(`SELECT ws.id, ws.opened_at, `+imageCols+` FROM message_images mi
+		JOIN images i ON i.id = mi.image_id JOIN messages m ON m.id = mi.message_id
+		JOIN writing_sessions ws ON ws.id = m.session_id
+		WHERE ws.project_id = ? ORDER BY ws.id DESC, m.id, mi.position`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SessionImages
+	for rows.Next() {
+		var id int64
+		var opened string
+		var im Image
+		if err := rows.Scan(&id, &opened, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption, &im.Offered, &im.Picked); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].SessionID != id {
+			out = append(out, SessionImages{SessionID: id, OpenedAt: opened})
+		}
+		out[len(out)-1].Images = append(out[len(out)-1].Images, im)
+	}
+	return out, rows.Err()
 }

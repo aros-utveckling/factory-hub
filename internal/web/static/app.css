@@ -132,3 +132,12 @@ pre { white-space: pre-wrap; }
   .shot--phone .shot__pair { flex-direction: row; }
   .shot--phone .shot__side { flex: 1 1 0; }
 }
+=======
+/* Reference pictures on a requirement */
+.pic-thumb { display: block; object-fit: contain; max-width: 160px; height: auto; background: var(--border); margin-bottom: var(--sp-1); }
+.pic-picks { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pic-pick { max-width: 180px; }
+.req-pictures { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.req-pictures img { display: block; object-fit: contain; max-width: 100%; background: var(--border); }
+.req-picture { margin: 0; max-width: 100%; }
+.req-picture figcaption { font-size: var(--fs-sm, 0.875rem); color: var(--muted, inherit); margin-top: var(--sp-1); }

@@ -2,7 +2,7 @@
 <div class="page-head">
   <div><h1>{{if .Input.Number}}Edit R{{.Input.Number}}{{else}}New requirement{{end}}</h1><p class="page-head__sub">{{.Project.Name}} · saved as a draft</p></div>
 </div>
-<form class="form" method="post" action="/projects/{{.Project.ID}}/requirements{{if .Input.Number}}/{{.Input.Number}}/edit{{end}}">
+<form class="form" method="post" enctype="multipart/form-data" action="/projects/{{.Project.ID}}/requirements{{if .Input.Number}}/{{.Input.Number}}/edit{{end}}">
 {{if .Return}}<input type="hidden" name="return" value="{{.Return}}">{{end}}
 <div class="card"><div class="card__body">
   {{template "problems" .Problems}}
@@ -26,6 +26,48 @@
     <option value="human"{{if eq .Kind "human"}} selected{{end}}>Performed by the human</option>
   </select></div></div>
 </div></div>
+{{end}}
+<h2 class="section-title">Pictures</h2>
+<p class="hint">Reference pictures show what is meant. PNG, JPEG, WebP or GIF, 10 MB each, 10 at most. Adding, changing or removing one makes a new draft.{{if .Pics.Again}} Files must be chosen again.{{end}}</p>
+<input type="hidden" name="pictures" value="1">
+{{range .Pics.Rows}}
+<div class="card pic-row"><div class="card__body">
+  <input type="hidden" name="keep" value="{{.Image.ID}}">
+  <img class="pic-thumb" src="/projects/{{$.Project.ID}}/requirements/{{$.Input.Number}}/images/{{.Image.ID}}" alt="{{.Image.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .Image}}" height="{{imgH .Image}}">
+  <div class="field"><label class="label" for="keep-caption-{{.Image.ID}}">Caption of {{.Image.Name}}</label><input class="input" id="keep-caption-{{.Image.ID}}" name="keep_caption_{{.Image.ID}}" value="{{.Caption}}"></div>
+  <div class="field"><label class="check"><input type="checkbox" name="keep_remove_{{.Image.ID}}" value="1"{{if .Remove}} checked{{end}}> Remove</label></div>
+  <div class="field"><label class="label" for="keep-file-{{.Image.ID}}">Replace with a file</label><input id="keep-file-{{.Image.ID}}" type="file" name="keep_file_{{.Image.ID}}" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+</div></div>
+{{end}}
+{{if .Pics.Groups}}
+<details class="pic-sessions"><summary>Use an image from a session</summary>
+{{range .Pics.Groups}}
+  {{$sid := .SessionID}}<h3 class="section-title">Session {{$sid}}</h3>
+  <div class="pic-picks">{{range .Picks}}
+    <div class="pic-pick">
+      <label class="check"><input type="checkbox" name="session_image" value="{{.Image.ID}}"{{if .Checked}} checked{{end}}> Use</label>
+      <img class="pic-thumb" src="/sessions/{{$sid}}/images/{{.Image.ID}}" loading="lazy" alt="{{.Image.Name}} (the image may be unavailable)" width="{{imgW .Image}}" height="{{imgH .Image}}">
+      <input class="input" name="session_caption_{{.Image.ID}}" value="{{.Caption}}" aria-label="Caption of {{.Image.Name}}">
+    </div>{{end}}
+  </div>
+{{end}}
+</details>
+{{end}}
+{{range .Pics.Shown}}
+<div class="card pic-row"><div class="card__body">
+  <div class="field"><label class="label" for="upload-caption-{{.N}}">New picture caption</label><input class="input" id="upload-caption-{{.N}}" name="upload_caption_{{.N}}" value="{{.Caption}}"></div>
+  <div class="field"><label class="label" for="upload-file-{{.N}}">File</label><input id="upload-file-{{.N}}" type="file" name="upload_file_{{.N}}" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+</div></div>
+{{end}}
+{{if .Pics.More}}
+<details class="pic-more"><summary>More new pictures</summary>
+{{range .Pics.More}}
+<div class="card pic-row"><div class="card__body">
+  <div class="field"><label class="label" for="upload-caption-{{.N}}">New picture caption</label><input class="input" id="upload-caption-{{.N}}" name="upload_caption_{{.N}}" value="{{.Caption}}"></div>
+  <div class="field"><label class="label" for="upload-file-{{.N}}">File</label><input id="upload-file-{{.N}}" type="file" name="upload_file_{{.N}}" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+</div></div>
+{{end}}
+</details>
 {{end}}
 <div class="form-actions"><button class="btn btn--primary" type="submit">Save draft</button><a class="btn" href="{{if .Input.Number}}/projects/{{.Project.ID}}/requirements/{{.Input.Number}}{{else}}/requirements{{end}}">Cancel</a></div>
 </form>

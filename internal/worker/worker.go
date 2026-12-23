@@ -303,22 +303,21 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	w.gitFails = 0
 
 	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Kind: c.Kind, Session: newUUID(), RepoURL: c.Project.RepoURL}
-	if c.Kind == "write" {
+	if c.Kind == "write" || c.hasFeedbackImages() || c.hasPictures() {
 		w.sweepImages()
-		if c.hasImages() {
+		if c.Kind == "write" && c.hasImages() {
 			defer w.dropRunImages(c.Project.ID, c.RunID)
-			p.Images = w.fetchClaimImages(runCtx, c, dir)
-			if runCtx.Err() != nil {
-				w.ended(runCtx, c.RunID)
-				return
-			}
+			p.Images = append(p.Images, w.fetchClaimImages(runCtx, c, dir)...)
 		}
-	}
-	if c.hasFeedbackImages() {
-		w.sweepImages()
-		defer w.dropRunImages(c.Project.ID, c.RunID)
-		p.Images = w.fetchFeedbackImages(runCtx, c, dir)
-		if runCtx.Err() != nil {
+		if c.hasFeedbackImages() {
+			defer w.dropRunImages(c.Project.ID, c.RunID)
+			p.Images = append(p.Images, w.fetchFeedbackImages(runCtx, c, dir)...)
+		}
+		if c.hasPictures() {
+			defer w.dropRunImages(c.Project.ID, c.RunID)
+			p.Images = append(p.Images, w.fetchPictures(runCtx, c, dir)...)
+		}
+		if len(p.Images) > 0 && runCtx.Err() != nil {
 			w.ended(runCtx, c.RunID)
 			return
 		}

@@ -215,8 +215,9 @@ func buildPrompt(c *Claim, resumed bool) string {
 	fmt.Fprintf(&b, "\n# Epic E%d: %s\n\nGoal: %s\nAcceptance criteria:\n%s\nTest note: %s\nBranch: %s\n\n## Approach\n\n%s\n\n", bc.Epic.Number, bc.Epic.Title, bc.Epic.Goal, bc.Epic.Criteria, bc.Epic.TestNote, bc.Epic.Branch, bc.Approach)
 	b.WriteString("# Requirements\n\n")
 	for _, r := range bc.Requirements {
-		writeRequirement(&b, r)
+		writeRequirementPictures(&b, r, c)
 	}
+	b.WriteString(c.pictureAdvice())
 	fmt.Fprintf(&b, "# Your task: #%d %s\n\nBrief:\n%s\n\nAcceptance criteria:\n%s\n", c.TaskID, bc.Title, bc.Brief, bc.Criteria)
 	if bc.Tests != "" {
 		fmt.Fprintf(&b, "\nTests:\n%s\n", bc.Tests)

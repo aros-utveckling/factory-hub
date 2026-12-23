@@ -134,12 +134,13 @@ type Claim struct {
 			Progress string `json:"progress"`
 			Retired  bool   `json:"retired"`
 			Versions []struct {
-				Version  int    `json:"version"`
-				State    string `json:"state"`
-				Title    string `json:"title"`
-				Text     string `json:"text"`
-				Priority int    `json:"priority"`
-				Tests    []Test `json:"tests"`
+				Version  int     `json:"version"`
+				State    string  `json:"state"`
+				Title    string  `json:"title"`
+				Text     string  `json:"text"`
+				Priority int     `json:"priority"`
+				Tests    []Test  `json:"tests"`
+				Pictures []Image `json:"pictures"`
 			} `json:"versions"`
 		} `json:"requirements"`
 	} `json:"write"`
@@ -180,6 +181,14 @@ type Draft struct {
 	Text     string `json:"text"`
 	Priority int    `json:"priority"`
 	Tests    []Test `json:"tests"`
+	// Pictures nil keeps the pictures; a list, also an empty one, is the whole new list.
+	Pictures *[]DraftPicture `json:"pictures,omitempty"`
+}
+
+// DraftPicture is a reference picture on a draft: a hub image ID and a caption.
+type DraftPicture struct {
+	Image   int64  `json:"image"`
+	Caption string `json:"caption,omitempty"`
 }
 
 // Report is a success or failure report.

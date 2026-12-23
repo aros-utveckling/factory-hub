@@ -12,20 +12,25 @@ import (
 // read-only Claude as write runs; only the role, the prompt, the schema
 // and the report differ.
 
+// ClaimVersion is one version of a requirement in a claim. Pictures are its
+// reference pictures; an older hub sends none.
+type ClaimVersion struct {
+	Version  int          `json:"version"`
+	State    string       `json:"state"`
+	Title    string       `json:"title"`
+	Text     string       `json:"text"`
+	Priority int          `json:"priority"`
+	Tests    []Test       `json:"tests"`
+	Pictures []ClaimImage `json:"pictures"`
+}
+
 // ClaimRequirement is a requirement as plan, split and check claims give
 // it: only the version that applies.
 type ClaimRequirement struct {
-	Number   int64  `json:"number"`
-	Progress string `json:"progress"`
-	Versions []struct {
-		Version  int    `json:"version"`
-		State    string `json:"state"`
-		Title    string `json:"title"`
-		Text     string `json:"text"`
-		Priority int    `json:"priority"`
-		Tests    []Test `json:"tests"`
-	} `json:"versions"`
-	NotCovered []string `json:"not_covered_before"`
+	Number     int64          `json:"number"`
+	Progress   string         `json:"progress"`
+	Versions   []ClaimVersion `json:"versions"`
+	NotCovered []string       `json:"not_covered_before"`
 	// CurrentResults are like "T2 fail: the note" (RQ-8).
 	CurrentResults []string `json:"current_results"`
 }
@@ -349,6 +354,12 @@ func projectHead(c *Claim) string {
 }
 
 func writeRequirement(b *strings.Builder, r ClaimRequirement) {
+	writeRequirementPictures(b, r, nil)
+}
+
+// writeRequirementPictures writes a requirement; c, when not nil, says what
+// became of each reference picture, which stands under its version.
+func writeRequirementPictures(b *strings.Builder, r ClaimRequirement, c *Claim) {
 	for _, v := range r.Versions {
 		fmt.Fprintf(b, "## R%d, version %d: %s\n\nPriority: %d\n", r.Number, v.Version, v.Title, v.Priority)
 		if r.Progress != "" {
@@ -358,6 +369,7 @@ func writeRequirement(b *strings.Builder, r ClaimRequirement) {
 		for _, t := range v.Tests {
 			fmt.Fprintf(b, "- T%d %s (%s)\n  How: %s\n  Expected: %s\n", t.Number, t.Title, t.Kind, t.How, t.Expected)
 		}
+		b.WriteString(c.pictureLines(r.Number, v))
 		for _, n := range r.NotCovered {
 			fmt.Fprintf(b, "An earlier plan did not cover it: %s\n", n)
 		}
@@ -398,15 +410,16 @@ func planPrompt(c *Claim) string {
 	b.WriteString("# Requirements to plan\n\n")
 	if c.Plan != nil {
 		for _, r := range c.Plan.ToPlan {
-			writeRequirement(&b, r)
+			writeRequirementPictures(&b, r, c)
 		}
 		b.WriteString("# Other approved requirements\n\n")
 		if len(c.Plan.Others) == 0 {
 			b.WriteString("None.\n\n")
 		}
 		for _, r := range c.Plan.Others {
-			writeRequirement(&b, r)
+			writeRequirementPictures(&b, r, c)
 		}
+		b.WriteString(c.pictureAdvice())
 		b.WriteString("# Existing epics\n\n")
 		if len(c.Plan.Epics) == 0 {
 			b.WriteString("None.\n\n")
@@ -437,8 +450,9 @@ func breakdownPrompt(c *Claim, bc *BreakdownClaim) string {
 	fmt.Fprintf(&b, "Round %d of %d.\n\n", bc.Round, bc.RoundsAllowed)
 	b.WriteString("# Its requirements\n\n")
 	for _, r := range bc.Requirements {
-		writeRequirement(&b, r)
+		writeRequirementPictures(&b, r, c)
 	}
+	b.WriteString(c.pictureAdvice())
 	fmt.Fprintf(&b, "# Capability list\n\n%s\n\n", orNone(bc.Capabilities))
 	if len(bc.Feedback) > 0 {
 		if len(bc.FeedbackImages) == 0 {
