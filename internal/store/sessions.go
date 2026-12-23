@@ -28,6 +28,7 @@ type Message struct {
 	At     string
 	// Received is false for a human message no run has received yet.
 	Received bool
+	Images   []Image
 }
 
 const sessionCols = `id, project_id, worker_id, opened_at, COALESCE(closed_at, ''), last_activity_at`
@@ -252,41 +253,6 @@ func openWriteTask(q querier, sessionID int64) (*Task, error) {
 // OpenWriteTask returns the session's unfinished write task, or nil.
 func (s *Store) OpenWriteTask(sessionID int64) (*Task, error) { return openWriteTask(s.db, sessionID) }
 
-// SendMessage adds a human message to an open session. It creates a write
-// task unless the session has one that is not done or cancelled (RQ-21).
-// It returns the allocated worker, to wake if it is waiting.
-func (s *Store) SendMessage(sessionID int64, who, text string) (int64, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return 0, &ValidationError{Problems: []string{"the message is empty"}}
-	}
-	var workerID int64
-	err := s.write(func(tx *sql.Tx) error {
-		ss, err := sessionByID(tx, sessionID)
-		if err != nil {
-			return err
-		}
-		if !ss.Open() {
-			return conflict("the session is closed; reopen it to send messages")
-		}
-		workerID = ss.WorkerID
-		now := ts(s.Now())
-		if _, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at) VALUES (?, 'human', ?, ?, ?)`, sessionID, who, text, now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE writing_sessions SET last_activity_at = ? WHERE id = ?`, now, sessionID); err != nil {
-			return err
-		}
-		task, err := openWriteTask(tx, sessionID)
-		if err != nil || task != nil {
-			return err
-		}
-		_, err = createTask(tx, KindWrite, ss.ProjectID, sessionID, who, now)
-		return err
-	})
-	return workerID, err
-}
-
 // finishWrite stores a write run's reply to the human.
 func finishWrite(tx *sql.Tx, task Task, runID int64, who, reply, now string) error {
 	_, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at, written_by_run) VALUES (?, 'worker', ?, ?, ?, ?)`,
@@ -321,9 +287,23 @@ func (s *Store) Messages(sessionID int64) ([]Message, error) {
 		if err := rows.Scan(&m.ID, &m.Author, &m.Who, &m.Text, &m.At, &m.Received); err != nil {
 			return nil, err
 		}
+		if strings.TrimSpace(m.Text) == "" {
+			m.Text = "" // an image-only message is stored with a single space
+		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	imgs, err := messageImages(s.db, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Images = imgs[out[i].ID]
+	}
+	return out, nil
 }
 
 // CloseIdleSessions closes every open session with no message and no run

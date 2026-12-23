@@ -16,6 +16,7 @@ flowchart LR
 | `cmd/factory-hub` | wiring, homeauth registration, lease resume, sweeper, shutdown |
 | `internal/web` | handlers, templates, sessions, worker API |
 | `internal/store` | all SQL, migrations in `schema/` (never edit an applied one) |
+| `internal/images` | the only code that touches the image folder (`FACTORY_HUB_IMAGE_DIR`, default `<data>/images`; needs the marker file `.factory-hub-images`, so an unmounted NAS is never written to); time limits; file kind from content |
 | `internal/clock` | the time source; tests use a fake clock |
 | `internal/fakeworker` | a test worker that uses the real API |
 | `cmd/factory-worker`, `internal/worker` | the worker program; never imports `store` or `web` |
@@ -37,7 +38,7 @@ When an epic's builds are done, the hub creates one `review` task for its newest
 | `/projects/{id}/edit` | Edit project: name, test approach, breakdown checklist, test command with who and when, history |
 | `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
 | `/tests`, `/release` | one section per project (anchor `#p{id}`): test worker, run now, latest run, earlier runs, bugfix queue, held tests; the release that runs, merged since, releases with steps and rescue. Actions only with one project chosen. `/projects/{id}/tests` and `/release` redirect here (303, project chosen) |
-| `/sessions/{id}` | conversation and drafts, updated every 2 s |
+| `/sessions/{id}` | conversation and drafts, updated every 2 s; images (`img` lazy, sized from stored facts) open at `/sessions/{id}/images/{image}` |
 | `/tasks/{id}` | runs with skip reasons, earlier briefs, comments with answers, history; comment, retry, cancel |
 | `/workers`, `/settings` | workers, the kinds each takes and why, tokens, capabilities; lease length, attempt limit, idle time, round limit, time zone, daily test time |
 
@@ -52,7 +53,7 @@ Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Work
 | Auth and config | `users`, `settings` |
 | Requirements | `projects`, `requirements`, `requirement_versions`, `tests`, `test_versions`, `requirement_events`, `test_results` |
 | Workers | `workers`, `capabilities`, `worker_capabilities`, `worker_projects` |
-| Work | `writing_sessions`, `messages`, `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
+| Work | `writing_sessions`, `messages`, `images`, `message_images`, `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
 | Build | `task_comments`, `comment_answers`, `task_changes`, `test_command_events` |
 | Epics | `epics`, `epic_requirements`, `epic_dependencies`, `epic_events`, `plan_requirements`, `plan_reasons`, `run_versions`, `merge_conflicts` |
 | Tests | `test_days`, `task_tests`, `triage_reasons`, `fix_allowances`, `fix_test_changes` |

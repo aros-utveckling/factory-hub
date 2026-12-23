@@ -28,9 +28,21 @@ services:
       # differ from the subdomain. AUTH_SERVICE_SECRET is unset here; the
       # secret homeauth issues on first registration is cached in the SQLite
       # DB below. Only set it (temporarily) to recover a lost/rotated secret.
+      # Image folder for session messages. Empty = <data>/images (/data/images).
+      # On the NAS: /images/nas/factory-hub (see docs/doc-deploy.md).
+      FACTORY_HUB_IMAGE_DIR: ${FACTORY_HUB_IMAGE_DIR:-}
     volumes:
       # SQLite DB (cached users, the homeauth service secret, settings, and
       # your domain tables). FACTORY_HUB_DATA_DIR=/data is baked into the
       # image. Gitignored — lives only on the server. In-memory web sessions
       # are lost on restart (users just sign in again).
       - ./data:/data
+      # Local PARENT folder of the NAS mount. The NAS is mounted on the host in
+      # a subfolder of it; rslave lets a later (re)mount show up inside the
+      # running container, and a dead NAS does not stop the container starting.
+      - type: bind
+        source: ${FACTORY_HUB_IMAGE_MOUNT:-./data/image-mount}
+        target: /images
+        bind:
+          propagation: rslave
+          create_host_path: true

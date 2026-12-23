@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aros-utveckling/factory-hub/internal/images"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 	"github.com/aros-utveckling/factory-hub/internal/version"
 	"github.com/aros-utveckling/house-auth-client"
@@ -25,12 +26,13 @@ import (
 // Config holds the environment this server needs, mirroring the env vars
 // wired up in cmd/factory-hub/main.go.
 type Config struct {
-	Addr            string // listen address, e.g. ":8080"
-	AuthURL         string // homeauth base URL, e.g. https://auth.kallsaby.se
-	ServiceKey      string // this service's homeauth service_key
-	ServiceSecret   string // this service's homeauth service secret
-	RedirectURI     string // OIDC callback registered with homeauth
-	InsecureCookies bool   // drop the Secure cookie flag (plain-HTTP local dev only)
+	Addr            string         // listen address, e.g. ":8080"
+	AuthURL         string         // homeauth base URL, e.g. https://auth.kallsaby.se
+	ServiceKey      string         // this service's homeauth service_key
+	ServiceSecret   string         // this service's homeauth service secret
+	RedirectURI     string         // OIDC callback registered with homeauth
+	InsecureCookies bool           // drop the Secure cookie flag (plain-HTTP local dev only)
+	Images          *images.Folder // the image folder; nil means always unavailable
 }
 
 type Server struct {
@@ -39,6 +41,9 @@ type Server struct {
 	store    *store.Store
 	sessions *sessionStore
 	waiters  *waiters
+
+	// uploadLimit is the most bytes one upload may hold (tests lower it).
+	uploadLimit int64
 
 	// stopping is closed when shutdown starts, so waiting claims end at
 	// once instead of holding the server open.
@@ -78,6 +83,7 @@ func New(cfg Config, st *store.Store) *Server {
 		store:    st,
 		sessions: newSessionStore(),
 		waiters:  newWaiters(),
+		uploadLimit: maxUploadBytes,
 		stopping: make(chan struct{}),
 	}
 	loc, err := st.TimeZone()
@@ -202,6 +208,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("GET /sessions/{session}", s.handleSession)
 	ui("GET /sessions/{session}/live", s.handleSessionLive)
 	ui("POST /sessions/{session}/messages", s.handleSessionMessage)
+	ui("GET /sessions/{session}/images/{image}", s.handleSessionImage)
 	ui("POST /sessions/{session}/close", s.sessionAction(s.closeSession))
 	ui("POST /sessions/{session}/reopen", s.sessionAction(s.reopenSession))
 	ui("POST /sessions/{session}/move", s.sessionAction(s.moveSession))
@@ -252,6 +259,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	api("POST /api/worker/runs/{run}/renew", s.handleAPIRenew)
 	api("POST /api/worker/runs/{run}/report", s.handleAPIReport)
 	api("POST /api/worker/runs/{run}/give-back", s.handleAPIGiveBack)
+	api("GET /api/worker/runs/{run}/images/{image}", s.handleAPIImage)
 }
 
 // --- session context plumbing ---

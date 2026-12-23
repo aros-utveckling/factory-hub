@@ -12,12 +12,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/clock"
+	"github.com/aros-utveckling/factory-hub/internal/images"
 	"github.com/aros-utveckling/factory-hub/internal/roles"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 	"github.com/aros-utveckling/house-style"
@@ -192,6 +195,8 @@ func newTestServerAt(t *testing.T, dir string, clk clock.Clock) (*Server, *store
 
 	authURL, stub := newStubHomeauth(t)
 
+	imgDir := t.TempDir()
+	os.WriteFile(filepath.Join(imgDir, images.MarkerName), []byte("test\n"), 0o644)
 	srv := New(Config{
 		Addr:            ":0",
 		AuthURL:         authURL,
@@ -199,6 +204,7 @@ func newTestServerAt(t *testing.T, dir string, clk clock.Clock) (*Server, *store
 		ServiceSecret:   testServiceSecret,
 		RedirectURI:     "https://app.test/oidc/callback",
 		InsecureCookies: true,
+		Images:          images.New(imgDir),
 	}, st)
 	return srv, st, stub
 }

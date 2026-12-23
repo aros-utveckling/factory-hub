@@ -29,6 +29,8 @@
 .session-status { margin-bottom: var(--sp-3); }
 .msg { padding: var(--sp-2) 0; border-bottom: 1px solid var(--border); }
 .msg--worker { padding-left: var(--sp-4); }
+.msg__images { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
+.msg__images img { display: block; object-fit: contain; max-width: 100%; background: var(--border); }
 .msg__meta { font-size: var(--fs-xs); color: var(--text-muted); }
 .draft { padding-bottom: var(--sp-4); margin-bottom: var(--sp-4); border-bottom: 1px solid var(--border); }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin: var(--sp-2) 0; }

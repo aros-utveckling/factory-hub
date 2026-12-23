@@ -126,11 +126,13 @@ loginctl enable-linger "$USER"   # keep running after logout and reboot
 | `state/report.json` | a report not yet taken by the hub, with its kind; sent again after a restart |
 | `state/pause.json` | until when no task starts, why, and its cause (`weekly cap` or `5-hour cap` for a cap pause, which a limit change can end early) |
 | `state/usage.json` | the last usage read |
+| `repos/<project id>/.git/factory-images/run-<run id>/` | the images of a write run, `m<message id>-i<n>.<ext>`, fetched from the hub (folder mode 0700). Inside `.git`, so Claude can read them but they are not project files and `git status` stays clean. Removed when the run ends, unless its report is still saved; leftovers of a killed worker are removed at the next start. |
 
 ## How Claude is confined (read-only kinds)
 
 - Runs with `--restricted --safe-mode --disable-slash-commands --tools Read,Glob,Grep --strict-mcp-config --permission-prompts none` in the clone, and settings that turn off Claude Code's built-in plugins where it allows. Built-in plugins that still load are allowed; a plugin from anywhere else stops the run.
 - No shell, no web, no writes; file tools stay inside the clone. Repo hooks, settings and tool servers don't run.
+- Images of a writing session are fetched one at a time and checked for size and SHA-256. One that cannot be had is named in the prompt as unavailable and the run goes on. A correction fetches missing files again.
 - Its environment is built from nothing: `HOME`, `PATH`, `LANG`, `TZ`, `CLAUDE_CONFIG_DIR`, and the Claude login token. Never the worker's token.
 - If the worker dies, even by `kill -9`, Claude and its children die too.
 - Usage is read from an undocumented field of Claude's output. If it or one of its two windows is missing, the worker runs one task, then pauses an hour.

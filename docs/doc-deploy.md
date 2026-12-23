@@ -21,7 +21,7 @@ git tag -a 0.1.0 -m "Release 0.1.0" && git push origin 0.1.0   # semver, no "v"
 CI needs the repo secret `GO_MODULES_PAT` (reads the private Go modules).
 It pushes `ghcr.io/aros-utveckling/factory-hub` as `:0.1.0.N`, `:0.1.0`, `:latest`, for amd64 and arm64.
 
-Migrations only add tables and columns. Hub 0.1.0 still runs on a database upgraded to 0.2.0; it ignores epics and planning. Migration 0003 adds build comments, task changes, test commands, skip reasons and try steps. Migration 0005 adds the test worker, daily test days, results from test runs, triage and fix tasks; hub 0.4.0 still runs on it. Migration 0006 adds releases, ask files and worker versions; hub 0.5.1 still runs on it. Each button release checks this with `deploy/release/upgrade-check.sh`.
+Migrations only add tables and columns. Migration 0012 adds images and their links to messages. Hub 0.1.0 still runs on a database upgraded to 0.2.0; it ignores epics and planning. Migration 0003 adds build comments, task changes, test commands, skip reasons and try steps. Migration 0005 adds the test worker, daily test days, results from test runs, triage and fix tasks; hub 0.4.0 still runs on it. Migration 0006 adds releases, ask files and worker versions; hub 0.5.1 still runs on it. Each button release checks this with `deploy/release/upgrade-check.sh`.
 
 Release in this order: backup, hub, worker. Going back: worker, then hub. Older workers keep working with the new hub and never get `build`; a new worker needs the new hub.
 
@@ -69,3 +69,22 @@ Nightly, installed 2026-12-18: at 02:30 UTC on the server, `factory-hub-backup.t
 | Install (done once; again only if the unit files change) | `ssh 10.13.50.10 'sed "s\|%h\|$HOME\|g" home-server/factory-hub/factory-hub-backup.service \| sudo tee /etc/systemd/system/factory-hub-backup.service >/dev/null && sudo cp home-server/factory-hub/factory-hub-backup.timer /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now factory-hub-backup.timer'` |
 | Run now | `ssh 10.13.50.10 'sudo systemctl start factory-hub-backup.service'` |
 | Log | `ssh 10.13.50.10 'journalctl -u factory-hub-backup.service -n 30'` |
+
+## Images on the NAS
+
+Default: no setup. Images go to `data/images/` (`/data/images`), which the hub makes. To keep them on the NAS, do these steps once on the server:
+
+| Step | What |
+|---|---|
+| 1 Mount | Mount the share on the host in a subfolder of a local folder, e.g. `/srv/factory-hub-images/nas`. Use network share options that do not block for ever (NFS `soft,timeo,retrans`; CIFS `soft`) and mount at boot (`fstab` with `_netdev,nofail`). |
+| 2 Rights | The container runs as root, so the share must let root write (no root squash; for CIFS `uid=0` and open `file_mode`/`dir_mode`). |
+| 3 Folder and marker | Only while the NAS is mounted: `mkdir /srv/factory-hub-images/nas/factory-hub && touch /srv/factory-hub-images/nas/factory-hub/.factory-hub-images` |
+| 4 Copy | If `data/images/` has images, copy them into the new folder first (the database holds only relative names). |
+| 5 Variables | In `factory-hub/.env`: `FACTORY_HUB_IMAGE_MOUNT=/srv/factory-hub-images`, `FACTORY_HUB_IMAGE_DIR=/images/nas/factory-hub`. Then `./deploy/factory-hub.sh`. |
+| 6 Check | Attach an image in a session; it appears in the NAS folder. Unmount and mount the NAS: no hub restart is needed. |
+
+- The parent folder is bound with `rslave`, so a NAS that goes away and comes back works without restarting the hub.
+- A folder without the marker `.factory-hub-images` counts as unavailable: nothing is written there, the pages still work, and the images show as unavailable.
+- Nothing deletes images.
+- The nightly backup covers only the database. Back up the image folder on the NAS itself, and keep it out of the dated backup folders (`$NAS_BACKUP_DIR/<date>/`), where the retention would delete it.
+- Traefik can cut a slow upload before the hub does: the entry point's `respondingTimeouts.readTimeout` must be at least `10m`. It is static Traefik config in the `home-server` repo; check and set it there.

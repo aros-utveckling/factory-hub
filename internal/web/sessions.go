@@ -50,6 +50,7 @@ type sessionData struct {
 	baseData
 	SessionView
 	Problems []string
+	Text     string // the written text, kept after a refusal
 }
 
 // draftView is a draft compared with its approved version.
@@ -175,6 +176,10 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderSession(w http.ResponseWriter, r *http.Request, id int64, problems []string) {
+	s.renderSessionText(w, r, id, problems, "")
+}
+
+func (s *Server) renderSessionText(w http.ResponseWriter, r *http.Request, id int64, problems []string, text string) {
 	v, err := s.loadSessionView(id)
 	if errors.Is(err, store.ErrNotFound) {
 		http.NotFound(w, r)
@@ -186,7 +191,7 @@ func (s *Server) renderSession(w http.ResponseWriter, r *http.Request, id int64,
 	}
 	v.Stamp, _ = s.liveStamp(v)
 	s.follow(w, r, v.Project.ID)
-	data := sessionData{baseData: s.baseData(r), SessionView: v, Problems: problems}
+	data := sessionData{baseData: s.baseData(r), SessionView: v, Problems: problems, Text: text}
 	data.Active = "sessions"
 	if problems != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
@@ -228,34 +233,6 @@ func (s *Server) handleSessionLive(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Stamp = stamp
 	render(w, s.sessionTmpl, "session-live", v)
-}
-
-func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "session")
-	if !ok {
-		return
-	}
-	who := store.UserActor(sessionFromContext(r.Context()).UserID)
-	workerID, err := s.store.SendMessage(id, who, r.PostFormValue("text"))
-	var verr *store.ValidationError
-	var cerr *store.ConflictError
-	switch {
-	case errors.As(err, &verr):
-		s.renderSession(w, r, id, verr.Problems)
-		return
-	case errors.As(err, &cerr):
-		s.renderSession(w, r, id, []string{cerr.Reason})
-		return
-	case err != nil:
-		actionError(w, r, err)
-		return
-	}
-	s.waiters.wake(workerID)
-	if r.Header.Get("HX-Request") != "" {
-		s.handleSessionLive(w, r)
-		return
-	}
-	redirect(w, r, fmt.Sprintf("/sessions/%d", id))
 }
 
 // sessionAction runs a close, reopen or move and wakes the worker it

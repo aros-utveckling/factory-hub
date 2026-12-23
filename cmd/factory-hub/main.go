@@ -12,11 +12,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/aros-utveckling/house-auth-client"
+	"github.com/aros-utveckling/factory-hub/internal/images"
 	"github.com/aros-utveckling/factory-hub/internal/roles"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 	"github.com/aros-utveckling/factory-hub/internal/version"
 	"github.com/aros-utveckling/factory-hub/internal/web"
+	"github.com/aros-utveckling/house-auth-client"
 )
 
 // settingServiceSecret is the settings-table key factory-hub's homeauth
@@ -68,7 +69,21 @@ func run() error {
 		return fmt.Errorf("register with homeauth: %w", err)
 	}
 
+	// The default image folder is the hub's own and is made here. A folder
+	// set by the variable is never created or touched at start (R37).
+	var imageFolder *images.Folder
+	if dir := os.Getenv("FACTORY_HUB_IMAGE_DIR"); dir != "" {
+		imageFolder = images.New(dir)
+	} else {
+		var ierr error
+		imageFolder, ierr = images.NewDefault(dataDir)
+		if ierr != nil {
+			log.Printf("factory-hub: image folder: %v (images unavailable until fixed)", ierr)
+		}
+	}
+
 	srv := web.New(web.Config{
+		Images:          imageFolder,
 		Addr:            addr,
 		AuthURL:         authURL,
 		ServiceKey:      serviceKey,
@@ -161,6 +176,10 @@ Usage:
 Configuration is env-only; anything not listed here lives in the SQLite
 database (settings table), not in config files:
   FACTORY_HUB_DATA_DIR          directory holding factory-hub.db (default: ./data)
+  FACTORY_HUB_IMAGE_DIR         directory for images in session messages; it must hold
+                                 the file .factory-hub-images, which you create once
+                                 on the mounted disk (default: <data dir>/images,
+                                 made by the hub)
   FACTORY_HUB_ADDR              web listen address (default: :8080)
   AUTH_URL                       homeauth base URL (default: `+authclient.DefaultServerURL+`)
   AUTH_SERVICE_KEY               this service's homeauth service_key (default: factory-hub)
