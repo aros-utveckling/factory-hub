@@ -29,3 +29,7 @@
 {{define "accept-all-form"}}<form class="accept-all" method="post" action="{{.Action}}">{{range .Fields}}<input type="hidden" name="draft" value="{{.Number}}"><input type="hidden" name="token" value="{{.Token}}">{{end}}<button class="btn btn--primary btn--sm" type="submit">Accept all ({{.N}})</button></form>{{end}}
 
 {{define "accept-all-result"}}<div class="alert alert--warning" role="alert">{{icon "alert-circle"}}<div><div>{{.Approved}} approved. {{len .Left}} left as a draft:</div>{{range .Left}}<div><a href="/projects/{{$.Project}}/requirements/{{.Number}}">R{{.Number}}</a> {{.Title}}: {{.Reason}}.</div>{{end}}</div></div>{{end}}
+
+{{define "epics-approve-form"}}<form class="accept-all" method="post" action="{{.Action}}">{{range .Fields}}<input type="hidden" name="epic" value="{{.Number}}"><input type="hidden" name="token" value="{{.Token}}">{{end}}<button class="btn btn--primary btn--sm" type="submit">Approve all ({{.N}})</button></form>{{end}}
+
+{{define "epics-approve-result"}}<div class="alert alert--warning" role="alert">{{icon "alert-circle"}}<div><div>{{.Approved}} approved. {{len .Left}} left as proposed:</div>{{range .Left}}<div><a href="/epics/{{.ID}}">E{{.Number}}</a> {{.Title}}: {{.Reason}}.</div>{{end}}</div></div>{{end}}

@@ -2,7 +2,9 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
@@ -61,6 +63,8 @@ type epicsData struct {
 	Problems  []string
 	Filter    *stateFilter
 	AnyEpics  bool // the shown projects have epics, whatever is ticked
+	Approve   *epicApproveForm
+	Result    *epicResult
 }
 
 func (s *Server) handleEpics(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +72,12 @@ func (s *Server) handleEpics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderEpics(w http.ResponseWriter, r *http.Request, problems []string, status int) {
-	data := epicsData{baseData: s.baseData(r), Problems: problems}
+	s.renderEpicsPage(w, r, problems, status, nil)
+}
+
+func (s *Server) renderEpicsPage(w http.ResponseWriter, r *http.Request, problems []string, status int, res *epicResult) {
+	data := epicsData{baseData: s.baseData(r), Problems: problems, Result: res}
+	var proposed []store.Epic
 	projects, one := s.scope(r)
 	data.One = one
 	data.Filter = readStateFilter(r, "epics")
@@ -81,6 +90,9 @@ func (s *Server) renderEpics(w http.ResponseWriter, r *http.Request, problems []
 		}
 		for _, e := range epics {
 			data.AnyEpics = true
+			if e.State == store.EpicProposed {
+				proposed = append(proposed, e)
+			}
 			if !data.Filter.shows(e.State) {
 				continue
 			}
@@ -108,6 +120,21 @@ func (s *Server) renderEpics(w http.ResponseWriter, r *http.Request, problems []
 				}
 			}
 		}
+	}
+	if one != nil && len(proposed) > 0 {
+		f := &epicApproveForm{Action: "/projects/" + strconv.FormatInt(one.ID, 10) + "/epics/approve-all"}
+		if data.Filter.Explicit {
+			q := url.Values{"filter": {"1"}}
+			for _, st := range data.Filter.Ticked() {
+				q.Add("state", st)
+			}
+			f.Action += "?" + q.Encode()
+		}
+		for _, e := range proposed {
+			f.Fields = append(f.Fields, acceptField{e.Number, store.EpicToken(e)})
+		}
+		f.N = len(proposed)
+		data.Approve = f
 	}
 	data.Choose = chooseNote{For: "start planning", NoProjects: len(data.ChoiceProjects) == 0}
 	data.Active = "epics"
