@@ -34,7 +34,7 @@ flowchart LR
 | Diagrams | a plan epic may carry images with captions. They are shown on the epic page (card above Reject while proposed, below the build work otherwise) and open at `/epics/{id}/images/{image}`. The page never reads the image folder. Editing or approving keeps them. |
 | Titles | at most 60 characters. A plan report without one gets the goal's first line, cut at a word. Migration 0004 did the same for old epics. |
 | Accept | stores the commit the review page showed; refused if the epic has a newer one. The merge uses exactly that commit. |
-| Send back | needs feedback. From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |
+| Send back | needs feedback, and may carry images (same kinds and limits as session messages; the epic page shows them under Feedback). From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |
 | Cycle 2+ | split and check go only to a claim that also lists `merge`: they read the epic branch, which a 0.3.0 worker can't. |
 | Merge | one `running` per project. Success makes the epic `done` and frees dependents' splits. GitHub links use commits, so they outlive the branch. |
 | Results | the human records pass or fail (with a note) for human tests, once the requirement is built. Kept with version, last merge commit, time and who. |

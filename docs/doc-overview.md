@@ -34,7 +34,7 @@ When an epic's builds are done, the hub creates one `review` task for its newest
 |---|---|
 | `/` | Needs you: proposed epics, epics in review, epics at the round limit, requirement drafts, human tests to do, failing tests without a fix (allow more), test runs with no results or open over 24 hours, failed tasks |
 | `/requirements`, `/epics`, `/tasks`, `/sessions` | one kind each, for the chosen project or all (project column); Epics holds the planning form, Sessions the open-session form. Epics and Tasks have a checkbox for each state; done, rejected and cancelled epics and done, skipped and cancelled tasks start unticked; the ticks are in the address (`?filter=1&state=...`) and a project switch keeps them. `/projects` and `/projects/{id}` redirect to Requirements (303, with that project chosen) |
-| `/epics/{id}` | proposal, diagrams (each opens at `/epics/{id}/images/{image}`), breakdown versions and findings, tasks by state, build work and how to try it, the review report or why it was not reviewed, the merge; approve, reject, edit, pause, cancel, go ahead, accept, send back |
+| `/epics/{id}` | proposal, diagrams (each opens at `/epics/{id}/images/{image}`), breakdown versions and findings, tasks by state, build work and how to try it, the review report or why it was not reviewed, the merge; the feedback of each send back with its images; approve, reject, edit, pause, cancel, go ahead, accept, send back (with images) |
 | `/projects/{id}/edit` | Edit project: name, test approach, breakdown checklist, test command with who and when, history |
 | `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
 | `/tests`, `/release` | one section per project (anchor `#p{id}`): test worker, run now, latest run, earlier runs, bugfix queue, held tests; the release that runs, merged since, releases with steps and rescue. Actions only with one project chosen. `/projects/{id}/tests` and `/release` redirect here (303, project chosen) |
@@ -54,7 +54,7 @@ Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Work
 | Auth and config | `users`, `settings` |
 | Requirements | `projects`, `requirements`, `requirement_versions`, `tests`, `test_versions`, `requirement_events`, `test_results` |
 | Workers | `workers`, `capabilities`, `worker_capabilities`, `worker_projects` |
-| Work | `writing_sessions`, `messages`, `images`, `message_images` (with captions), `image_choices`, `epic_images`, `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
+| Work | `writing_sessions`, `messages`, `images`, `message_images` (with captions), `image_choices`, `epic_images` (diagrams), `epic_event_images` (send-back images), `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
 | Build | `task_comments`, `comment_answers`, `task_changes`, `test_command_events` |
 | Epics | `epics`, `epic_requirements`, `epic_dependencies`, `epic_events`, `plan_requirements`, `plan_reasons`, `run_versions`, `merge_conflicts` |
 | Tests | `test_days`, `task_tests`, `triage_reasons`, `fix_allowances`, `fix_test_changes` |

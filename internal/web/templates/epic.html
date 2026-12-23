@@ -97,8 +97,9 @@ Result: {{.ProofResult}}</div>{{end}}</li>{{end}}</ul>{{end}}{{end}}
 <div class="card">
   <div class="card__head"><h2>Send back</h2></div>
   <div class="card__body">
-    <form class="form" method="post" action="/epics/{{$e.ID}}/send-back">
-      <div class="field"><label class="label" for="sendback">Feedback</label><textarea class="input" id="sendback" name="feedback"></textarea><span class="hint">Required. A new breakdown starts at round 1 and builds on the epic branch.</span></div>
+    <form class="form" method="post" action="/epics/{{$e.ID}}/send-back" enctype="multipart/form-data">
+      <div class="field"><label class="label" for="sendback">Feedback</label><textarea class="input" id="sendback" name="feedback">{{.SendBackText}}</textarea><span class="hint">Required. A new breakdown starts at round 1 and builds on the epic branch.</span></div>
+      <p><label>Pictures (PNG, JPEG, WebP or GIF; 10 MB each, 10 at most) <input type="file" name="images" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label></p>
       <div class="form-actions"><button class="btn btn--danger">Send back</button></div>
     </form>
   </div>
@@ -156,6 +157,12 @@ Skipped: {{.SkipReason}}{{end}}</td>
   </div>{{end}}
   {{else}}<div class="card__body"><p class="muted">No tasks yet.</p></div>{{end}}
 </div>
+{{if .SendBacks}}
+<div class="card">
+  <div class="card__head"><h2>Feedback</h2></div>
+  {{range .SendBacks}}<div class="card__body"><p class="muted">{{when .At}} · {{index $.Names .Who}}</p><div class="pre">{{.Text}}</div>{{if .Images}}<div class="msg__images">{{range .Images}}<a href="/epics/{{$.Epic.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/epics/{{$.Epic.ID}}/images/{{.ID}}" alt="{{.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{end}}</div>{{end}}</div>{{end}}
+</div>
+{{end}}
 <div class="card">
   <div class="card__head"><h2>History</h2></div>
   <div class="table-wrap"><table class="table">
