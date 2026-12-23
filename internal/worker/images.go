@@ -49,6 +49,10 @@ type ClaimImage struct {
 // report, so a correction after a restart can fetch a missing file again.
 type imageFile struct {
 	Message int64 `json:"message"`
+	// Requirement and Version are set for a reference picture of a requirement
+	// version: Message is then 0.
+	Requirement int64 `json:"requirement,omitempty"`
+	Version     int   `json:"version,omitempty"`
 	// Feedback is set for an image of send-back feedback: Message is then the
 	// feedback's 1-based number.
 	Feedback bool `json:"feedback,omitempty"`
@@ -175,7 +179,7 @@ func (w *Worker) ensureImage(ctx context.Context, runID int64, f *imageFile) (fe
 			return true
 		}
 		if err != nil {
-			why = "the hub could not be reached"
+			why = whyHubDown
 			w.logf("run %d: fetching image %d failed (try %d of %d): %v", runID, f.ID, try+1, imageTries, err)
 			continue
 		}
@@ -251,7 +255,7 @@ func (h *hub) image(ctx context.Context, runID, imageID, max int64) ([]byte, err
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusServiceUnavailable:
-		return nil, &imageGone{"the hub could not read it from its image folder"}
+		return nil, &imageGone{whyFolderDown}
 	case resp.StatusCode != http.StatusOK:
 		return nil, &imageGone{fmt.Sprintf("the hub refused it (%d)", resp.StatusCode)}
 	}
@@ -315,6 +319,12 @@ func (w *Worker) cloneDir(projectID int64) string {
 // imageLine is how the prompt names one image: its path, or that it is
 // unavailable and why.
 func imageLine(f *imageFile) string {
+	if f.Requirement != 0 {
+		if f.Why != "" {
+			return fmt.Sprintf("- Image %d of R%d version %d: unavailable (original name %q): %s", f.Number, f.Requirement, f.Version, f.Name, f.Why)
+		}
+		return fmt.Sprintf("- Image %d of R%d version %d: %s (original name %q)", f.Number, f.Requirement, f.Version, f.Path, f.Name)
+	}
 	if f.Feedback {
 		if f.Why != "" {
 			return fmt.Sprintf("- Image %d of feedback %d: unavailable (original name %q): %s", f.Number, f.Message, f.Name, f.Why)

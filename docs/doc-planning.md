@@ -26,6 +26,7 @@ flowchart LR
 
 | Rule | How |
 |---|---|
+| Pictures | A requirement version holds up to 10 reference pictures with captions. A change to them is an edit (a new draft); older versions keep theirs. Added by upload or from a project session; removing one never deletes the image. |
 | Versions | Epics link to the requirement version the plan claim gave. A newer approved version marks the epic "requirement changed". |
 | One open | One plan task per project, one split or check per epic. |
 | Rounds | Round limit in settings (default 5), copied to an epic when it is approved. "More rounds" adds the limit again. |
@@ -48,11 +49,12 @@ flowchart LR
 
 | Kind | Key | Holds |
 |---|---|---|
-| `plan` | `plan` | `requirements_to_plan`, `other_requirements` (the approved version only), `epics`, `rejected_epics` with feedback |
-| `split` | `split` | `epic` (with `title`), `cycle`, `start_from` (branch to read), `round`, `rounds_allowed`, `requirements`, `capabilities`, `feedback`, `feedback_images`, `earlier_tasks`, `breakdowns` (all versions, with `cycle` and `round`), `findings_to_answer` |
+| `plan` | `plan` | `requirements_to_plan`, `other_requirements` (the approved version only), each version with its `pictures`, `epics`, `rejected_epics` with feedback |
+| `split` | `split` | `epic` (with `title`), `cycle`, `start_from` (branch to read), `round`, `rounds_allowed`, `requirements` (versions with `pictures`), `capabilities`, `feedback`, `feedback_images`, `earlier_tasks`, `breakdowns` (all versions, with `cycle` and `round`), `findings_to_answer` |
 | `check` | `check` | as split, plus `version` to review, `checklist`, `instruction`, `findings_to_judge` |
+| `review` | `review` | `epic`, `requirements` (with `pictures`), `tasks`, `commit`, `base_branch`, `test_command`, `round` |
 | `merge` | `merge` | `epic` (with `branch`), `commit` (the accepted one), `build_tasks` (IDs, for rescue branches), `instruction` |
-| `build` | `build` | `epic`, `approach`, `requirements`, `title`, `brief`, `criteria`, `tests`, `capabilities`, `comments` (`id`, `text`, `at`, `answer`), `dependencies` with their summaries and skip reasons, `test_command`, `instruction`, `feedback` and `feedback_images` (only after a send back) |
+| `build` | `build` | `epic`, `approach`, `requirements` (versions with `pictures`), `title`, `brief`, `criteria`, `tests`, `capabilities`, `comments` (`id`, `text`, `at`, `answer`), `dependencies` with their summaries and skip reasons, `test_command`, `instruction`, `feedback` and `feedback_images` (only after a send back) |
 
 ## Report fields
 

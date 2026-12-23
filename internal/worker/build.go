@@ -218,6 +218,7 @@ func (r *buildRun) setup(ctx context.Context) string {
 		os.Chmod(p, d.mode)
 	}
 	r.fetchFeedbackImages(ctx)
+	r.fetchPictures(ctx)
 	refs := []string{r.refs + "/start"}
 	if err := w.safeGit(ctx, repo, "update-ref", r.refs+"/start", r.start); err != nil {
 		return "git: " + cleanErr(err)

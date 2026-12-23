@@ -249,6 +249,10 @@ type imageSeen struct {
 	Text      string `json:"text"` // the first line of that message
 	// Feedback is the number of the feedback, for an image of the human's
 	// send-back feedback; FeedbackText is that feedback's text.
+	// Requirement and Version are set for a reference picture of a
+	// requirement version, as its line gives them.
+	Requirement  int64  `json:"requirement,omitempty"`
+	Version      int    `json:"version,omitempty"`
 	Feedback     int    `json:"feedback,omitempty"`
 	FeedbackText string `json:"feedback_text,omitempty"`
 	Path         string `json:"path,omitempty"`
@@ -284,7 +288,8 @@ func addDirs(args []string) []string {
 }
 
 // readImages reads the prompt's "- Image N of message M: <path or
-// unavailable> (original name "x")" lines, and the same lines "of feedback
+// unavailable> (original name "x")" lines, the same lines "of R41 version 2"
+// under a requirement's version, and the same lines "of feedback
 // F" under the human's send-back feedback. Like Claude's restricted file
 // tools, it reads only inside its working folder and the --add-dir folders.
 func readImages(home string, n int, prompt, cwd string, add []string) {
@@ -336,6 +341,8 @@ func readImages(home string, n int, prompt, cwd string, add []string) {
 			if s.Feedback >= 1 && s.Feedback <= len(fbTexts) {
 				s.FeedbackText = fbTexts[s.Feedback-1]
 			}
+		} else if strings.Contains(line, " of R") {
+			fmt.Sscanf(line, "- Image %d of R%d version %d:", new(int), &s.Requirement, &s.Version)
 		} else {
 			fmt.Sscanf(line, "- Image %d of message %d:", new(int), &s.MessageID)
 		}
