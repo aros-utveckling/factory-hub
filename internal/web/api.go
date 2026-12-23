@@ -369,3 +369,39 @@ func parseUsageNumbers(week, fiveHour *float64, readAt string) (*store.WorkerUsa
 	}
 	return &store.WorkerUsage{Week: int(*week), FiveHour: int(*fiveHour), ReadAt: store.Stamp(t)}, nil
 }
+
+// handleAPIImage gives a worker one image of its running write task. The
+// claim never reads the folder; only this does, through the same slots as the
+// browser's reads, so it waits its turn and a healthy folder never gives 503.
+func (s *Server) handleAPIImage(w http.ResponseWriter, r *http.Request) {
+	wk := workerFromContext(r.Context())
+	runID, ok := apiRunID(w, r)
+	if !ok {
+		return
+	}
+	iid, err := strconv.ParseInt(r.PathValue("image"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, apiError{Error: "no_such_image", Reason: "no image with that ID in this run's task"})
+		return
+	}
+	im, err := s.store.RunImage(wk.ID, runID, iid)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, apiError{Error: "no_such_image", Reason: "no image with that ID in this run's task"})
+		return
+	}
+	if err != nil {
+		apiRunError(w, err)
+		return
+	}
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(imageWriteTime))
+	data, err := s.cfg.Images.Read(r.Context(), im.File, maxImageBytes, im.Size)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "image_unavailable", Reason: "the image cannot be read from the image folder right now; go on without it"})
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", im.ContentType)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Length", strconv.Itoa(len(data)))
+	w.Write(data)
+}

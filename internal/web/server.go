@@ -259,6 +259,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	api("POST /api/worker/runs/{run}/renew", s.handleAPIRenew)
 	api("POST /api/worker/runs/{run}/report", s.handleAPIReport)
 	api("POST /api/worker/runs/{run}/give-back", s.handleAPIGiveBack)
+	api("GET /api/worker/runs/{run}/images/{image}", s.handleAPIImage)
 }
 
 // --- session context plumbing ---

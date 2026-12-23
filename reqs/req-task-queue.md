@@ -140,7 +140,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 - TQ-6: The human must be able to create a worker in the web UI, replace its token and revoke it. A token must be shown once and stored only as a hash.
 - TQ-7: A worker request without a valid, current token must be refused. Replacing or revoking a token takes effect at once.
-- TQ-8: A worker token must give no access to the web UI. A web UI sign-in must give no access as a worker.
+- TQ-8: A worker token must give no access to the web UI. A web UI sign-in must give no access as a worker. Images must be given only to a signed-in human, or to a worker whose running task includes that image.
 - TQ-9: Only the human must be able to set a worker's capabilities and its projects (zero or more).
 - TQ-66: Only the human must be able to set a worker's pace slack, weekly cap and 5-hour cap. An empty field means the default (25 points, 90% and 90%). The worker API must give a worker its limits on request and with every claim.
 - TQ-38: Capabilities on tasks and workers must be picked from one list that the human keeps.
@@ -149,7 +149,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 - TQ-10: A claim must return a claimable `ready` task from the worker's projects whose needed capabilities the worker all has. If there is none, it returns "no task". Order by kind: `release` (RL-6), `merge`, `review`, `triage`, `plan`, `check`, `split`, `fix`, `build`. Within a kind: highest epic priority, then highest task priority, then oldest. `write` tasks follow RQ-22 and `test` tasks RQ-13 instead.
 - TQ-34: Every claim must return the kind of work, the run's ID, the lease end, the repo URL, base branch and test approach, and all summaries and commits from the task's earlier runs. Added per kind:
-  - `write`: see RQ-23. `plan`: see RQ-8. `test`: see RQ-13. `triage`: see RQ-32.
+  - `write`: see RQ-23, with each message's images. `plan`: see RQ-8. `test`: see RQ-13. `triage`: see RQ-32.
   - `split`: the epic with its branch, requirements and their tests, the capability list, all feedback from being sent back, its earlier tasks with their outcomes, and all earlier breakdown versions with findings and answers.
   - `check`: the same as `split`, the project's breakdown checklist, and an instruction to review in a fresh session, not one that wrote the breakdown.
   - `build`: the epic with its branch, requirements and their tests, the task's brief and acceptance criteria, its comments, and the summaries and skip reasons of its dependencies. For a task that holds review findings, also those findings with their proof.

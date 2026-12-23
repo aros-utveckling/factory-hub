@@ -320,7 +320,23 @@ type messageJSON struct {
 	Author string `json:"author"`
 	Text   string `json:"text"`
 	At     string `json:"at"`
+	// Images are left out when the message has none.
+	Images []imageJSON `json:"images,omitempty"`
 }
+
+type imageJSON struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+// imagesOnlyText is the text of a message that holds only images, so an older
+// worker does not see an empty message.
+const imagesOnlyText = "(This message holds only images.)"
 
 type requirementJSON struct {
 	Number   int64         `json:"number"`
@@ -371,7 +387,15 @@ func claimJSON(c *store.Claim) claimReply {
 	if c.Write != nil {
 		wj := &writeTaskJSON{SessionID: c.Write.SessionID, Messages: []messageJSON{}, Requirements: []requirementJSON{}}
 		for _, m := range c.Write.Messages {
-			wj.Messages = append(wj.Messages, messageJSON{ID: m.ID, Author: m.Author, Text: m.Text, At: apiTime(m.At)})
+			mj := messageJSON{ID: m.ID, Author: m.Author, Text: m.Text, At: apiTime(m.At)}
+			for _, im := range m.Images {
+				mj.Images = append(mj.Images, imageJSON{ID: im.ID, Name: im.Name, Type: im.ContentType, Size: im.Size,
+					SHA256: im.SHA256, Width: im.Width, Height: im.Height})
+			}
+			if mj.Text == "" && len(mj.Images) > 0 {
+				mj.Text = imagesOnlyText
+			}
+			wj.Messages = append(wj.Messages, mj)
 		}
 		for _, r := range c.Write.Requirements {
 			wj.Requirements = append(wj.Requirements, requirementToJSON(r))

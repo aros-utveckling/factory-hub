@@ -82,6 +82,22 @@ func (w *Worker) Do(method, path string, body any) (Response, error) {
 // Me asks the server who this worker is.
 func (w *Worker) Me() (Response, error) { return w.Do(http.MethodGet, "/api/worker/me", nil) }
 
+// Image is one image on a message in a write claim.
+type Image struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+// FetchImage asks for one image of a run. Body holds the bytes on 200.
+func (w *Worker) FetchImage(runID, imageID int64) (Response, error) {
+	return w.Do(http.MethodGet, fmt.Sprintf("/api/worker/runs/%d/images/%d", runID, imageID), nil)
+}
+
 // Claim is the reply to a successful claim.
 type Claim struct {
 	Kind     string `json:"kind"`
@@ -104,9 +120,10 @@ type Claim struct {
 	Write *struct {
 		SessionID int64 `json:"session_id"`
 		Messages  []struct {
-			ID     int64  `json:"id"`
-			Author string `json:"author"`
-			Text   string `json:"text"`
+			ID     int64   `json:"id"`
+			Author string  `json:"author"`
+			Text   string  `json:"text"`
+			Images []Image `json:"images"`
 		} `json:"messages"`
 		Requirements []struct {
 			Number   int64  `json:"number"`
