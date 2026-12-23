@@ -36,7 +36,7 @@ When an epic's builds are done, the hub creates one `review` task for its newest
 | `/requirements`, `/epics`, `/tasks`, `/sessions` | one kind each, for the chosen project or all (project column); Epics holds the planning form, Sessions the open-session form. Epics and Tasks have a checkbox for each state; done, rejected and cancelled epics and done, skipped and cancelled tasks start unticked; the ticks are in the address (`?filter=1&state=...`) and a project switch keeps them. `/projects` and `/projects/{id}` redirect to Requirements (303, with that project chosen) |
 | `/epics/{id}` | proposal, diagrams (each opens at `/epics/{id}/images/{image}`), breakdown versions and findings, tasks by state, build work and how to try it, the review report or why it was not reviewed, the merge; the feedback of each send back with its images; approve, reject, edit, pause, cancel, go ahead, accept, send back (with images) |
 | `/projects/{id}/edit` | Edit project: name, test approach, breakdown checklist, test command with who and when, history |
-| `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
+| `/projects/{id}/requirements/{n}` | versions, tests, reference pictures (each opens at `/projects/{id}/requirements/{n}/images/{image}`; the edit form is multipart), test results, history; approve, discard, retire, record a human test's result |
 | `/tests`, `/release` | one section per project (anchor `#p{id}`): test worker, run now, latest run, earlier runs, bugfix queue, held tests; the release that runs, merged since, releases with steps and rescue. Actions only with one project chosen. `/projects/{id}/tests` and `/release` redirect here (303, project chosen) |
 | `POST /sessions/{id}/choices/{message}` | answer a worker's choice between images: `pick` (image IDs), `none`, `comment`; becomes one human message |
 | `/sessions/{id}` | conversation and drafts, updated every 2 s; an unanswered choice has a form in `#choices`, outside the refreshed part (the poll only adds new forms and removes answered ones); images (`img` lazy, sized from stored facts) open at `/sessions/{id}/images/{image}` |
@@ -52,7 +52,7 @@ Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Work
 | Group | Tables |
 |---|---|
 | Auth and config | `users`, `settings` |
-| Requirements | `projects`, `requirements`, `requirement_versions`, `tests`, `test_versions`, `requirement_events`, `test_results` |
+| Requirements | `projects`, `requirements`, `requirement_versions`, `tests`, `test_versions`, `requirement_images` (pictures of a version, with captions), `requirement_events`, `test_results` |
 | Workers | `workers`, `capabilities`, `worker_capabilities`, `worker_projects` |
 | Work | `writing_sessions`, `messages`, `images`, `message_images` (with captions), `image_choices`, `epic_images` (diagrams), `epic_event_images` (send-back images), `tasks`, `runs`, `task_events`, `task_dependencies`, `task_capabilities` |
 | Build | `task_comments`, `comment_answers`, `task_changes`, `test_command_events` |

@@ -198,6 +198,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("GET /projects/{project}/requirements/new", s.handleRequirementNew)
 	ui("POST /projects/{project}/requirements", s.handleRequirementCreate)
 	ui("GET /projects/{project}/requirements/{number}", s.handleRequirement)
+	ui("GET /projects/{project}/requirements/{number}/images/{image}", s.handleRequirementImage)
 	ui("GET /projects/{project}/requirements/{number}/edit", s.handleRequirementEdit)
 	ui("POST /projects/{project}/requirements/{number}/edit", s.handleRequirementUpdate)
 	ui("POST /projects/{project}/requirements/{number}/approve", s.handleRequirementAction(formAction((*store.Store).ApproveDraft)))

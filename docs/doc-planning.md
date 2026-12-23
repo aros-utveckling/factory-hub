@@ -26,6 +26,7 @@ flowchart LR
 
 | Rule | How |
 |---|---|
+| Pictures | A requirement version holds up to 10 reference pictures with captions. A change to them is an edit (a new draft); older versions keep theirs. Added by upload or from a project session; removing one never deletes the image. |
 | Versions | Epics link to the requirement version the plan claim gave. A newer approved version marks the epic "requirement changed". |
 | One open | One plan task per project, one split or check per epic. |
 | Rounds | Round limit in settings (default 5), copied to an epic when it is approved. "More rounds" adds the limit again. |

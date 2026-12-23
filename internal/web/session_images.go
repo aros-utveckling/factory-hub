@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -149,73 +150,133 @@ func reason(err error) string {
 	return err.Error()
 }
 
+// formFile is one uploaded file kept in a temporary file.
+type formFile struct {
+	Field string // the form field it came in
+	Name  string // the cleaned original name
+	Path  string
+}
+
+// partOpts says how readParts reads a body.
+type partOpts struct {
+	field string // keep only this text field (the session and send-back forms)
+	all   bool   // keep every text field, and refuse one that is too long
+	soft  int64  // stop storing files past this many bytes in all (0: no limit)
+}
+
+// formParts is what readParts found.
+type formParts struct {
+	Values   url.Values
+	Files    []formFile
+	Skipped  map[string]bool // file fields whose file was refused
+	Problems []string
+}
+
 // readUpload reads the multipart body as a stream: the text, and each file
 // into dir. A file that is too big is skipped, so every wrong file is named.
 func readUpload(r *http.Request, dir, field string) (text string, files, names, problems []string) {
+	fp := readParts(r, dir, partOpts{field: field})
+	for _, f := range fp.Files {
+		files = append(files, f.Path)
+		names = append(names, f.Name)
+	}
+	return fp.Values.Get(field), files, names, fp.Problems
+}
+
+// readParts reads a multipart body as a stream: the text fields, and each
+// file into dir. An empty file input (no file name) is no file. A file that
+// is too big is skipped, so every wrong file is named.
+func readParts(r *http.Request, dir string, o partOpts) formParts {
+	out := formParts{Values: url.Values{}, Skipped: map[string]bool{}}
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return "", nil, nil, []string{"the message could not be read"}
+		out.Problems = []string{"the message could not be read"}
+		return out
+	}
+	cut := func(err error) formParts {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			out.Problems = append(out.Problems, fmt.Sprintf("the pictures are more than %d MB in total", mbe.Limit>>20))
+		} else {
+			out.Problems = append(out.Problems, "the upload was cut off before it ended; try again")
+		}
+		if o.soft == 0 {
+			out.Files = nil
+		}
+		return out
 	}
 	count := 0
+	var total int64
+	overTotal := false
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			var mbe *http.MaxBytesError
-			if errors.As(err, &mbe) {
-				problems = append(problems, fmt.Sprintf("the pictures are more than %d MB in total", mbe.Limit>>20))
-			} else {
-				problems = append(problems, "the upload was cut off before it ended; try again")
-			}
-			return text, nil, nil, problems
+			return cut(err)
 		}
+		name := part.FormName()
 		switch {
-		case part.FileName() == "" && part.FormName() == field:
-			b, _ := io.ReadAll(io.LimitReader(part, maxTextBytes))
-			text = string(b)
+		case part.FileName() == "" && (o.all || name == o.field):
+			b, _ := io.ReadAll(io.LimitReader(part, maxTextBytes+1))
+			if len(b) > maxTextBytes {
+				out.Problems = append(out.Problems, fmt.Sprintf("the field %q is longer than %d MB", name, maxTextBytes>>20))
+				b = b[:maxTextBytes]
+			}
+			out.Values.Add(name, string(b))
 			io.Copy(io.Discard, part)
 		case part.FileName() == "":
 			io.Copy(io.Discard, part)
 		default:
-			name := store.CleanImageName(part.FileName())
+			fname := store.CleanImageName(part.FileName())
 			count++
 			if count > maxImagesPerSend {
+				out.Skipped[name] = true
 				io.Copy(io.Discard, part)
 				continue
 			}
 			f, err := os.Create(filepath.Join(dir, strconv.Itoa(count)))
 			if err != nil {
-				problems = append(problems, name+": could not be handled")
+				out.Problems = append(out.Problems, fname+": could not be handled")
+				out.Skipped[name] = true
 				io.Copy(io.Discard, part)
 				continue
 			}
 			n, err := io.Copy(f, io.LimitReader(part, maxImageBytes+1))
 			f.Close()
 			if n > maxImageBytes {
-				problems = append(problems, fmt.Sprintf("%s: the image is bigger than %d MB", name, maxImageBytes>>20))
+				out.Problems = append(out.Problems, fmt.Sprintf("%s: the image is bigger than %d MB", fname, maxImageBytes>>20))
+				out.Skipped[name] = true
 				os.Remove(f.Name())
 				io.Copy(io.Discard, part)
 				continue
 			}
 			if err != nil {
-				var mbe *http.MaxBytesError
-				if errors.As(err, &mbe) {
-					problems = append(problems, fmt.Sprintf("the pictures are more than %d MB in total", mbe.Limit>>20))
-				} else {
-					problems = append(problems, "the upload was cut off before it ended; try again")
-				}
-				return text, nil, nil, problems
+				os.Remove(f.Name())
+				return cut(err)
 			}
-			files = append(files, f.Name())
-			names = append(names, name)
+			total += n
+			if o.soft > 0 && total > o.soft {
+				if !overTotal {
+					out.Problems = append(out.Problems, fmt.Sprintf("the pictures are more than %d MB in total", o.soft>>20))
+					overTotal = true
+				}
+				out.Skipped[name] = true
+				os.Remove(f.Name())
+				continue
+			}
+			out.Files = append(out.Files, formFile{Field: name, Name: fname, Path: f.Name()})
 		}
 	}
 	if count > maxImagesPerSend {
-		problems = append(problems, fmt.Sprintf("a message can have %d images at most, and %d were sent", maxImagesPerSend, count))
+		if o.all {
+			out.Problems = append(out.Problems, fmt.Sprintf("a requirement can have %d pictures at most, and %d files were sent", maxImagesPerSend, count))
+		} else {
+			out.Problems = append(out.Problems, fmt.Sprintf("a message can have %d images at most, and %d were sent", maxImagesPerSend, count))
+		}
 	}
-	return text, files, names, problems
+	return out
 }
 
 // handleSessionImage returns one image of a session. The page itself never
@@ -335,17 +396,26 @@ func (s *Server) saveUploads(r *http.Request, files, names []string) (imgs []sto
 // and the files in temporary files under a new folder, with the upload
 // deadlines and size limit. The caller removes the folder (cleanup).
 func (s *Server) readMultipart(w http.ResponseWriter, r *http.Request, field string) (text string, files, names, problems []string, cleanup func(), err error) {
+	tmp, cleanup, err := s.uploadFolder(w, r, s.uploadLimit)
+	if err != nil {
+		return "", nil, nil, nil, cleanup, err
+	}
+	text, files, names, problems = readUpload(r, tmp, field)
+	return text, files, names, problems, cleanup, nil
+}
+
+// uploadFolder sets the upload deadlines and body limit, and makes the
+// folder for the temporary files.
+func (s *Server) uploadFolder(w http.ResponseWriter, r *http.Request, limit int64) (string, func(), error) {
 	rc := http.NewResponseController(w)
 	rc.SetReadDeadline(time.Now().Add(uploadReadTime))
 	rc.SetWriteDeadline(time.Now().Add(uploadWriteTime))
 	tmp, err := os.MkdirTemp("", "factory-upload-")
 	if err != nil {
-		return "", nil, nil, nil, func() {}, err
+		return "", func() {}, err
 	}
-	cleanup = func() { os.RemoveAll(tmp) }
-	r.Body = http.MaxBytesReader(w, r.Body, s.uploadLimit)
-	text, files, names, problems = readUpload(r, tmp, field)
-	return text, files, names, problems, cleanup, nil
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	return tmp, func() { os.RemoveAll(tmp) }, nil
 }
 
 func isMultipart(r *http.Request) bool {

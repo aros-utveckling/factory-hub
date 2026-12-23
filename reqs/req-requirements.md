@@ -38,7 +38,7 @@
 
 ## Requirement versions
 
-A requirement has at most one `draft` and one `approved` version. The `approved` one applies until a newer one is approved. A version includes its tests.
+A requirement has at most one `draft` and one `approved` version. The `approved` one applies until a newer one is approved. A version includes its tests. A version also includes its reference pictures with their captions: adding, changing or removing one, or changing a caption, is an edit and makes a new draft, and older versions keep their own pictures. Removing a picture from a version never deletes the image.
 
 | From | To | Trigger | Who |
 |---|---|---|---|
@@ -68,8 +68,8 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Requirements and tests
 
-- RQ-1: The human must be able to create and edit requirements and tests by hand. A worker must be able to do so only through a `write` report, and only as `draft`. Only the human must be able to approve, discard and retire.
-- RQ-2: A requirement must have a project, a title, a text, a priority and a number that is unique in the project and never reused.
+- RQ-1: The human must be able to create and edit requirements, tests and reference pictures by hand. A worker must be able to do so only through a `write` report, and only as `draft`. Only the human must be able to approve, discard and retire.
+- RQ-2: A requirement must have a project, a title, a text, a priority and a number that is unique in the project and never reused. A requirement may have reference pictures, each with an optional caption, taken from an upload or from an image in one of the project's sessions. The kinds and limits are those of RQ-21 (PNG, JPEG, WebP or GIF, up to 10 MB each), and a version has at most 10 pictures.
 - RQ-3: Approving a requirement that has no test must be refused.
 - RQ-4: A test must have a title, a description of how to perform it, an expected result, whether it is automatic or performed by the human, and a number that is unique in the project and never reused.
 - RQ-5: All versions must stay readable. When a new version is approved, epics in progress for the old one carry on and must be marked "requirement changed".
