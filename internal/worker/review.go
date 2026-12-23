@@ -89,14 +89,24 @@ type reviewAnswer struct {
 	CheckYourself string          `json:"check_yourself"`
 	AskFileNotes  []AskFileNote   `json:"ask_file_notes"`
 	Verdicts      []ReviewVerdict `json:"review_verdicts"`
+	// Screenshots name files in /out; NoScreenshots says why there are none.
+	Screenshots   []ScreenshotAnswer `json:"screenshots"`
+	NoScreenshots string             `json:"no_screenshots"`
 }
 
 // buildReview checks only the form of a review's answer; the hub checks
 // the areas (R5).
 func buildReview(output json.RawMessage) (report, []string) {
+	rep, _, p := parseReview(output)
+	return rep, p
+}
+
+// parseReview is buildReview that also gives the answer, for the files its
+// screenshots name.
+func parseReview(output json.RawMessage) (report, reviewAnswer, []string) {
 	var a reviewAnswer
 	if p := decodeAnswer(output, &a); p != nil {
-		return report{}, p
+		return report{}, a, p
 	}
 	var p []string
 	if a.Tried == nil {
@@ -110,11 +120,12 @@ func buildReview(output json.RawMessage) (report, []string) {
 			p = append(p, fmt.Sprintf("finding %d: severity must be blocking or minor", i+1))
 		}
 	}
+	p = append(p, screenshotProblems(a.Screenshots)...)
 	if len(p) > 0 {
-		return report{}, p
+		return report{}, a, p
 	}
 	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Reviewed."), Tried: a.Tried, ReviewFindings: a.Findings,
-		Changes: a.Changes, Found: a.Found, Fixed: a.Fixed, Left: a.Left, CheckYourself: a.CheckYourself, AskFileNotes: a.AskFileNotes, ReviewVerdicts: a.Verdicts}, nil
+		Changes: a.Changes, Found: a.Found, Fixed: a.Fixed, Left: a.Left, CheckYourself: a.CheckYourself, AskFileNotes: a.AskFileNotes, ReviewVerdicts: a.Verdicts, NoScreenshots: a.NoScreenshots}, a, nil
 }
 
 // reviewBaseRef is the base branch's name in the review's box.
@@ -177,7 +188,7 @@ func reviewPrompt(c *Claim) string {
 	fmt.Fprintf(&b, `# Your task: review commit %s
 
 Your working directory is the epic's work at commit %s. The base branch is %s in this repository: compare with it, for example git diff %s...HEAD.
-You have the tools Bash, Read, Edit, Write, Glob and Grep. You may run the project's test command and your own experiments. Nothing you change is kept: no commit, file or branch leaves the box. Only your answer does.
+You have the tools Bash, Read, Edit, Write, Glob and Grep. You may run the project's test command and your own experiments. Nothing you change is kept: no commit, file or branch leaves the box. Only your answer does, and the pictures it names (see Screenshots below).
 
 Try to break the work in each of these six areas, and say what you tried in each (tried):
 1. Cases the tests don't cover (untested_cases).
@@ -256,7 +267,7 @@ func (w *Worker) handleReview(ctx context.Context, c *Claim) {
 func (r *buildRun) reviewWork(ctx context.Context) {
 	w := r.w
 	p := &pending{RunID: r.c.RunID, ProjectID: r.c.Project.ID, ProjectName: r.c.Project.Name, Kind: r.c.Kind, Session: newUUID()}
-	prompt := reviewPrompt(r.c)
+	prompt := reviewPrompt(r.c) + r.screenshotPrompt()
 	resume := false
 	for {
 		r.logf("starting Claude in the box")
@@ -295,12 +306,49 @@ func (r *buildRun) reviewReply(ctx context.Context, p *pending, res claudeResult
 	case len(res.Output) == 0 || string(res.Output) == "null":
 		return nil, "Claude ended without an answer."
 	}
-	rep, problems := buildReview(res.Output)
+	rep, a, problems := parseReview(res.Output)
 	if problems != nil {
 		return problems, ""
+	}
+	pics := r.takePictures(ctx, a.Screenshots)
+	switch {
+	case pics.stop:
+		return nil, ""
+	case pics.problems != nil:
+		return pics.problems, ""
+	}
+	for _, s := range a.Screenshots {
+		rep.Screenshots = append(rep.Screenshots, ReportScreenshot{Caption: s.Caption, Size: s.Size, Image: pics.ids[s.Image], Before: pics.ids[s.Before], NewView: s.NewView})
 	}
 	b, _ := json.Marshal(rep)
 	p.Report = b
 	r.w.save(pendingFile, p)
 	return r.w.send(ctx, p), ""
+}
+
+// reviewOutDir is the run's output folder in the box.
+const reviewOutDir = "/out"
+
+// screenshotPrompt asks for before and after pictures and tells what the
+// box has. The run adds it to the review prompt, since only it knows the box.
+func (r *buildRun) screenshotPrompt() string {
+	base := reviewBaseRef(r.c.RunID)
+	var b strings.Builder
+	fmt.Fprintf(&b, `
+# Screenshots
+
+If the epic changes how something looks, take a screenshot of each changed view from the commit under review (your working directory), each with a caption. A view that is also used on a phone is shown in both sizes: phone size (390 wide) and computer size (1280 wide).
+For each screenshot, take a before picture of the same view in the same size from the base branch (%[1]s), or mark it as a new view that has no before (new_view: true). Never give both. Before and after must have the same width. Check out the base branch in a separate folder, for example git worktree add /tmp/base %[1]s, and use the same sample data for both.
+If nothing visible changed, give the reason in no_screenshots instead of screenshots. Never leave out both. If you find no browser, say so as the reason.
+
+Answer shape: screenshots is a list of {caption, size ("phone" or "computer"), image, before, new_view}. image and before are plain file names in /out, no folders.
+
+The browser: the box has Chromium and Firefox from Playwright in the folder $PLAYWRIGHT_BROWSERS_PATH (/ms-playwright). Find the program with ls $PLAYWRIGHT_BROWSERS_PATH, for example $PLAYWRIGHT_BROWSERS_PATH/chromium-*/chrome-linux*/chrome. A headless screenshot at a window size: chrome --headless --no-sandbox --window-size=1280,800 --screenshot=shot.png URL (Chromium needs --no-sandbox in the box; use 390,800 for phone size). Firefox: firefox --headless --window-size 1280,800 --screenshot shot.png URL.
+
+Start the app and take its pictures in the same command, since each command may have its own network. Look in the project's README, docs and CLAUDE.md for a command that starts the app with sample data. If the base branch lacks that command, copy it over from the commit under review into the separate folder.
+
+Where to save: first in a folder in your working directory. Open every picture there with the Read tool and check that it shows the right view, not an error or a sign-in page. Only then copy it directly into /out, with no subfolder, as a plain file readable by all (chmod 644). Give only the file name in the answer. Limits: PNG, JPEG or WebP, 10 MB each, 40 pictures. Nothing else in /out is used.
+`, base)
+	r.boxFacts(&b)
+	return b.String()
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -83,17 +82,6 @@ func (b *boxEnv) sendBack(eid int64, text string, files ...imgFile) int {
 	}
 	resp.Body.Close()
 	return resp.StatusCode
-}
-
-func (b *boxEnv) page(path string) string {
-	b.t.Helper()
-	resp, err := b.human().Get(b.url() + path)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	return string(data)
 }
 
 // feedbackEnv is a stand-in env with an epic sent back with two images. The

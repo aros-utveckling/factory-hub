@@ -18,9 +18,9 @@ func fullReview(findings ...map[string]any) map[string]any {
 		findings = []map[string]any{}
 	}
 	return map[string]any{"summary": "reviewed", "findings": findings, "changes": "it adds a", "found": "nothing", "fixed": "nothing yet", "left": "nothing",
-		"check_yourself": "open a", "ask_file_notes": []map[string]string{}, "tried": map[string]string{
-		"untested_cases": "odd inputs", "false_passes": "a failing run", "weakened_tests": "read the test diffs",
-		"broken_rules": "read reqs/", "outside_changes": "read the diff against base", "upgrade": "an old database"}}
+		"check_yourself": "open a", "no_screenshots": "nothing visible changed", "ask_file_notes": []map[string]string{}, "tried": map[string]string{
+			"untested_cases": "odd inputs", "false_passes": "a failing run", "weakened_tests": "read the test diffs",
+			"broken_rules": "read reqs/", "outside_changes": "read the diff against base", "upgrade": "an old database"}}
 }
 
 // allTasks lists the project's tasks.
@@ -298,7 +298,9 @@ func TestReviewSummaryT28(t *testing.T) {
 
 	t.Run("T28: missing parts are refused", func(t *testing.T) {
 		build := run{Sh: commit("reqs-a.txt", "a", "add a") + " && mkdir -p reqs && printf one > reqs/one.md && printf two > reqs/two.md && git add reqs && git commit -qm 'ask files'", Output: doneAnswer("test -f reqs/one.md")}
-		note := func(p string) map[string]string { return map[string]string{"path": p, "explanation": "plain words about " + p} }
+		note := func(p string) map[string]string {
+			return map[string]string{"path": p, "explanation": "plain words about " + p}
+		}
 		noCheck := fullReview()
 		noCheck["check_yourself"] = ""
 		noCheck["ask_file_notes"] = []map[string]string{note("reqs/one.md"), note("reqs/two.md")}
