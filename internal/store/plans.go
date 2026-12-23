@@ -226,6 +226,7 @@ func acceptPlan(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string
 			p = append(p, fmt.Sprintf("%s: key %q is given twice", label, in.Key))
 		}
 		keys[in.Key] = true
+		p = append(p, checkEpicImages(label, in.Images)...)
 		for _, n := range in.Requirements {
 			if _, ok := given[n]; !ok {
 				p = append(p, fmt.Sprintf("%s: R%d was not given to this task as an approved requirement", label, n))
@@ -284,6 +285,9 @@ func acceptPlan(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string
 			return nil, err
 		}
 		ids[in.Key] = id
+		if err := insertEpicImages(tx, id, in.Images, who, now); err != nil {
+			return nil, err
+		}
 	}
 	for _, in := range rep.Epics {
 		var d []int64
@@ -304,4 +308,19 @@ func acceptPlan(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string
 		}
 	}
 	return nil, setTaskState(tx, task.ID, TaskRunning, TaskDone, who, fmt.Sprintf("proposed %d epics", len(rep.Epics)), now)
+}
+
+// checkEpicImages lists what is wrong with an epic's diagrams.
+func checkEpicImages(label string, imgs []ReportImage) []string {
+	var p []string
+	if len(imgs) > MaxReportImages {
+		p = append(p, fmt.Sprintf("%s: an epic can have %d diagrams at most, and %d were sent", label, MaxReportImages, len(imgs)))
+	}
+	for i := range imgs {
+		imgs[i].Name = CleanImageName(imgs[i].Name)
+		if why := CheckCaption(imgs[i].Caption); why != "" {
+			p = append(p, fmt.Sprintf("%s, image %d: %s", label, i+1, why))
+		}
+	}
+	return p
 }

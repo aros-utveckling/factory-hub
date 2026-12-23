@@ -190,6 +190,9 @@ type suiteRun struct {
 	runID int64
 	dir   string
 	n     int
+	// noNet starts no proxy and mounts no socket: the box has no network
+	// at all (drawings, draw.go).
+	noNet bool
 }
 
 func (s *suiteRun) logf(format string, args ...any) {
@@ -209,6 +212,9 @@ func (s *suiteRun) run(ctx context.Context, commit, command string, limit time.D
 		name string
 		mode os.FileMode
 	}{{"", 0o700}, {"in", 0o755}, {"sock", 0o755}} {
+		if d.name == "sock" && s.noNet {
+			continue
+		}
 		p := filepath.Join(s.dir, d.name)
 		if err := os.MkdirAll(p, d.mode); err != nil {
 			return nil, end, err
@@ -225,15 +231,19 @@ func (s *suiteRun) run(ctx context.Context, commit, command string, limit time.D
 		return nil, end, err
 	}
 	os.Chmod(bundle, 0o644)
-	sock := filepath.Join(s.dir, "sock", "p.sock")
-	os.Remove(sock)
-	proxy, err := startProxy(sock, s.pb.AllowHosts, w.cfg.HubURL, s.logf)
-	if err != nil {
-		return nil, end, fmt.Errorf("the test box's network limit could not be set up: %w", err)
+	sockDir := ""
+	if !s.noNet {
+		sock := filepath.Join(s.dir, "sock", "p.sock")
+		os.Remove(sock)
+		proxy, err := startProxy(sock, s.pb.AllowHosts, w.cfg.HubURL, s.logf)
+		if err != nil {
+			return nil, end, fmt.Errorf("the test box's network limit could not be set up: %w", err)
+		}
+		defer proxy.Close()
+		sockDir = "sock"
 	}
-	defer proxy.Close()
 	name := fmt.Sprintf("fw-%s-r%d-s%s", w.boxLabel()[len("factory-worker="):], s.runID, n)
-	b, err := w.startBox(name, w.boxArgs(name, boxTestRun, s.pb, s.dir, "sock", limit), boxStart{Bundle: boxIn + "/suite-" + n + ".bundle", Commit: commit, Command: command, Timeout: limit.String()})
+	b, err := w.startBox(name, w.boxArgs(name, boxTestRun, s.pb, s.dir, sockDir, limit), boxStart{Bundle: boxIn + "/suite-" + n + ".bundle", Commit: commit, Command: command, Timeout: limit.String()})
 	if err != nil {
 		return nil, end, err
 	}

@@ -49,6 +49,9 @@ type event struct {
 	OK     bool   `json:"ok,omitempty"`
 	Output string `json:"output,omitempty"`
 	Name   string `json:"name,omitempty"`
+	// A test run's result files and what stopped it.
+	Data     string `json:"data,omitempty"`
+	TimedOut bool   `json:"timed_out,omitempty"`
 }
 
 var (
@@ -87,6 +90,9 @@ func host(p string) string {
 
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == fakeChromiumArg {
+		os.Exit(fakeChromium(args[1:]))
+	}
 	if len(args) == 0 || args[0] != "run" {
 		return
 	}
@@ -117,6 +123,8 @@ func main() {
 		os.Exit(check(st))
 	case "test":
 		os.Exit(test(st))
+	case "testrun":
+		os.Exit(testRun(st))
 	case "run":
 		os.Exit(runBox(st, dec))
 	}

@@ -41,6 +41,8 @@ type ClaimImage struct {
 	SHA256 string `json:"sha256"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	// Caption is on an image of the worker's own reply.
+	Caption string `json:"caption"`
 }
 
 // imageFile is an image of a run and what became of it. It is saved with the

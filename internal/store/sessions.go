@@ -29,6 +29,8 @@ type Message struct {
 	// Received is false for a human message no run has received yet.
 	Received bool
 	Images   []Image
+	// Choice is set on a worker message that offers some of its images.
+	Choice *MessageChoice
 }
 
 const sessionCols = `id, project_id, worker_id, opened_at, COALESCE(closed_at, ''), last_activity_at`
@@ -253,11 +255,26 @@ func openWriteTask(q querier, sessionID int64) (*Task, error) {
 // OpenWriteTask returns the session's unfinished write task, or nil.
 func (s *Store) OpenWriteTask(sessionID int64) (*Task, error) { return openWriteTask(s.db, sessionID) }
 
-// finishWrite stores a write run's reply to the human.
-func finishWrite(tx *sql.Tx, task Task, runID int64, who, reply, now string) error {
-	_, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at, written_by_run) VALUES (?, 'worker', ?, ?, ?, ?)`,
+// finishWrite stores a write run's reply to the human, with its images.
+func finishWrite(tx *sql.Tx, task Task, runID int64, who, reply string, imgs []ReportImage, choice *ReportChoice, now string) error {
+	res, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at, written_by_run) VALUES (?, 'worker', ?, ?, ?, ?)`,
 		task.SessionID, who, reply, now, runID)
-	return err
+	if err != nil {
+		return err
+	}
+	msgID, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	list := make([]Image, len(imgs))
+	for i, ri := range imgs {
+		list[i] = ri.image()
+	}
+	ids, err := insertMessageImages(tx, msgID, who, list, now)
+	if err != nil {
+		return err
+	}
+	return saveChoice(tx, msgID, choice, ids)
 }
 
 // followUpWrite creates the next write task as soon as one ends, if the
@@ -300,8 +317,13 @@ func (s *Store) Messages(sessionID int64) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
+	choices, err := messageChoices(s.db, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		out[i].Images = imgs[out[i].ID]
+		out[i].Choice = choices[out[i].ID]
 	}
 	return out, nil
 }

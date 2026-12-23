@@ -71,6 +71,8 @@ type epicData struct {
 	// OpenReview is true when the epic has a review task that is waiting,
 	// ready or running, which the human may skip.
 	OpenReview bool
+	// Diagrams are the epic's pictures with captions, in order (RQ-9).
+	Diagrams []store.Image
 	// Changes links to the epic's changes on GitHub, by commit, so it keeps
 	// working once the branch is merged; empty for other hosts (TQ-37).
 	Changes string
@@ -131,6 +133,10 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 		}
 	}
 	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if data.Diagrams, err = s.store.EpicImages(e.ID); err != nil {
 		serverError(w, err)
 		return
 	}

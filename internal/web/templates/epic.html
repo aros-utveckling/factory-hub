@@ -28,6 +28,7 @@
   </div>
 </div>
 {{end}}
+{{if eq $e.State "proposed"}}{{template "diagrams" .}}{{end}}
 {{if eq $e.State "proposed"}}
 <div class="card">
   <div class="card__head"><h2>Reject</h2></div>
@@ -127,6 +128,7 @@ Skipped: {{.SkipReason}}{{end}}</td>
   </table></div>
 </div>
 {{end}}
+{{if ne $e.State "proposed"}}{{template "diagrams" .}}{{end}}
 <div class="card">
   <div class="card__head"><h2>Proposal</h2></div>
   <div class="card__body">
@@ -175,3 +177,9 @@ Skipped: {{.SkipReason}}{{end}}</td>
     {{if .Verdicts}}<h4>Earlier blocking findings</h4><ul>{{range .Verdicts}}<li><strong>F{{.Finding}}</strong>: {{if .Solved}}solved{{else}}<span class="badge badge--danger">not solved</span>{{end}}{{if .Note}} · {{.Note}}{{end}}</li>{{end}}</ul>{{end}}
     {{if .Checked}}<h4>Findings</h4>{{if .Findings}}<ul>{{range .Findings}}<li><strong>F{{.Number}}</strong> {{if .Blocking}}<span class="badge badge--danger">blocking</span>{{else}}<span class="badge">minor</span>{{end}} {{if .Draft}}{{.Draft}}{{else}}whole breakdown{{end}}: {{.Text}}</li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}{{end}}
 {{end}}
+{{define "diagrams"}}{{if .Diagrams}}
+<div class="card">
+  <div class="card__head"><h2>Diagrams</h2></div>
+  <div class="card__body"><div class="diagrams">{{range .Diagrams}}<figure class="diagram"><a href="/epics/{{$.Epic.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/epics/{{$.Epic.ID}}/images/{{.ID}}" alt="{{.Caption}} (the image may be unavailable)" loading="lazy" width="{{.Width}}" height="{{.Height}}"></a><figcaption>{{.Caption}}</figcaption></figure>{{end}}</div></div>
+</div>
+{{end}}{{end}}

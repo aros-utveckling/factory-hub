@@ -19,11 +19,14 @@ const (
 // pending is a finished report that the hub has not yet taken, with what
 // is needed to let Claude correct it (WK-9, WK-10).
 type pending struct {
-	RunID       int64           `json:"run_id"`
-	ProjectID   int64           `json:"project_id"`
-	ProjectName string          `json:"project_name"`
-	Kind        string          `json:"kind,omitempty"` // empty means write (saved by 0.1.0)
-	Session     string          `json:"session"`
+	RunID       int64  `json:"run_id"`
+	ProjectID   int64  `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	Kind        string `json:"kind,omitempty"` // empty means write (saved by 0.1.0)
+	Session     string `json:"session"`
+	// RepoURL finds the project's box for drawings (draw.go); empty when
+	// saved by an older worker, which has no drawings.
+	RepoURL     string          `json:"repo_url,omitempty"`
 	Corrections int             `json:"corrections"`
 	Report      json.RawMessage `json:"report"`
 	// Images are the images of a write run and where they are (images.go);

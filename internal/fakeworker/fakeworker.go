@@ -6,6 +6,7 @@ package fakeworker
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -84,13 +85,14 @@ func (w *Worker) Me() (Response, error) { return w.Do(http.MethodGet, "/api/work
 
 // Image is one image on a message in a write claim.
 type Image struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Type   string `json:"type"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Size    int64  `json:"size"`
+	SHA256  string `json:"sha256"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Caption string `json:"caption,omitempty"`
 }
 
 // FetchImage asks for one image of a run. Body holds the bytes on 200.
@@ -120,10 +122,11 @@ type Claim struct {
 	Write *struct {
 		SessionID int64 `json:"session_id"`
 		Messages  []struct {
-			ID     int64   `json:"id"`
-			Author string  `json:"author"`
-			Text   string  `json:"text"`
-			Images []Image `json:"images"`
+			ID     int64        `json:"id"`
+			Author string       `json:"author"`
+			Text   string       `json:"text"`
+			Images []Image      `json:"images"`
+			Choice *ClaimChoice `json:"choice"`
 		} `json:"messages"`
 		Requirements []struct {
 			Number   int64  `json:"number"`
@@ -180,11 +183,14 @@ type Draft struct {
 
 // Report is a success or failure report.
 type Report struct {
-	Outcome string  `json:"outcome"`
-	Summary string  `json:"summary"`
-	Commit  string  `json:"commit,omitempty"`
-	Reply   string  `json:"reply,omitempty"`
-	Drafts  []Draft `json:"drafts,omitempty"`
+	Outcome string        `json:"outcome"`
+	Summary string        `json:"summary"`
+	Commit  string        `json:"commit,omitempty"`
+	Reply   string        `json:"reply,omitempty"`
+	Drafts  []Draft       `json:"drafts,omitempty"`
+	Images  []ReportImage `json:"images,omitempty"`
+	// Choice offers some of Images with a question.
+	Choice *ReportChoice `json:"choice,omitempty"`
 	// plan
 	Epics      []Epic       `json:"epics,omitempty"`
 	NotCovered []NotCovered `json:"not_covered,omitempty"`
@@ -324,6 +330,8 @@ type Epic struct {
 	Requirements   []int64  `json:"requirements"`
 	DependsOn      []string `json:"depends_on,omitempty"`
 	DependsOnEpics []int64  `json:"depends_on_epics,omitempty"`
+	// Images are diagrams with captions (data is base64).
+	Images []ReportImage `json:"images,omitempty"`
 }
 
 // NotCovered is a plan's reason for not covering a requirement.
@@ -483,4 +491,32 @@ type ReviewVerdict struct {
 type FindingAnswer struct {
 	Finding int    `json:"finding"`
 	Answer  string `json:"answer"`
+}
+
+// ReportImage is an image in a write report. Data is base64.
+type ReportImage struct {
+	Name    string `json:"name,omitempty"`
+	Caption string `json:"caption"`
+	Data    string `json:"data"`
+}
+
+// NewReportImage makes a report image from bytes.
+func NewReportImage(name, caption string, data []byte) ReportImage {
+	return ReportImage{Name: name, Caption: caption, Data: base64.StdEncoding.EncodeToString(data)}
+}
+
+// ReportChoice is a question offering some of a report's images. Images are
+// 1-based places in the report's images.
+type ReportChoice struct {
+	Question string `json:"question"`
+	Images   []int  `json:"images"`
+}
+
+// ClaimChoice is the choice on a message in a write claim.
+type ClaimChoice struct {
+	Question        string  `json:"question"`
+	Images          []int64 `json:"images"`
+	Answered        bool    `json:"answered"`
+	Picked          []int64 `json:"picked"`
+	AnswerMessageID int64   `json:"answer_message_id"`
 }

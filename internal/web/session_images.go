@@ -167,7 +167,14 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.waiters.wake(workerID)
 	if r.Header.Get("HX-Request") != "" {
-		s.handleSessionLive(w, r)
+		// Only the live region: the page's own poll adds or removes forms.
+		v, err := s.loadSessionView(id)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		v.Stamp, _ = s.liveStamp(v)
+		s.renderLive(w, v, nil, nil)
 		return
 	}
 	redirect(w, r, fmt.Sprintf("/sessions/%d", id))
@@ -266,6 +273,35 @@ func (s *Server) handleSessionImage(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.serveImage(w, r, im)
+}
+
+// handleEpicImage returns one diagram of an epic. Like the session's, the
+// page never touches the folder; only this does.
+func (s *Server) handleEpicImage(w http.ResponseWriter, r *http.Request) {
+	eid, ok := pathID(w, r, "epic")
+	if !ok {
+		return
+	}
+	iid, ok := pathID(w, r, "image")
+	if !ok {
+		return
+	}
+	im, err := s.store.EpicImage(eid, iid)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	s.serveImage(w, r, im)
+}
+
+// serveImage writes a stored image with the safe headers, or 503 when the
+// folder cannot give it.
+func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, im store.Image) {
 	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(imageWriteTime))
 	data, err := s.cfg.Images.Read(r.Context(), im.File, maxImageBytes, im.Size)
 	h := w.Header()

@@ -33,7 +33,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - WK-6: When idle and not paused for usage, the worker must always be waiting for work, so that the hub can meet RQ-25. If the hub can't be reached, it must try again with growing pauses of at most 1 minute.
 - WK-7: The worker must renew its lease at least three times per lease length while it works.
 - WK-8: If a renewal is refused, the worker must stop Claude within 10 seconds and not push anything more for that run.
-- WK-9: A finished report must be saved on disk before it is sent, and sent again until the hub accepts or refuses it, also after a restart.
+- WK-9: A finished report must be saved on disk before it is sent, and sent again until the hub accepts or refuses it, also after a restart. A report with images holds their bytes, so a restart sends it whole without reading the files again.
 - WK-10: If the hub refuses a report because of its content, the worker must give Claude the reason and let it correct the report, at most 3 times. After that it must report failure.
 - WK-11: A Claude run that passes the run time limit (default 60 minutes) must be stopped and reported as a failure.
 
@@ -41,14 +41,14 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 - WK-12: Claude must run on the human's Claude subscription. The worker must refuse to start if an Anthropic API key is set, so that work is never billed per token by mistake.
 - WK-13: Claude must not be able to read the worker's token, other projects' files, or anything else on the machine that the task does not need.
-- WK-14: Only the worker must talk to the hub. Claude hands its result to the worker, which checks its form before sending it.
+- WK-14: Only the worker must talk to the hub. Claude hands its result to the worker, which checks its form before sending it. A `write` answer may name pictures in the project's repo by path; the worker checks each path and turns it into data, and the hub judges the file kind. An image may instead be a drawing, html or svg source, which the worker renders to PNG in a box only (WK-35), never on the host; a worker without a working box does not offer drawings. The answer may also offer two or more of its images as a choice with a question; the worker checks it and tells Claude in the next prompt which images were picked.
 - WK-15: A run must need nothing but the claim's contents and the project's repo. It must work the same on another worker.
-- WK-16: A `write` run must be able to read the project's repo but not change it.
+- WK-16: A `write` run must be able to read the project's repo but not change it. Pictures in an answer are only named by path or given as a drawing for the worker to render; Claude never creates image files itself.
 - WK-63: A `write` run must be given every image of the conversation, readable by Claude and tied to its message, in a place outside the project's own files that the worker removes when the run is over, however it ends, unless its report is still saved. The same images must be there when Claude corrects an answer or the worker restarted. An image that cannot be had must be named in the prompt as unavailable, and must never stop the run. With no images, the prompt must be the same as without this rule.
 - WK-26: Settings, hooks and tool servers found in a project's repo must not run or widen what Claude may do, unless the human has allowed them in the local settings.
 - WK-27: If a Claude run fails for a temporary reason (no network, a server error, overload, or a rate limit that is not a usage limit) or because Claude's login has expired, the worker must give back the task, not report failure, and wait 1, 2, 4, 8, then 15 minutes between tries. For an expired login, the reason must say that the human must log in again.
 - WK-62: A `review` run must start a new Claude session, always with the model `opus`. It must follow the weekly pace like other AI tasks (WK-18) and be claimed only by a worker with a working box. A report that the hub refuses goes back to Claude as in WK-10.
-- WK-29: `plan`, `split` and `check` runs must be read-only, with the same limits as `write` runs. They must follow the weekly pace (WK-18). Past the pace, the worker must claim only `write` tasks.
+- WK-29: `plan`, `split` and `check` runs must be read-only, with the same limits as `write` runs. They must follow the weekly pace (WK-18). Past the pace, the worker must claim only `write` tasks. A `plan` answer may give each epic diagrams like a `write` answer gives images (by path, or a drawing rendered in a box only, WK-35); the run stays read-only and Claude never creates image files.
 - WK-28: The worker must refuse to start unless `CLAUDE_CONFIG_DIR` names an existing folder by its full path, and the error must name the setting. If the optional setting `FACTORY_WORKER_ACCOUNT` is set and `claude auth status` reports another email, the worker must refuse to start; if it reports none, the worker must log that the account could not be checked. The worker must never log an email in full.
 
 ### Usage

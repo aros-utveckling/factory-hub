@@ -322,6 +322,17 @@ type messageJSON struct {
 	At     string `json:"at"`
 	// Images are left out when the message has none.
 	Images []imageJSON `json:"images,omitempty"`
+	// Choice is left out when the message offers none.
+	Choice *choiceJSON `json:"choice,omitempty"`
+}
+
+type choiceJSON struct {
+	Question string  `json:"question"`
+	Images   []int64 `json:"images"`
+	Answered bool    `json:"answered"`
+	Picked   []int64 `json:"picked"`
+	// AnswerMessageID is left out until the choice is answered.
+	AnswerMessageID int64 `json:"answer_message_id,omitempty"`
 }
 
 type imageJSON struct {
@@ -332,6 +343,8 @@ type imageJSON struct {
 	SHA256 string `json:"sha256"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	// Caption is left out when the image has none.
+	Caption string `json:"caption,omitempty"`
 }
 
 // imagesOnlyText is the text of a message that holds only images, so an older
@@ -390,7 +403,10 @@ func claimJSON(c *store.Claim) claimReply {
 			mj := messageJSON{ID: m.ID, Author: m.Author, Text: m.Text, At: apiTime(m.At)}
 			for _, im := range m.Images {
 				mj.Images = append(mj.Images, imageJSON{ID: im.ID, Name: im.Name, Type: im.ContentType, Size: im.Size,
-					SHA256: im.SHA256, Width: im.Width, Height: im.Height})
+					SHA256: im.SHA256, Width: im.Width, Height: im.Height, Caption: im.Caption})
+			}
+			if c := m.Choice; c != nil {
+				mj.Choice = &choiceJSON{Question: c.Question, Images: c.Offered, Answered: c.Answered, Picked: c.Picked, AnswerMessageID: c.AnswerMessageID}
 			}
 			if mj.Text == "" && len(mj.Images) > 0 {
 				mj.Text = imagesOnlyText

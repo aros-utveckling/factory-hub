@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"database/sql"
 	"strings"
 	"unicode"
@@ -20,6 +21,11 @@ type Image struct {
 	SHA256      string
 	At          string
 	Who         string
+	Caption     string // on a worker message; empty for a human's image
+	// Offered and Picked are set on an image a worker offered in a choice,
+	// and on the ones the human picked.
+	Offered bool
+	Picked  bool
 }
 
 // MaxImageName is the longest original file name kept.
@@ -75,47 +81,43 @@ func (s *Store) SendMessageImages(sessionID int64, who, text string, images []Im
 			return conflict("the session is closed; reopen it to send messages")
 		}
 		workerID = ss.WorkerID
-		now := ts(s.Now())
-		res, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at) VALUES (?, 'human', ?, ?, ?)`, sessionID, who, body, now)
-		if err != nil {
-			return err
-		}
-		msgID, err := res.LastInsertId()
-		if err != nil {
-			return err
-		}
-		for i, im := range images {
-			r, err := tx.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, im.File, CleanImageName(im.Name), im.ContentType, im.Size, im.Width, im.Height, im.SHA256, now, who)
-			if err != nil {
-				return err
-			}
-			imgID, err := r.LastInsertId()
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(`INSERT INTO message_images(message_id, image_id, position) VALUES (?, ?, ?)`, msgID, imgID, i+1); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(`UPDATE writing_sessions SET last_activity_at = ? WHERE id = ?`, now, sessionID); err != nil {
-			return err
-		}
-		task, err := openWriteTask(tx, sessionID)
-		if err != nil || task != nil {
-			return err
-		}
-		_, err = createTask(tx, KindWrite, ss.ProjectID, sessionID, who, now)
+		_, err = addHumanMessage(tx, ss, who, body, images, ts(s.Now()))
 		return err
 	})
 	return workerID, err
 }
 
-const imageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who`
+// addHumanMessage adds a human message with its images to an open session,
+// touches the session and makes sure there is a write task (RQ-21). It
+// returns the message ID.
+func addHumanMessage(tx *sql.Tx, ss Session, who, body string, images []Image, now string) (int64, error) {
+	res, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at) VALUES (?, 'human', ?, ?, ?)`, ss.ID, who, body, now)
+	if err != nil {
+		return 0, err
+	}
+	msgID, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := insertMessageImages(tx, msgID, who, images, now); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`UPDATE writing_sessions SET last_activity_at = ? WHERE id = ?`, now, ss.ID); err != nil {
+		return 0, err
+	}
+	task, err := openWriteTask(tx, ss.ID)
+	if err != nil || task != nil {
+		return msgID, err
+	}
+	_, err = createTask(tx, KindWrite, ss.ProjectID, ss.ID, who, now)
+	return msgID, err
+}
+
+const imageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, mi.caption, mi.offered, mi.picked`
 
 func scanImage(row interface{ Scan(...any) error }) (Image, error) {
 	var im Image
-	err := row.Scan(&im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who)
+	err := row.Scan(&im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption, &im.Offered, &im.Picked)
 	return im, err
 }
 
@@ -132,7 +134,7 @@ func messageImages(q querier, sessionID int64) (map[int64][]Image, error) {
 	for rows.Next() {
 		var mid int64
 		var im Image
-		if err := rows.Scan(&mid, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who); err != nil {
+		if err := rows.Scan(&mid, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption, &im.Offered, &im.Picked); err != nil {
 			return nil, err
 		}
 		out[mid] = append(out[mid], im)
@@ -172,9 +174,150 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 	im, err := scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
 		JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
 		JOIN tasks t ON t.session_id = m.session_id
-		WHERE t.id = ? AND t.kind = 'write' AND m.received_by_run IS NOT NULL AND i.id = ?`, run.TaskID, imageID))
+		WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
 	if err == sql.ErrNoRows {
 		return im, ErrNotFound
 	}
 	return im, err
+}
+
+// insertMessageImages adds image rows and links them to a message in order.
+// It returns the new image IDs in order.
+func insertMessageImages(tx *sql.Tx, msgID int64, who string, images []Image, now string) ([]int64, error) {
+	var ids []int64
+	for i, im := range images {
+		imgID, err := insertImage(tx, im, who, now)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, imgID)
+		if _, err := tx.Exec(`INSERT INTO message_images(message_id, image_id, position, caption) VALUES (?, ?, ?, ?)`, msgID, imgID, i+1, im.Caption); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// insertImage adds one image row and returns its ID.
+func insertImage(tx *sql.Tx, im Image, who, now string) (int64, error) {
+	r, err := tx.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, im.File, CleanImageName(im.Name), im.ContentType, im.Size, im.Width, im.Height, im.SHA256, now, who)
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// insertEpicImages adds an epic's diagrams in order.
+func insertEpicImages(tx *sql.Tx, epicID int64, imgs []ReportImage, who, now string) error {
+	for i, ri := range imgs {
+		im := ri.image()
+		id, err := insertImage(tx, im, who, now)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO epic_images(epic_id, image_id, position, caption) VALUES (?, ?, ?, ?)`, epicID, id, i+1, im.Caption); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const epicImageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, ei.caption, 0, 0`
+
+// EpicImages returns an epic's diagrams in order.
+func (s *Store) EpicImages(epicID int64) ([]Image, error) {
+	rows, err := s.db.Query(`SELECT `+epicImageCols+` FROM images i JOIN epic_images ei ON ei.image_id = i.id
+		WHERE ei.epic_id = ? ORDER BY ei.position`, epicID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Image
+	for rows.Next() {
+		im, err := scanImage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, im)
+	}
+	return out, rows.Err()
+}
+
+// EpicImage returns a diagram of the epic, or ErrNotFound.
+func (s *Store) EpicImage(epicID, imageID int64) (Image, error) {
+	im, err := scanImage(s.db.QueryRow(`SELECT `+epicImageCols+` FROM images i JOIN epic_images ei ON ei.image_id = i.id
+		WHERE ei.epic_id = ? AND i.id = ?`, epicID, imageID))
+	if err == sql.ErrNoRows {
+		return im, ErrNotFound
+	}
+	return im, err
+}
+
+// MaxCaption is the longest image caption, in characters.
+const MaxCaption = 200
+
+// MaxReportImages is the most images in one reply.
+const MaxReportImages = 10
+
+// ReportImage is an image in a report. The worker sends Name, Caption and
+// Data (base64). The web layer checks and saves it, then fills the rest and
+// drops Data, so the stored and hashed report never holds bytes or the file's
+// random name.
+type ReportImage struct {
+	Name    string `json:"name,omitempty"`
+	Caption string `json:"caption"`
+	Data    string `json:"data,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
+
+	File        string `json:"-"`
+	ContentType string `json:"-"`
+	Size        int64  `json:"-"`
+	Width       int    `json:"-"`
+	Height      int    `json:"-"`
+}
+
+// CheckCaption returns what is wrong with a caption, or "".
+func CheckCaption(c string) string {
+	switch {
+	case strings.TrimSpace(c) == "":
+		return "the caption is required"
+	case strings.ContainsAny(c, "\r\n\u2028\u2029"):
+		return "the caption must be one line"
+	case utf8.RuneCountInString(c) > MaxCaption:
+		return fmt.Sprintf("the caption is longer than %d characters", MaxCaption)
+	}
+	return ""
+}
+
+func (ri ReportImage) image() Image {
+	return Image{File: ri.File, Name: ri.Name, ContentType: ri.ContentType, Size: ri.Size, Width: ri.Width,
+		Height: ri.Height, SHA256: ri.SHA256, Caption: strings.TrimSpace(ri.Caption)}
+}
+
+// RunOpen says whether the worker holds a run that has neither ended nor
+// expired. A foreign run gives ErrNotYourRun. A run that is over gives false,
+// and SubmitReport then answers (a repeat, or 409).
+func (s *Store) RunOpen(workerID, runID int64) (bool, error) {
+	run, err := runByID(s.db, runID)
+	if err != nil {
+		return false, err
+	}
+	if run.WorkerID != workerID {
+		return false, ErrNotYourRun
+	}
+	return run.EndedAt == "" && run.LeaseEnd > ts(s.Now()), nil
+}
+
+// UsedImageFiles returns which of the files an image row uses.
+func (s *Store) UsedImageFiles(files []string) (map[string]bool, error) {
+	used := map[string]bool{}
+	for _, f := range files {
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM images WHERE file = ?`, f).Scan(&n); err != nil {
+			return nil, err
+		}
+		used[f] = n > 0
+	}
+	return used, nil
 }

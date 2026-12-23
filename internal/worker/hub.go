@@ -20,10 +20,12 @@ type hub struct {
 	base  string
 	token string
 	http  *http.Client
+	// long is for reports, which can hold images and take long on a slow line.
+	long *http.Client
 }
 
 func newHub(base, token string) *hub {
-	return &hub{base: base, token: token, http: &http.Client{Timeout: 2 * time.Minute}}
+	return &hub{base: base, token: token, http: &http.Client{Timeout: 2 * time.Minute}, long: &http.Client{Timeout: reportTimeout}}
 }
 
 // refusal is an answer the hub gave on purpose: a 4xx with its error body.
@@ -46,11 +48,18 @@ func (r *refusal) Error() string {
 }
 
 func (h *hub) do(ctx context.Context, path string, body any) (int, []byte, error) {
+	return h.doWith(h.http, ctx, path, body)
+}
+
+// reportTimeout is the whole time one report call may take.
+const reportTimeout = 15 * time.Minute
+
+func (h *hub) doWith(c *http.Client, ctx context.Context, path string, body any) (int, []byte, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return 0, nil, err
 	}
-	return h.send(ctx, http.MethodPost, path, bytes.NewReader(b))
+	return h.sendWith(c, ctx, http.MethodPost, path, bytes.NewReader(b))
 }
 
 // get calls a GET path of the worker API.
@@ -59,6 +68,10 @@ func (h *hub) get(ctx context.Context, path string) (int, []byte, error) {
 }
 
 func (h *hub) send(ctx context.Context, method, path string, body io.Reader) (int, []byte, error) {
+	return h.sendWith(h.http, ctx, method, path, body)
+}
+
+func (h *hub) sendWith(c *http.Client, ctx context.Context, method, path string, body io.Reader) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, h.base+"/api/worker"+path, body)
 	if err != nil {
 		return 0, nil, err
@@ -67,7 +80,7 @@ func (h *hub) send(ctx context.Context, method, path string, body io.Reader) (in
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := h.http.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -165,6 +178,17 @@ type ClaimMessage struct {
 	Text   string       `json:"text"`
 	At     string       `json:"at"`
 	Images []ClaimImage `json:"images"`
+	// Choice is set when the message offers images to pick from.
+	Choice *ClaimChoice `json:"choice,omitempty"`
+}
+
+// ClaimChoice is a worker message's choice and what became of it.
+type ClaimChoice struct {
+	Question        string  `json:"question"`
+	Images          []int64 `json:"images"`
+	Answered        bool    `json:"answered"`
+	Picked          []int64 `json:"picked"`
+	AnswerMessageID int64   `json:"answer_message_id"`
 }
 
 // claimAsk is what the worker says with a claim (TQ-62): the kinds it
@@ -243,7 +267,7 @@ func (h *hub) renew(ctx context.Context, runID int64) (time.Time, error) {
 
 // report sends a saved report as it is.
 func (h *hub) report(ctx context.Context, runID int64, rep json.RawMessage) error {
-	_, _, err := h.do(ctx, fmt.Sprintf("/runs/%d/report", runID), rep)
+	_, _, err := h.doWith(h.long, ctx, fmt.Sprintf("/runs/%d/report", runID), rep)
 	return err
 }
 

@@ -20,6 +20,13 @@ func planningEnv(t *testing.T, runs ...run) *env {
 	if err := e.st.CloseSession(e.sid, "user:1"); err != nil {
 		t.Fatal(err)
 	}
+	addPlan(e)
+	return e
+}
+
+// addPlan approves a requirement (R1, test T1) and queues a plan task for it.
+func addPlan(e *env) {
+	t := e.t
 	n, err := e.st.SaveDraft(e.pid, store.RequirementInput{Title: "Saves", Text: "The game can be saved.", Priority: 4,
 		Tests: []store.TestInput{{Title: "Save and load", How: "save, quit, load", Expected: "same state", Kind: "automatic"}}}, "user:1")
 	if err != nil {
@@ -31,7 +38,6 @@ func planningEnv(t *testing.T, runs ...run) *env {
 	if _, err := e.st.StartPlanning(e.pid, []int64{n}, "user:1"); err != nil {
 		t.Fatal(err)
 	}
-	return e
 }
 
 func (e *env) epics() []store.Epic {

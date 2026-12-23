@@ -242,3 +242,37 @@ func TestImagesUpgradeFrom010(t *testing.T) {
 		t.Errorf("after send: %+v", ms)
 	}
 }
+
+// 0013 only adds: a message image written the way the 0012 hub wrote it
+// still reads back, with the defaults of the new columns.
+func TestMigration0013KeepsImages(t *testing.T) {
+	x := newImgSetup(t)
+	db := x.s.DB()
+	res, err := db.Exec(`INSERT INTO messages(session_id, author, who, body, created_at) VALUES (?, 'human', 'user:1', 'hi', '2026-12-20T10:00:00Z')`, x.ss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid, _ := res.LastInsertId()
+	r, err := db.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
+		VALUES ('old.png', 'old.png', 'image/png', 10, 2, 3, 'x', '2026-12-20T10:00:00Z', 'user:1')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iid, _ := r.LastInsertId()
+	if _, err := db.Exec(`INSERT INTO message_images(message_id, image_id, position) VALUES (?, ?, 1)`, mid, iid); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := x.s.Messages(x.ss)
+	if err != nil || len(ms) != 1 || len(ms[0].Images) != 1 || ms[0].Images[0].Caption != "" {
+		t.Fatalf("%+v %v", ms, err)
+	}
+	var offered, picked int
+	if err := db.QueryRow(`SELECT offered, picked FROM message_images WHERE message_id = ?`, mid).Scan(&offered, &picked); err != nil || offered != 0 || picked != 0 {
+		t.Fatal(offered, picked, err)
+	}
+	for _, tb := range []string{"image_choices", "epic_images"} {
+		if n := count(t, x.s, tb); n != 0 {
+			t.Fatalf("%s has %d rows", tb, n)
+		}
+	}
+}

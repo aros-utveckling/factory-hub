@@ -302,7 +302,7 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	}
 	w.gitFails = 0
 
-	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Kind: c.Kind, Session: newUUID()}
+	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Kind: c.Kind, Session: newUUID(), RepoURL: c.Project.RepoURL}
 	if c.Kind == "write" {
 		w.sweepImages()
 		if c.hasImages() {
@@ -322,7 +322,19 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 			prompt += "\n# Protected files\n\nThe human keeps two lists of protected paths for this project.\n" + rules
 		}
 	}
-	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName, p.Kind), prompt)
+	if c.Kind == "plan" {
+		prompt += planImageAdvice
+		if w.drawBox(p) != nil {
+			prompt += planDrawAdvice
+		}
+	}
+	if c.Kind == "write" {
+		prompt += imageReplyAdvice
+		if w.drawBox(p) != nil {
+			prompt += drawAdvice
+		}
+	}
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName, w.argKind(p)), prompt)
 	w.finish(runCtx, p, dir, res, err)
 }
 
@@ -349,6 +361,12 @@ func (w *Worker) finish(ctx context.Context, p *pending, dir string, res claudeR
 		}
 		rep, problems := buildReport(p.Kind, res, w.cfg.RunLimit)
 		if len(problems) == 0 {
+			var over bool
+			if rep, problems, over = w.attachImages(ctx, p, dir, res, rep); over {
+				return
+			}
+		}
+		if len(problems) == 0 {
 			p.Report = rep
 			if err := w.save(pendingFile, p); err != nil {
 				w.logf("run %d: could not save the report: %v", p.RunID, err)
@@ -373,7 +391,7 @@ func (w *Worker) finish(ctx context.Context, p *pending, dir string, res claudeR
 			w.save(pendingFile, p)
 		}
 		w.logf("run %d: asking Claude for correction %d of %d: %s", p.RunID, p.Corrections, maxCorrections, strings.Join(problems, "; "))
-		res, err = w.runClaude(ctx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems)+note)
+		res, err = w.runClaude(ctx, dir, w.claudeArgs(p.Session, true, p.ProjectName, w.argKind(p)), correctionPrompt(problems)+note)
 	}
 }
 
@@ -604,7 +622,7 @@ func (w *Worker) resumePending(ctx context.Context) {
 	p.Corrections++
 	note := w.refreshImages(runCtx, &p)
 	w.save(pendingFile, &p)
-	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems)+note)
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, true, p.ProjectName, w.argKind(&p)), correctionPrompt(problems)+note)
 	w.finish(runCtx, &p, dir, res, err)
 }
 
@@ -821,12 +839,14 @@ func (w *Worker) sleepReal(ctx context.Context, d time.Duration) {
 
 // report is the body of a report (docs/doc-worker-api.md).
 type report struct {
-	Outcome string  `json:"outcome"`
-	Summary string  `json:"summary"`
-	Reply   string  `json:"reply,omitempty"`
-	Drafts  []Draft `json:"drafts,omitempty"`
+	Outcome string        `json:"outcome"`
+	Summary string        `json:"summary"`
+	Reply   string        `json:"reply,omitempty"`
+	Drafts  []Draft       `json:"drafts,omitempty"`
+	Images  []reportImage `json:"images,omitempty"`
+	Choice  *Choice       `json:"choice,omitempty"`
 	// plan
-	Epics      []PlanEpic   `json:"epics,omitempty"`
+	Epics      []reportEpic `json:"epics,omitempty"`
 	NotCovered []NotCovered `json:"not_covered,omitempty"`
 	// split
 	Approach string         `json:"approach,omitempty"`

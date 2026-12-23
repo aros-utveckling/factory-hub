@@ -31,6 +31,7 @@ flowchart LR
 | Rounds | Round limit in settings (default 5), copied to an epic when it is approved. "More rounds" adds the limit again. |
 | Blocking | A check blocks with a new blocking finding, or an earlier blocking one it judges not solved. |
 | Edits | `proposed`: everything. `approved`: priority and dependencies. `active`, `paused`: priority. Title: in every state but `done`, `rejected`, `cancelled`; it never changes the branch. |
+| Diagrams | a plan epic may carry images with captions. They are shown on the epic page (card above Reject while proposed, below the build work otherwise) and open at `/epics/{id}/images/{image}`. The page never reads the image folder. Editing or approving keeps them. |
 | Titles | at most 60 characters. A plan report without one gets the goal's first line, cut at a word. Migration 0004 did the same for old epics. |
 | Accept | stores the commit the review page showed; refused if the epic has a newer one. The merge uses exactly that commit. |
 | Send back | needs feedback. From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |
@@ -57,7 +58,7 @@ flowchart LR
 
 | Kind | Fields |
 |---|---|
-| `plan` | `epics`: `key`, `title`, `goal`, `criteria`, `test_note`, `priority`, `requirements` (numbers), `depends_on` (keys), `depends_on_epics` (numbers). `not_covered`: `requirement`, `reason`. Every requirement to plan needs an epic or a reason. |
+| `plan` | `epics`: `key`, `title`, `goal`, `criteria`, `test_note`, `priority`, `requirements` (numbers), `depends_on` (keys), `depends_on_epics` (numbers), `images` (optional diagrams: `[{name, caption, data}]`, same form and limits as in a write report; one bad diagram refuses the whole plan, naming the epic and image). `not_covered`: `requirement`, `reason`. Every requirement to plan needs an epic or a reason. |
 | `split` | `approach`, `tasks`: `key`, `title`, `brief`, `criteria`, `tests`, `priority`, `depends_on` (keys), `capabilities`. `answers`: `finding`, `answer`, one per finding to answer. |
 | `check` | `findings`: `severity` (`blocking` or `minor`), `about` (a task key or `breakdown`), `text`. `verdicts`: `finding`, `solved`, `note`, one per finding to judge. |
 | `build` | success: `commit` on the epic branch, or `skip_reason` to skip. `comment_answers`: `comment`, `answer`. `task_change`: whole new `brief`, `criteria`, and a `reason`; the old text is kept. `new_tasks`: as split tasks, plus `depends_on_tasks` (IDs); tasks waiting on this one wait on them too. `test_command` sets the project's; `try_steps` says how to try the epic. A failure carries only `summary` and maybe `commit`. |
@@ -68,3 +69,7 @@ A bad report is refused whole with `problems`; the task stays `running`.
 ## Worker prompts
 
 The worker gives Claude the latest breakdown in full, and only findings and answers from earlier versions, to save usage. After a send back it says the earlier breakdowns are built and on the epic branch, so the new one covers only the feedback.
+
+## Diagrams in the plan prompt
+
+The worker adds a section to the plan prompt: diagrams with captions are optional and help for a flow, a structure or a page layout, not for decoration; they should be readable and match the epic's text. Only a worker with a working box also offers drawings (`html`, `svg`).

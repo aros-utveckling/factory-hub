@@ -14,6 +14,7 @@
 </div>
 {{template "problems" .Problems}}
 {{template "session-live" .SessionView}}
+<div id="choices">{{range .Choices}}{{template "choice-form" .}}{{end}}</div>
 {{if $s.Open}}
 <div id="send-problems" aria-live="polite"></div>
 <form class="card session-send" method="post" enctype="multipart/form-data" action="/sessions/{{$s.ID}}/messages" hx-post="/sessions/{{$s.ID}}/messages" hx-encoding="multipart/form-data" hx-target="#live" hx-swap="outerHTML" hx-indicator="#sending" hx-disabled-elt="find button" hx-on::after-request="if (event.detail.successful &amp;&amp; !event.detail.xhr.getResponseHeader('X-Send-Refused')) { this.reset(); document.getElementById('send-problems').innerHTML = '' }">
@@ -25,7 +26,7 @@
 {{end}}
 
 {{define "session-live"}}
-<div id="live" hx-get="/sessions/{{.Session.ID}}/live?since={{.Stamp}}" hx-trigger="every 2s" hx-swap="outerHTML">{{template "session-live-inner" .}}</div>
+<div id="live" hx-get="/sessions/{{.Session.ID}}/live?since={{.Stamp}}" hx-include="#choices [name=shown]" hx-trigger="every 2s" hx-swap="outerHTML">{{template "session-live-inner" .}}</div>
 {{end}}
 
 {{define "session-live-inner"}}
@@ -40,7 +41,7 @@
   <div class="card">
     <div class="card__head"><h2>Conversation</h2></div>
     <div class="card__body conversation">
-      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{when .At}}{{if not .Received}} · not yet received{{end}}</div>{{if .Text}}<div class="pre">{{.Text}}</div>{{end}}{{if .Images}}<div class="msg__images">{{range .Images}}<a href="/sessions/{{$.Session.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/sessions/{{$.Session.ID}}/images/{{.ID}}" alt="{{.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{end}}</div>{{end}}</div>{{else}}<p class="muted">No messages yet.</p>{{end}}
+      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{when .At}}{{if not .Received}} · not yet received{{end}}</div>{{if .Text}}<div class="pre">{{.Text}}</div>{{end}}{{if .Images}}<div class="msg__images">{{range .Images}}{{if .Caption}}<figure class="msg__figure{{if .Picked}} msg__figure--picked{{end}}"><a href="/sessions/{{$.Session.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/sessions/{{$.Session.ID}}/images/{{.ID}}" alt="{{.Caption}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a><figcaption>{{.Caption}}{{if .Picked}} <span class="badge badge--success">picked</span>{{end}}</figcaption></figure>{{else}}<a href="/sessions/{{$.Session.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/sessions/{{$.Session.ID}}/images/{{.ID}}" alt="{{.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{end}}{{end}}</div>{{end}}{{with .Choice}}<div class="msg__choice"><strong>Question:</strong> {{.Question}}{{if .Answered}}{{if not .Picked}} <span class="badge">none picked</span> None of the images was picked.{{end}}{{else}} <span class="badge badge--warning">not answered</span>{{end}}</div>{{end}}</div>{{else}}<p class="muted">No messages yet.</p>{{end}}
     </div>
   </div>
   <div class="card">
@@ -69,4 +70,25 @@
     </div>
   </div>
 </div>
+{{end}}
+
+{{define "choice-append"}}<div id="choices" hx-swap-oob="beforeend">{{range .}}{{template "choice-form" .}}{{end}}</div>{{end}}
+
+{{define "choice-form"}}
+<form id="choice-{{.MessageID}}" class="card choice" method="post" action="/sessions/{{.SessionID}}/choices/{{.MessageID}}" hx-post="/sessions/{{.SessionID}}/choices/{{.MessageID}}" hx-target="#live" hx-swap="outerHTML" hx-disabled-elt="find button">
+  <input type="hidden" name="shown" value="{{.MessageID}}">
+  <div class="card__head"><h2>{{.Question}}</h2></div>
+  <div class="card__body">
+    <div id="choice-problems-{{.MessageID}}" aria-live="polite"></div>
+    <div class="choice__images">
+      {{range .Items}}<div class="choice__item">
+        <label class="choice__label"><img src="/sessions/{{$.SessionID}}/images/{{.Image.ID}}" alt="Image {{.N}}: {{.Image.Caption}} (the image may be unavailable)" loading="lazy" width="{{.Image.Width}}" height="{{.Image.Height}}">
+          <span class="choice__caption"><input type="checkbox" name="pick" value="{{.Image.ID}}"{{if .Checked}} checked{{end}}> <strong>{{.N}}</strong> {{.Image.Caption}}</span></label>
+        <a href="/sessions/{{$.SessionID}}/images/{{.Image.ID}}" target="_blank" rel="noopener">Full size</a>
+      </div>{{end}}
+    </div>
+    <textarea class="input" name="comment" rows="3" placeholder="Comment (optional)" aria-label="Comment">{{.Comment}}</textarea>
+  </div>
+  <div class="card__foot"><button class="btn btn--primary" type="submit">Send choice</button> <button class="btn" type="submit" name="none" value="1">None of these</button></div>
+</form>
 {{end}}
