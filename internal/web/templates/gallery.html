@@ -1,0 +1,21 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Gallery</h1>{{with .One}}<p class="page-head__sub">{{.Name}}</p>{{end}}</div>
+</div>
+{{if .Items}}
+<div class="gallery">
+  {{range .Items}}<figure class="gallery__item">
+    <a class="gallery__pic" href="{{.Full}}" target="_blank" rel="noopener"><img src="{{.Full}}" alt="{{if .Captions}}{{index .Captions 0}}{{else}}{{.Name}}{{end}} (the image may be unavailable)" loading="lazy" width="{{imgW .Image}}" height="{{imgH .Image}}" onerror="this.closest('figure').classList.add('is-missing')"></a>
+    <p class="gallery__missing">This image is not available right now</p>
+    <figcaption>
+      {{range .Captions}}<div class="gallery__caption">{{.}}</div>{{end}}
+      <div class="muted">{{when .At}} · added by {{if eq .By "worker"}}a worker{{else}}the human{{end}} ({{.ByName}}){{if not $.One}} · {{.Project}}{{end}}</div>
+      <ul class="gallery__places">{{range .Places}}<li><a href="{{.Href}}">{{.Label}}</a> <span class="muted">({{.Uses}})</span></li>{{end}}</ul>
+    </figcaption>
+  </figure>{{end}}
+</div>
+<p class="gallery__pager">{{if .Newest}}<a class="btn" href="/gallery">Newest images</a> {{end}}{{if .Older}}<a class="btn" href="/gallery?before={{.Older}}">Older images</a>{{end}}</p>
+{{else}}
+<div class="card"><div class="card__body"><p class="muted">There are no images yet.</p>{{if .Newest}}<p><a class="btn" href="/gallery">Newest images</a></p>{{end}}</div></div>
+{{end}}
+{{end}}

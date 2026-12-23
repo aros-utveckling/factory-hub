@@ -25,7 +25,7 @@ func TestPagesRender(t *testing.T) {
 
 	pid, sid := itoa(s.pid), itoa(s.sid)
 	for _, path := range []string{
-		"/", "/requirements", "/epics", "/tasks", "/sessions", "/projects/new", "/projects/" + pid + "/edit",
+		"/", "/requirements", "/epics", "/tasks", "/sessions", "/gallery", "/projects/new", "/projects/" + pid + "/edit",
 		"/projects/" + pid + "/requirements/new", "/projects/" + pid + "/requirements/1",
 		"/projects/" + pid + "/requirements/1/edit", "/projects/" + pid + "/requirements/2",
 		"/sessions/" + sid, "/sessions/" + sid + "/live", "/tasks/" + itoa(c.TaskID), "/tasks/" + itoa(c2.TaskID),
@@ -57,7 +57,7 @@ func TestPlanningPagesRender(t *testing.T) {
 	s.startPlan(2)
 	plan := s.claim("plan")
 
-	paths := []string{"/", "/requirements", "/epics", "/tasks", "/sessions", "/projects/" + itoa(s.pid) + "/edit", "/projects/" + itoa(s.pid) + "/requirements/1",
+	paths := []string{"/", "/requirements", "/epics", "/tasks", "/sessions", "/gallery", "/projects/" + itoa(s.pid) + "/edit", "/projects/" + itoa(s.pid) + "/requirements/1",
 		"/epics/" + itoa(es[0].ID), "/epics/" + itoa(es[0].ID) + "/edit", "/epics/" + itoa(active.ID), "/epics/" + itoa(active.ID) + "/edit",
 		"/tasks/" + itoa(builds[1].ID), "/tasks/" + itoa(plan.TaskID), "/workers", "/settings"}
 	for _, path := range paths {

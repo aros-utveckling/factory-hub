@@ -45,6 +45,9 @@ type Server struct {
 	// uploadLimit is the most bytes one upload may hold (tests lower it).
 	uploadLimit int64
 
+	// galleryPageSize is how many images a Gallery page shows (tests lower it).
+	galleryPageSize int
+
 	// stopping is closed when shutdown starts, so waiting claims end at
 	// once instead of holding the server open.
 	stopping chan struct{}
@@ -59,6 +62,7 @@ type Server struct {
 	epicsTmpl       *template.Template
 	tasksTmpl       *template.Template
 	sessionsTmpl    *template.Template
+	galleryTmpl     *template.Template
 
 	requirementsTmpl    *template.Template
 	requirementTmpl     *template.Template
@@ -78,13 +82,14 @@ type Server struct {
 
 func New(cfg Config, st *store.Store) *Server {
 	s := &Server{
-		cfg:      cfg,
-		auth:     authclient.NewClient(cfg.AuthURL),
-		store:    st,
-		sessions: newSessionStore(),
-		waiters:  newWaiters(),
-		uploadLimit: maxUploadBytes,
-		stopping: make(chan struct{}),
+		cfg:             cfg,
+		auth:            authclient.NewClient(cfg.AuthURL),
+		store:           st,
+		sessions:        newSessionStore(),
+		waiters:         newWaiters(),
+		uploadLimit:     maxUploadBytes,
+		galleryPageSize: galleryPageSize,
+		stopping:        make(chan struct{}),
 	}
 	loc, err := st.TimeZone()
 	if err != nil {
@@ -97,6 +102,7 @@ func New(cfg Config, st *store.Store) *Server {
 	s.epicsTmpl = s.parsePage("epics.html")
 	s.tasksTmpl = s.parsePage("tasks.html")
 	s.sessionsTmpl = s.parsePage("sessions.html")
+	s.galleryTmpl = s.parsePage("gallery.html")
 	s.requirementsTmpl = s.parsePage("requirements.html")
 	s.requirementTmpl = s.parsePage("requirement.html")
 	s.requirementFormTmpl = s.parsePage("requirement_form.html")
@@ -189,6 +195,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("GET /epics", s.handleEpics)
 	ui("GET /tasks", s.handleTasks)
 	ui("GET /sessions", s.handleSessions)
+	ui("GET /gallery", s.handleGallery)
 	ui("GET /projects", s.handleProjectsOld)
 	ui("GET /projects/new", s.handleProjectNew)
 	ui("POST /projects", s.handleProjectCreate)

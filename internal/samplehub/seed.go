@@ -103,10 +103,18 @@ func seed(h *Hub, base string) ([]string, error) {
 		return nil, fmt.Errorf("the stand-in sign-in did not give a session")
 	}
 
+	ref, err := s.stored("start-page.png", 300, 180, 3)
+	if err != nil {
+		return nil, err
+	}
 	titles := []string{"Snake moves and grows", "Scores are kept", "Settings page", "Sound effects", "Leaderboard"}
 	var nums []int64
-	for _, t := range titles {
-		n, err := st.SaveDraft(pid, store.RequirementInput{Title: t, Text: t + " in the game.", Priority: 3,
+	for i, t := range titles {
+		var pics *[]store.PictureInput
+		if i == 0 { // a reference picture on one requirement
+			pics = &[]store.PictureInput{{Caption: "How the start page looks now", Upload: &ref}}
+		}
+		n, err := st.SaveDraft(pid, store.RequirementInput{Title: t, Text: t + " in the game.", Priority: 3, Pictures: pics,
 			Tests: []store.TestInput{
 				{Title: "Check " + strings.ToLower(t), How: "Run the automatic test.", Expected: "It passes.", Kind: "automatic"},
 				{Title: "Look at " + strings.ToLower(t), How: "Open the game and try it.", Expected: "It looks right.", Kind: "human"},
@@ -135,7 +143,15 @@ func seed(h *Hub, base string) ([]string, error) {
 	goals := []string{"Moving snake", "Scores", "Settings", "Sound", "Leaderboard"}
 	var proposed []fakeworker.Epic
 	for i, g := range goals {
-		proposed = append(proposed, fakeworker.Epic{Goal: g, Criteria: g + " works", TestNote: "Go tests", Priority: 3, Requirements: []int64{nums[i]}})
+		ep := fakeworker.Epic{Goal: g, Criteria: g + " works", TestNote: "Go tests", Priority: 3, Requirements: []int64{nums[i]}}
+		if g == "Sound" { // a diagram on a proposed epic
+			d, err := pic(320, 200, 5)
+			if err != nil {
+				return nil, err
+			}
+			ep.Images = []fakeworker.ReportImage{fakeworker.NewReportImage("sound-flow.png", "How the sound is played", d)}
+		}
+		proposed = append(proposed, ep)
 	}
 	if err := s.report(c, fakeworker.Report{Outcome: "success", Summary: "planned", Epics: proposed}); err != nil {
 		return nil, err
@@ -178,20 +194,11 @@ func seed(h *Hub, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := pic(360, 200, 0)
+	sketch, err := s.stored("sketch.png", 360, 200, 0)
 	if err != nil {
 		return nil, err
 	}
-	k, err := images.Detect(data)
-	if err != nil {
-		return nil, err
-	}
-	sv, err := h.imgs.Save(context.Background(), data, k.Ext)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := st.SendMessageImages(sid, "user:1", "Here is a sketch of the start page.", []store.Image{{
-		File: sv.Name, Name: "sketch.png", ContentType: k.ContentType, Size: sv.Size, Width: k.Width, Height: k.Height, SHA256: sv.SHA256}}); err != nil {
+	if _, err := st.SendMessageImages(sid, "user:1", "Here is a sketch of the start page.", []store.Image{sketch}); err != nil {
 		return nil, err
 	}
 
@@ -200,7 +207,7 @@ func seed(h *Hub, base string) ([]string, error) {
 		"/epics/" + itoa(ids["Scores"]),
 		"/epics/" + itoa(ids["Settings"]),
 		"/epics/" + itoa(ids["Sound"]),
-		"/", "/requirements", "/epics", "/tasks", "/sessions", "/sessions/" + itoa(sid),
+		"/", "/requirements", "/epics", "/tasks", "/sessions", "/sessions/" + itoa(sid), "/gallery",
 		"/workers", "/tests", "/release", "/settings",
 	}, nil
 }
@@ -311,4 +318,21 @@ func pic(w, h, seed int) ([]byte, error) {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// stored writes a picture to the image folder and returns its row to store.
+func (s *seeder) stored(name string, w, h, seed int) (store.Image, error) {
+	data, err := pic(w, h, seed)
+	if err != nil {
+		return store.Image{}, err
+	}
+	k, err := images.Detect(data)
+	if err != nil {
+		return store.Image{}, err
+	}
+	sv, err := s.h.imgs.Save(context.Background(), data, k.Ext)
+	if err != nil {
+		return store.Image{}, err
+	}
+	return store.Image{File: sv.Name, Name: name, ContentType: k.ContentType, Size: sv.Size, Width: k.Width, Height: k.Height, SHA256: sv.SHA256}, nil
 }
