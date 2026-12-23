@@ -329,11 +329,26 @@ loop:
 	return 0
 }
 
+// hostImages maps the box's /in/images, where the feedback's images are
+// read-only, to the host folder behind the /in mount, in a prompt or an
+// argument.
+func hostImages(s string) string {
+	h, ok := mounts["/in"]
+	if !ok {
+		return s
+	}
+	return strings.ReplaceAll(s, "/in/images", h+"/images")
+}
+
 func startClaude(program string, o op, done chan<- event) *exec.Cmd {
-	cmd := exec.Command(program, o.Args...)
+	args := make([]string, len(o.Args))
+	for i, a := range o.Args {
+		args[i] = hostImages(a)
+	}
+	cmd := exec.Command(program, args...)
 	cmd.Dir = repo
 	cmd.Env = env("CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude"))
-	cmd.Stdin = strings.NewReader(o.Prompt)
+	cmd.Stdin = strings.NewReader(hostImages(o.Prompt))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

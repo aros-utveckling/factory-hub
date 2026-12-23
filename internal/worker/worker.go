@@ -314,6 +314,15 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 			}
 		}
 	}
+	if c.hasFeedbackImages() {
+		w.sweepImages()
+		defer w.dropRunImages(c.Project.ID, c.RunID)
+		p.Images = w.fetchFeedbackImages(runCtx, c, dir)
+		if runCtx.Err() != nil {
+			w.ended(runCtx, c.RunID)
+			return
+		}
+	}
 	w.logf("run %d: starting Claude in %s", c.RunID, dir)
 	prompt := specOf(c.Kind).prompt(c)
 	if c.Kind == "plan" || c.Kind == "split" || c.Kind == "check" {

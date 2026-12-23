@@ -135,6 +135,8 @@ type Claim struct {
 	// imgs says, per image ID, what became of each image of a write run
 	// (see images.go). The prompt is built from it.
 	imgs map[imageKey]imageFile
+	// fbImgs is the same for the feedback's images, by feedback number.
+	fbImgs map[imageKey]imageFile
 }
 
 // readBranch is the branch a run reads: for split and check the one the

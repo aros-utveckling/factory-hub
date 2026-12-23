@@ -34,7 +34,7 @@ flowchart LR
 | Diagrams | a plan epic may carry images with captions. They are shown on the epic page (card above Reject while proposed, below the build work otherwise) and open at `/epics/{id}/images/{image}`. The page never reads the image folder. Editing or approving keeps them. |
 | Titles | at most 60 characters. A plan report without one gets the goal's first line, cut at a word. Migration 0004 did the same for old epics. |
 | Accept | stores the commit the review page showed; refused if the epic has a newer one. The merge uses exactly that commit. |
-| Send back | needs feedback. From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |
+| Send back | needs feedback, and may carry images (same kinds and limits as session messages; the epic page shows them under Feedback). From `review`, or `accepted` once its merge task failed (that task is cancelled). Starts a new cycle: rounds, findings and the round limit count again from 1. Old rounds stay readable, folded. |
 | Cycle 2+ | split and check go only to a claim that also lists `merge`: they read the epic branch, which a 0.3.0 worker can't. |
 | Merge | one `running` per project. Success makes the epic `done` and frees dependents' splits. GitHub links use commits, so they outlive the branch. |
 | Results | the human records pass or fail (with a note) for human tests, once the requirement is built. Kept with version, last merge commit, time and who. |
@@ -49,10 +49,10 @@ flowchart LR
 | Kind | Key | Holds |
 |---|---|---|
 | `plan` | `plan` | `requirements_to_plan`, `other_requirements` (the approved version only), `epics`, `rejected_epics` with feedback |
-| `split` | `split` | `epic` (with `title`), `cycle`, `start_from` (branch to read), `round`, `rounds_allowed`, `requirements`, `capabilities`, `feedback`, `earlier_tasks`, `breakdowns` (all versions, with `cycle` and `round`), `findings_to_answer` |
+| `split` | `split` | `epic` (with `title`), `cycle`, `start_from` (branch to read), `round`, `rounds_allowed`, `requirements`, `capabilities`, `feedback`, `feedback_images`, `earlier_tasks`, `breakdowns` (all versions, with `cycle` and `round`), `findings_to_answer` |
 | `check` | `check` | as split, plus `version` to review, `checklist`, `instruction`, `findings_to_judge` |
 | `merge` | `merge` | `epic` (with `branch`), `commit` (the accepted one), `build_tasks` (IDs, for rescue branches), `instruction` |
-| `build` | `build` | `epic`, `approach`, `requirements`, `title`, `brief`, `criteria`, `tests`, `capabilities`, `comments` (`id`, `text`, `at`, `answer`), `dependencies` with their summaries and skip reasons, `test_command`, `instruction` |
+| `build` | `build` | `epic`, `approach`, `requirements`, `title`, `brief`, `criteria`, `tests`, `capabilities`, `comments` (`id`, `text`, `at`, `answer`), `dependencies` with their summaries and skip reasons, `test_command`, `instruction`, `feedback` and `feedback_images` (only after a send back) |
 
 ## Report fields
 

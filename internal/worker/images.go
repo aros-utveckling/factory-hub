@@ -48,14 +48,19 @@ type ClaimImage struct {
 // imageFile is an image of a run and what became of it. It is saved with the
 // report, so a correction after a restart can fetch a missing file again.
 type imageFile struct {
-	Message int64  `json:"message"`
-	Number  int    `json:"number"` // 1-based, within the message
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Type    string `json:"type"`
-	Size    int64  `json:"size"`
-	SHA256  string `json:"sha256"`
-	Path    string `json:"path,omitempty"`
+	Message int64 `json:"message"`
+	// Feedback is set for an image of send-back feedback: Message is then the
+	// feedback's 1-based number.
+	Feedback bool `json:"feedback,omitempty"`
+	// open makes the file readable for all, for a box (build.go); not saved.
+	open   bool
+	Number int    `json:"number"` // 1-based, within the message
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Path   string `json:"path,omitempty"`
 	// Why is set when the image is unavailable.
 	Why string `json:"why,omitempty"`
 }
@@ -179,7 +184,7 @@ func (w *Worker) ensureImage(ctx context.Context, runID int64, f *imageFile) (fe
 			w.logf("run %d: image %d is unavailable: %s", runID, f.ID, f.Why)
 			return true
 		}
-		if err := writeImage(f.Path, data); err != nil {
+		if err := writeImage(f.Path, data, f.open); err != nil {
 			f.Why = "the worker could not store it"
 			w.logf("run %d: image %d could not be stored: %v", runID, f.ID, err)
 			return true
@@ -200,14 +205,19 @@ func imageMatches(data []byte, f *imageFile) bool {
 
 // writeImage stores data at path, whole or not at all. The folders are for
 // the worker alone.
-func writeImage(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+func writeImage(path string, data []byte, open bool) error {
+	dirMode, fileMode := os.FileMode(0o700), os.FileMode(0o600)
+	if open {
+		// A box reads it as another user.
+		dirMode, fileMode = 0o755, 0o644
+	}
+	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return err
 	}
 	// MkdirAll leaves a parent it found as it was; the run's folder is ours.
-	os.Chmod(filepath.Dir(path), 0o700)
+	os.Chmod(filepath.Dir(path), dirMode)
 	tmp := path + ".part"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if err := os.WriteFile(tmp, data, fileMode); err != nil {
 		os.Remove(tmp)
 		return err
 	}
@@ -215,6 +225,7 @@ func writeImage(path string, data []byte) error {
 		os.Remove(tmp)
 		return err
 	}
+	os.Chmod(path, fileMode)
 	return nil
 }
 
@@ -283,7 +294,7 @@ func (w *Worker) refreshImages(ctx context.Context, p *pending) string {
 	if len(lines)+len(again) == 0 {
 		return ""
 	}
-	note := "\n\nAbout the images in the conversation, as they are now:\n"
+	note := "\n\nAbout the images in the conversation or the feedback, as they are now:\n"
 	if len(again) > 0 {
 		note += "Open these again with the Read tool; their files are in place:\n" + strings.Join(again, "\n") + "\n"
 	}
@@ -304,6 +315,12 @@ func (w *Worker) cloneDir(projectID int64) string {
 // imageLine is how the prompt names one image: its path, or that it is
 // unavailable and why.
 func imageLine(f *imageFile) string {
+	if f.Feedback {
+		if f.Why != "" {
+			return fmt.Sprintf("- Image %d of feedback %d: unavailable (original name %q): %s", f.Number, f.Message, f.Name, f.Why)
+		}
+		return fmt.Sprintf("- Image %d of feedback %d: %s (original name %q)", f.Number, f.Message, f.Path, f.Name)
+	}
 	if f.Why != "" {
 		return fmt.Sprintf("- Image %d of message %d: unavailable (original name %q): %s", f.Number, f.Message, f.Name, f.Why)
 	}
@@ -354,4 +371,173 @@ func (w *Worker) dropRunImages(projectID, runID int64) {
 		w.logf("run %d: could not remove its images: %v", runID, err)
 	}
 	os.Remove(filepath.Dir(dir)) // only when empty
+}
+
+// ClaimFeedbackImage is an image of the human's send-back feedback, as a
+// split, check or build claim lists it. Feedback is the 1-based place of its
+// text in the claim's feedback list.
+type ClaimFeedbackImage struct {
+	Feedback int `json:"feedback"`
+	ClaimImage
+}
+
+// feedbackImages are the claim's images of send-back feedback; split, check
+// and build claims have them, and an older hub sends none.
+func (c *Claim) feedbackImages() []ClaimFeedbackImage {
+	switch {
+	case c.Split != nil:
+		return c.Split.FeedbackImages
+	case c.Check != nil:
+		return c.Check.FeedbackImages
+	case c.Build != nil:
+		return c.Build.FeedbackImages
+	}
+	return nil
+}
+
+// feedbackTexts are the claim's feedback texts, oldest first.
+func (c *Claim) feedbackTexts() []string {
+	switch {
+	case c.Split != nil:
+		return c.Split.Feedback
+	case c.Check != nil:
+		return c.Check.Feedback
+	case c.Build != nil:
+		return c.Build.Feedback
+	}
+	return nil
+}
+
+// hasFeedbackImages says whether a split or check claim lists any image of
+// its feedback: those runs fetch them into the clone like a write run.
+func (c *Claim) hasFeedbackImages() bool {
+	return (c.Kind == "split" || c.Kind == "check") && len(c.feedbackImages()) > 0
+}
+
+// planFeedbackImages lists the files of a claim's feedback images. Names
+// come from the feedback's number and the image's number, never from the
+// human's file name.
+func planFeedbackImages(c *Claim, dir string) []imageFile {
+	var out []imageFile
+	count := map[int]int{}
+	for _, im := range c.feedbackImages() {
+		count[im.Feedback]++
+		n := count[im.Feedback]
+		f := imageFile{Message: int64(im.Feedback), Feedback: true, Number: n, ID: im.ID, Name: im.Name, Type: im.Type, Size: im.Size, SHA256: im.SHA256}
+		if ext := imageExt(im.Type); ext != "" {
+			f.Path = filepath.Join(dir, fmt.Sprintf("f%d-i%d.%s", im.Feedback, n, ext))
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// fetchFeedbackImages fetches the feedback images of a split or check claim
+// into the run's folder of the clone.
+func (w *Worker) fetchFeedbackImages(ctx context.Context, c *Claim, clone string) []imageFile {
+	abs, err := filepath.Abs(clone)
+	if err != nil {
+		abs = clone
+	}
+	files := planFeedbackImages(c, runImageDir(abs, c.RunID))
+	for i := range files {
+		w.ensureImage(ctx, c.RunID, &files[i])
+	}
+	w.noteFeedbackImages(c, files)
+	return files
+}
+
+// noteFeedbackImages records on the claim what became of each image, for the
+// prompt, and tells the log.
+func (w *Worker) noteFeedbackImages(c *Claim, files []imageFile) {
+	c.fbImgs = map[imageKey]imageFile{}
+	n := 0
+	for _, f := range files {
+		c.fbImgs[imageKey{f.Message, f.ID}] = f
+		if f.Why != "" {
+			n++
+		}
+	}
+	w.logf("run %d: %d feedback images for Claude, %d unavailable", c.RunID, len(files), n)
+}
+
+// feedbackSection is the prompt's part with the human's feedback, each text
+// with its images right under it: the path to read, or that the image is
+// unavailable and why. It is empty without feedback.
+func (c *Claim) feedbackSection(heading, note, advice string) string {
+	texts := c.feedbackTexts()
+	if len(texts) == 0 {
+		return ""
+	}
+	byFeedback := map[int][]ClaimFeedbackImage{}
+	for _, im := range c.feedbackImages() {
+		byFeedback[im.Feedback] = append(byFeedback[im.Feedback], im)
+	}
+	var b strings.Builder
+	b.WriteString(heading + "\n\n")
+	if note != "" {
+		b.WriteString(note + "\n")
+	}
+	any := false
+	for i, t := range texts {
+		b.WriteString("- " + t + "\n")
+		for j, im := range byFeedback[i+1] {
+			f, ok := c.fbImgs[imageKey{int64(i + 1), im.ID}]
+			if !ok {
+				f = imageFile{Message: int64(i + 1), Feedback: true, Number: j + 1, Name: im.Name, Why: "the worker did not fetch it"}
+			}
+			b.WriteString(imageLine(&f) + "\n")
+			any = true
+		}
+	}
+	b.WriteString("\n")
+	if any {
+		b.WriteString(advice)
+	}
+	return b.String()
+}
+
+// feedbackImageAdvice follows the feedback when it holds images.
+const feedbackImageAdvice = "The images above are read-only copies for this run. Open each with the Read tool. Do not guess what an unavailable image shows: say that you could not see it, and tell the human when it matters to your answer.\n\n"
+
+// buildImageAdvice follows the feedback of a build run that has images. They
+// lie in the box's read-only input folder, which Claude's file tools may not
+// reach in every setup.
+const buildImageAdvice = "The images above are read-only copies for this run. Open each with the Read tool. If Read refuses the path, copy the file to .git/factory-images/ in your workspace and read it there; never add it to the repository. Do not guess what an unavailable image shows: say that you could not see it, and tell the human when it matters.\n\n"
+
+// buildImagesDir is the run's folder of feedback images on the host, and
+// boxImagesDir the same folder as the box sees it, read-only.
+func (r *buildRun) buildImagesDir() string { return filepath.Join(r.dir, "in", "images") }
+
+const boxImagesDir = boxIn + "/images"
+
+// fetchFeedbackImages puts the feedback's images into in/images/ of the
+// run's folder before the box starts, readable for all. A failed fetch never
+// stops the run: the prompt names the image as unavailable. It sets
+// r.images when at least one is there.
+func (r *buildRun) fetchFeedbackImages(ctx context.Context) {
+	c := r.c
+	if c.Build == nil || len(c.Build.FeedbackImages) == 0 {
+		return
+	}
+	files := planFeedbackImages(c, r.buildImagesDir())
+	c.fbImgs = map[imageKey]imageFile{}
+	n := 0
+	for i := range files {
+		f := &files[i]
+		f.open = true
+		r.w.ensureImage(ctx, c.RunID, f)
+		if f.Why == "" {
+			r.images = true
+		} else {
+			n++
+		}
+		// The prompt gives the path the box sees.
+		shown := *f
+		if shown.Path != "" {
+			shown.Path = boxImagesDir + "/" + filepath.Base(f.Path)
+		}
+		c.fbImgs[imageKey{f.Message, f.ID}] = shown
+	}
+	r.logf("%d feedback images for Claude, %d unavailable", len(files), n)
 }

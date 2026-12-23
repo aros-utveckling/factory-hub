@@ -171,10 +171,22 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 	if run.LeaseEnd <= ts(s.Now()) {
 		return Image{}, &RunEndedError{Reason: "expired"}
 	}
-	im, err := scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
-		JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
-		JOIN tasks t ON t.session_id = m.session_id
-		WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
+	task, err := s.Task(run.TaskID)
+	if err != nil {
+		return Image{}, err
+	}
+	var im Image
+	switch task.Kind {
+	case KindSplit, KindCheck, KindBuild:
+		im, err = scanImage(s.db.QueryRow(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN epic_event_images eei ON eei.image_id = i.id JOIN epic_events ev ON ev.id = eei.event_id
+			WHERE ev.epic_id = ? AND i.id = ?`, task.EpicID, imageID))
+	default:
+		im, err = scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
+			JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
+			JOIN tasks t ON t.session_id = m.session_id
+			WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
+	}
 	if err == sql.ErrNoRows {
 		return im, ErrNotFound
 	}
@@ -244,14 +256,74 @@ func (s *Store) EpicImages(epicID int64) ([]Image, error) {
 	return out, rows.Err()
 }
 
-// EpicImage returns a diagram of the epic, or ErrNotFound.
+// EpicImage returns a diagram or a feedback image of the epic, or ErrNotFound.
 func (s *Store) EpicImage(epicID, imageID int64) (Image, error) {
 	im, err := scanImage(s.db.QueryRow(`SELECT `+epicImageCols+` FROM images i JOIN epic_images ei ON ei.image_id = i.id
 		WHERE ei.epic_id = ? AND i.id = ?`, epicID, imageID))
 	if err == sql.ErrNoRows {
+		im, err = scanImage(s.db.QueryRow(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0
+			FROM images i JOIN epic_event_images eei ON eei.image_id = i.id JOIN epic_events ev ON ev.id = eei.event_id
+			WHERE ev.epic_id = ? AND i.id = ?`, epicID, imageID))
+	}
+	if err == sql.ErrNoRows {
 		return im, ErrNotFound
 	}
 	return im, err
+}
+
+// SendBack is one send back of an epic: the feedback with its images.
+type SendBack struct {
+	At     string
+	Who    string
+	Text   string
+	Images []Image
+}
+
+// EpicSendBacks returns an epic's send backs, oldest first. It uses the
+// same events as a split claim's feedback.
+func (s *Store) EpicSendBacks(epicID int64) ([]SendBack, error) {
+	rows, err := s.db.Query(`SELECT id, at, who, note FROM epic_events
+		WHERE epic_id = ? AND from_state IN ('review', 'accepted') AND to_state = 'approved' AND note <> '' ORDER BY id`, epicID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SendBack
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		var sb SendBack
+		if err := rows.Scan(&id, &sb.At, &sb.Who, &sb.Text); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+		out = append(out, sb)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i, id := range ids {
+		ir, err := s.db.Query(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0
+			FROM images i JOIN epic_event_images eei ON eei.image_id = i.id WHERE eei.event_id = ? ORDER BY eei.position`, id)
+		if err != nil {
+			return nil, err
+		}
+		for ir.Next() {
+			im, err := scanImage(ir)
+			if err != nil {
+				ir.Close()
+				return nil, err
+			}
+			out[i].Images = append(out[i].Images, im)
+		}
+		err = ir.Err()
+		ir.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // MaxCaption is the longest image caption, in characters.

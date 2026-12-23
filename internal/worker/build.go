@@ -39,6 +39,10 @@ type BuildClaim struct {
 	Instruction string `json:"instruction"`
 	// ReviewFindings are the blocking findings a fix task holds (R6).
 	ReviewFindings []ClaimReviewFinding `json:"review_findings"`
+	// Feedback is the human's feedback from sending the epic back, oldest
+	// first, with its images; an older hub sends neither.
+	Feedback       []string             `json:"feedback"`
+	FeedbackImages []ClaimFeedbackImage `json:"feedback_images"`
 }
 
 // ClaimReviewFinding is a review finding with its proof.
@@ -96,6 +100,8 @@ type buildRun struct {
 	// needsPlanning is a failed fix's reason it needs protected files
 	// (RL-32).
 	needsPlanning string
+	// images is set when the feedback's images are in in/images.
+	images bool
 }
 
 func (r *buildRun) logf(format string, args ...any) {
@@ -211,6 +217,7 @@ func (r *buildRun) setup(ctx context.Context) string {
 		}
 		os.Chmod(p, d.mode)
 	}
+	r.fetchFeedbackImages(ctx)
 	refs := []string{r.refs + "/start"}
 	if err := w.safeGit(ctx, repo, "update-ref", r.refs+"/start", r.start); err != nil {
 		return "git: " + cleanErr(err)
@@ -556,6 +563,9 @@ func (r *buildRun) buildArgs(session string, resume bool) []string {
 		"--restricted", "--safe-mode", "--disable-slash-commands", "--settings", r.sandboxSettings(),
 		"--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--permission-prompts", "none",
 		"--json-schema", schema, "--append-system-prompt", role}
+	if r.images {
+		a = append(a, "--add-dir", boxImagesDir)
+	}
 	if resume {
 		a = append(a, "--resume", session)
 	} else {

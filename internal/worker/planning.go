@@ -76,12 +76,14 @@ type BreakdownClaim struct {
 	Requirements  []ClaimRequirement `json:"requirements"`
 	Capabilities  []string           `json:"capabilities"`
 	Feedback      []string           `json:"feedback"`
-	Breakdowns    []ClaimBreakdown   `json:"breakdowns"`
-	ToAnswer      []ClaimFinding     `json:"findings_to_answer"`
-	ToJudge       []ClaimFinding     `json:"findings_to_judge"`
-	Version       int                `json:"version"`
-	Checklist     string             `json:"checklist"`
-	Instruction   string             `json:"instruction"`
+	// FeedbackImages are the images of the feedback; a hub before 0.4.x sends none.
+	FeedbackImages []ClaimFeedbackImage `json:"feedback_images"`
+	Breakdowns     []ClaimBreakdown     `json:"breakdowns"`
+	ToAnswer       []ClaimFinding       `json:"findings_to_answer"`
+	ToJudge        []ClaimFinding       `json:"findings_to_judge"`
+	Version        int                  `json:"version"`
+	Checklist      string               `json:"checklist"`
+	Instruction    string               `json:"instruction"`
 }
 
 // ClaimBreakdown is one breakdown version as a claim gives it.
@@ -437,7 +439,11 @@ func breakdownPrompt(c *Claim, bc *BreakdownClaim) string {
 	}
 	fmt.Fprintf(&b, "# Capability list\n\n%s\n\n", orNone(bc.Capabilities))
 	if len(bc.Feedback) > 0 {
-		b.WriteString("# The human's feedback from sending it back\n\n- " + strings.Join(bc.Feedback, "\n- ") + "\n\n")
+		if len(bc.FeedbackImages) == 0 {
+			b.WriteString("# The human's feedback from sending it back\n\n- " + strings.Join(bc.Feedback, "\n- ") + "\n\n")
+		} else {
+			b.WriteString(c.feedbackSection("# The human's feedback from sending it back", "", feedbackImageAdvice))
+		}
 	}
 	if bc.Cycle > 1 {
 		fmt.Fprintf(&b, "# Sent back\n\nThis epic was built and sent back %d time(s). The repo you read is the epic branch %s, which holds that work. "+

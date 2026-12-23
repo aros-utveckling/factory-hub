@@ -20,6 +20,8 @@ type BuildContext struct {
 	Capabilities []string
 	TestCommand  string
 	Instruction  string // TQ-60
+	// SendBacks are the epic's send backs with their images, oldest first.
+	SendBacks []SendBack
 	// ReviewFindings are the blocking findings a fix task holds (R6).
 	ReviewFindings []ReviewFinding
 }
@@ -55,6 +57,9 @@ func (s *Store) buildContext(task Task) (*BuildContext, error) {
 		return nil, err
 	}
 	bc.Capabilities = detail.Capabilities
+	if bc.SendBacks, err = s.EpicSendBacks(e.ID); err != nil {
+		return nil, err
+	}
 	for _, d := range detail.DependsOn {
 		o := DependencyOutcome{TaskID: d.ID, Title: d.Title, State: d.State}
 		runs, err := s.Runs(d.ID)

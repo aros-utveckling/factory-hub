@@ -73,6 +73,10 @@ type epicData struct {
 	OpenReview bool
 	// Diagrams are the epic's pictures with captions, in order (RQ-9).
 	Diagrams []store.Image
+	// SendBacks are the feedback sent back so far, oldest first, with images.
+	SendBacks []store.SendBack
+	// SendBackText is feedback kept in the form after a refusal.
+	SendBackText string
 	// Changes links to the epic's changes on GitHub, by commit, so it keeps
 	// working once the branch is merged; empty for other hosts (TQ-37).
 	Changes string
@@ -95,6 +99,11 @@ func (s *Server) handleEpic(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, problems []string, status int) {
+	s.renderEpicText(w, r, id, problems, status, "")
+}
+
+// renderEpicText is renderEpic with feedback text kept in the send-back form.
+func (s *Server) renderEpicText(w http.ResponseWriter, r *http.Request, id int64, problems []string, status int, text string) {
 	e, err := s.store.Epic(id)
 	if errors.Is(err, store.ErrNotFound) {
 		http.NotFound(w, r)
@@ -105,7 +114,7 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 		return
 	}
 	s.follow(w, r, e.ProjectID)
-	data := epicData{baseData: s.baseData(r), Epic: e, Problems: problems}
+	data := epicData{baseData: s.baseData(r), Epic: e, Problems: problems, SendBackText: text}
 	var bs []store.Breakdown
 	var tasks []store.Task
 	var limits store.Limits
@@ -137,6 +146,10 @@ func (s *Server) renderEpic(w http.ResponseWriter, r *http.Request, id int64, pr
 		return
 	}
 	if data.Diagrams, err = s.store.EpicImages(e.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	if data.SendBacks, err = s.store.EpicSendBacks(e.ID); err != nil {
 		serverError(w, err)
 		return
 	}
@@ -324,10 +337,6 @@ func rejectEpic(st *store.Store, id int64, r *http.Request, who string) error {
 
 func acceptEpic(st *store.Store, id int64, r *http.Request, who string) error {
 	return st.AcceptEpicAsk(id, r.PostFormValue("commit"), r.PostFormValue("ask_ok"), who)
-}
-
-func sendBackEpic(st *store.Store, id int64, r *http.Request, who string) error {
-	return st.SendBackEpic(id, r.PostFormValue("feedback"), who)
 }
 
 // githubRepo returns https://github.com/<owner>/<repo> for a repo address

@@ -83,18 +83,14 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 			s.refuse(w, r, id, []string{"the session is closed; reopen it to send messages"}, "")
 			return
 		}
-		rc := http.NewResponseController(w)
-		rc.SetReadDeadline(time.Now().Add(uploadReadTime))
-		rc.SetWriteDeadline(time.Now().Add(uploadWriteTime))
-		tmp, err := os.MkdirTemp("", "factory-upload-")
+		var problems []string
+		var cleanup func()
+		text, files, names, problems, cleanup, err = s.readMultipart(w, r, "text")
+		defer cleanup()
 		if err != nil {
 			serverError(w, err)
 			return
 		}
-		defer os.RemoveAll(tmp)
-		r.Body = http.MaxBytesReader(w, r.Body, s.uploadLimit)
-		var problems []string
-		text, files, names, problems = readUpload(r, tmp)
 		if len(problems) > 0 {
 			s.refuse(w, r, id, problems, text)
 			return
@@ -103,49 +99,18 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 		text = r.PostFormValue("text")
 	}
 
-	var imgs []store.Image
-	var saved []string
-	if len(files) > 0 {
-		var problems []string
-		kinds := make([]images.Kind, len(files))
-		for i, f := range files {
-			data, err := os.ReadFile(f)
-			if err != nil {
-				serverError(w, err)
-				return
-			}
-			k, err := images.Detect(data)
-			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s: %s", names[i], reason(err)))
-			}
-			kinds[i] = k
-		}
-		if len(problems) > 0 {
-			s.refuse(w, r, id, problems, text)
+	imgs, saved, problems, err := s.saveUploads(r, files, names)
+	if err != nil {
+		if errors.Is(err, images.ErrUnavailable) {
+			s.refuse(w, r, id, []string{imagesAway}, text)
 			return
 		}
-		ctx := context.WithoutCancel(r.Context())
-		for i, f := range files {
-			data, err := os.ReadFile(f)
-			if err == nil {
-				var sv images.Saved
-				sv, err = s.cfg.Images.Save(r.Context(), data, kinds[i].Ext)
-				if err == nil {
-					saved = append(saved, sv.Name)
-					imgs = append(imgs, store.Image{File: sv.Name, Name: names[i], ContentType: kinds[i].ContentType,
-						Size: sv.Size, Width: kinds[i].Width, Height: kinds[i].Height, SHA256: sv.SHA256})
-				}
-			}
-			if err != nil {
-				s.cfg.Images.Discard(ctx, saved)
-				if errors.Is(err, images.ErrUnavailable) {
-					s.refuse(w, r, id, []string{"the image folder is not available right now, so nothing was sent; try again later, or send the text without images"}, text)
-					return
-				}
-				serverError(w, err)
-				return
-			}
-		}
+		serverError(w, err)
+		return
+	}
+	if len(problems) > 0 {
+		s.refuse(w, r, id, problems, text)
+		return
 	}
 
 	workerID, err := s.store.SendMessageImages(id, who, text, imgs)
@@ -186,7 +151,7 @@ func reason(err error) string {
 
 // readUpload reads the multipart body as a stream: the text, and each file
 // into dir. A file that is too big is skipped, so every wrong file is named.
-func readUpload(r *http.Request, dir string) (text string, files, names, problems []string) {
+func readUpload(r *http.Request, dir, field string) (text string, files, names, problems []string) {
 	mr, err := r.MultipartReader()
 	if err != nil {
 		return "", nil, nil, []string{"the message could not be read"}
@@ -207,7 +172,7 @@ func readUpload(r *http.Request, dir string) (text string, files, names, problem
 			return text, nil, nil, problems
 		}
 		switch {
-		case part.FileName() == "" && part.FormName() == "text":
+		case part.FileName() == "" && part.FormName() == field:
 			b, _ := io.ReadAll(io.LimitReader(part, maxTextBytes))
 			text = string(b)
 			io.Copy(io.Discard, part)
@@ -319,4 +284,144 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, im store.Ima
 	h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	h.Set("Content-Length", strconv.Itoa(len(data)))
 	io.Copy(w, bytes.NewReader(data))
+}
+
+// imagesAway is the reason given when the image folder cannot take a file.
+const imagesAway = "the image folder is not available right now, so nothing was sent; try again later, or send the text without images"
+
+// saveUploads checks the kind of each uploaded file and saves them to the
+// image folder. Wrong files come back as problems, naming each. A folder
+// error comes back as err (ErrUnavailable when the folder is away); files
+// saved before it are discarded.
+func (s *Server) saveUploads(r *http.Request, files, names []string) (imgs []store.Image, saved, problems []string, err error) {
+	if len(files) == 0 {
+		return nil, nil, nil, nil
+	}
+	kinds := make([]images.Kind, len(files))
+	for i, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		k, err := images.Detect(data)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %s", names[i], reason(err)))
+		}
+		kinds[i] = k
+	}
+	if len(problems) > 0 {
+		return nil, nil, problems, nil
+	}
+	for i, f := range files {
+		data, err := os.ReadFile(f)
+		if err == nil {
+			var sv images.Saved
+			sv, err = s.cfg.Images.Save(r.Context(), data, kinds[i].Ext)
+			if err == nil {
+				saved = append(saved, sv.Name)
+				imgs = append(imgs, store.Image{File: sv.Name, Name: names[i], ContentType: kinds[i].ContentType,
+					Size: sv.Size, Width: kinds[i].Width, Height: kinds[i].Height, SHA256: sv.SHA256})
+			}
+		}
+		if err != nil {
+			s.cfg.Images.Discard(context.WithoutCancel(r.Context()), saved)
+			return nil, nil, nil, err
+		}
+	}
+	return imgs, saved, nil, nil
+}
+
+// readMultipart reads a multipart upload with the text in the given field
+// and the files in temporary files under a new folder, with the upload
+// deadlines and size limit. The caller removes the folder (cleanup).
+func (s *Server) readMultipart(w http.ResponseWriter, r *http.Request, field string) (text string, files, names, problems []string, cleanup func(), err error) {
+	rc := http.NewResponseController(w)
+	rc.SetReadDeadline(time.Now().Add(uploadReadTime))
+	rc.SetWriteDeadline(time.Now().Add(uploadWriteTime))
+	tmp, err := os.MkdirTemp("", "factory-upload-")
+	if err != nil {
+		return "", nil, nil, nil, func() {}, err
+	}
+	cleanup = func() { os.RemoveAll(tmp) }
+	r.Body = http.MaxBytesReader(w, r.Body, s.uploadLimit)
+	text, files, names, problems = readUpload(r, tmp, field)
+	return text, files, names, problems, cleanup, nil
+}
+
+func isMultipart(r *http.Request) bool {
+	mt, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return mt == "multipart/form-data" && params["boundary"] != ""
+}
+
+// handleSendBack sends an epic back with feedback and, optionally, images.
+// It takes multipart (feedback, images) or a plain urlencoded form.
+func (s *Server) handleSendBack(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "epic")
+	if !ok {
+		return
+	}
+	who := store.UserActor(sessionFromContext(r.Context()).UserID)
+	var text string
+	var files, names []string
+	if isMultipart(r) {
+		e, err := s.store.Epic(id)
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if e.State != store.EpicReview && e.State != store.EpicAccepted {
+			s.renderEpic(w, r, id, []string{fmt.Sprintf("epic E%d is %s and cannot become %s", e.Number, e.State, store.EpicApproved)}, http.StatusConflict)
+			return
+		}
+		var problems []string
+		var cleanup func()
+		text, files, names, problems, cleanup, err = s.readMultipart(w, r, "feedback")
+		defer cleanup()
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if len(problems) > 0 {
+			s.renderEpicText(w, r, id, problems, http.StatusUnprocessableEntity, text)
+			return
+		}
+	} else {
+		text = r.PostFormValue("feedback")
+	}
+	imgs, saved, problems, err := s.saveUploads(r, files, names)
+	if err != nil {
+		if errors.Is(err, images.ErrUnavailable) {
+			s.renderEpicText(w, r, id, []string{imagesAway}, http.StatusUnprocessableEntity, text)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	if len(problems) > 0 {
+		s.renderEpicText(w, r, id, problems, http.StatusUnprocessableEntity, text)
+		return
+	}
+	err = s.store.SendBackEpicImages(id, text, who, imgs)
+	if err != nil && len(saved) > 0 {
+		s.cfg.Images.Discard(context.WithoutCancel(r.Context()), saved)
+	}
+	var verr *store.ValidationError
+	var cerr *store.ConflictError
+	switch {
+	case errors.As(err, &verr):
+		s.renderEpicText(w, r, id, verr.Problems, http.StatusUnprocessableEntity, text)
+		return
+	case errors.As(err, &cerr):
+		s.renderEpicText(w, r, id, []string{cerr.Reason}, http.StatusConflict, text)
+		return
+	case err != nil:
+		actionError(w, r, err)
+		return
+	}
+	s.waiters.wakeAll()
+	redirect(w, r, fmt.Sprintf("/epics/%d", id))
 }

@@ -482,6 +482,13 @@ func (s *Store) RejectEpic(epicID int64, feedback, who string) error {
 // on the epic branch; earlier rounds stay readable but no longer count
 // (TQ-40, TQ-64). A failed merge task is cancelled (TQ-43).
 func (s *Store) SendBackEpic(epicID int64, feedback, who string) error {
+	return s.SendBackEpicImages(epicID, feedback, who, nil)
+}
+
+// SendBackEpicImages is SendBackEpic with images attached to the feedback.
+// The state change, image rows and links are made in one transaction; the
+// images are linked to the send-back event itself.
+func (s *Store) SendBackEpicImages(epicID int64, feedback, who string, images []Image) error {
 	feedback = strings.TrimSpace(feedback)
 	if feedback == "" {
 		return &ValidationError{Problems: []string{"feedback is required to send an epic back"}}
@@ -510,6 +517,21 @@ func (s *Store) SendBackEpic(epicID int64, feedback, who string) error {
 		}
 		if err := setEpicState(tx, e, EpicApproved, who, feedback, now, EpicReview, EpicAccepted); err != nil {
 			return err
+		}
+		if len(images) > 0 {
+			var evID int64
+			if err := tx.QueryRow(`SELECT id FROM epic_events WHERE epic_id = ? ORDER BY id DESC LIMIT 1`, e.ID).Scan(&evID); err != nil {
+				return err
+			}
+			for i, im := range images {
+				id, err := insertImage(tx, im, who, now)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(`INSERT INTO epic_event_images(event_id, image_id, position) VALUES (?, ?, ?)`, evID, id, i+1); err != nil {
+					return err
+				}
+			}
 		}
 		failedReviews, err := queryTasks(tx, `SELECT `+taskCols+` FROM tasks WHERE epic_id = ? AND kind = 'review' AND state = 'failed'`, e.ID)
 		if err != nil {

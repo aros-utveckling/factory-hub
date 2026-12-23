@@ -103,7 +103,8 @@ type BreakdownContext struct {
 	Epic         Epic
 	Requirements []Requirement // each with only the version the epic links to
 	Capabilities []string
-	Feedback     []string // from being sent back
+	Feedback     []string   // from being sent back
+	SendBacks    []SendBack // the same send backs with their images, oldest first
 	EarlierTasks []EpicTaskOutcome
 	Breakdowns   []Breakdown // oldest first
 	Round        int
@@ -400,6 +401,9 @@ func (s *Store) breakdownContext(task Task) (*BreakdownContext, error) {
 		if (ev.From == EpicReview || ev.From == EpicAccepted) && ev.To == EpicApproved && ev.Note != "" {
 			bc.Feedback = append(bc.Feedback, ev.Note)
 		}
+	}
+	if bc.SendBacks, err = s.EpicSendBacks(e.ID); err != nil {
+		return nil, err
 	}
 	bc.StartFrom = e.Branch
 	var built bool

@@ -143,6 +143,9 @@ type buildJSON struct {
 	Dependencies []dependencyJSON  `json:"dependencies"`
 	TestCommand  string            `json:"test_command"`
 	Instruction  string            `json:"instruction"`
+	// Feedback and FeedbackImages: the epic's send backs; left out when none.
+	Feedback       []string            `json:"feedback,omitempty"`
+	FeedbackImages []feedbackImageJSON `json:"feedback_images,omitempty"`
 	// ReviewFindings: the blocking findings a fix task holds (R6).
 	ReviewFindings []reviewFindingJSON `json:"review_findings,omitempty"`
 }
@@ -221,21 +224,24 @@ type rejectedJSON struct {
 
 // breakdownJSON is a split or check claim's content (TQ-34).
 type breakdownJSON struct {
-	Epic          epicJSON            `json:"epic"`
-	Cycle         int                 `json:"cycle"`
-	StartFrom     string              `json:"start_from"`
-	Round         int                 `json:"round"`
-	RoundsAllowed int                 `json:"rounds_allowed"`
-	Requirements  []requirementJSON   `json:"requirements"`
-	Capabilities  []string            `json:"capabilities"`
-	Feedback      []string            `json:"feedback"`
-	EarlierTasks  []epicTaskJSON      `json:"earlier_tasks"`
-	Breakdowns    []breakdownVersJSON `json:"breakdowns"`
-	ToAnswer      []findingJSON       `json:"findings_to_answer,omitempty"`
-	ToJudge       []findingJSON       `json:"findings_to_judge,omitempty"`
-	Version       int                 `json:"version,omitempty"`
-	Checklist     string              `json:"checklist,omitempty"`
-	Instruction   string              `json:"instruction,omitempty"`
+	Epic          epicJSON          `json:"epic"`
+	Cycle         int               `json:"cycle"`
+	StartFrom     string            `json:"start_from"`
+	Round         int               `json:"round"`
+	RoundsAllowed int               `json:"rounds_allowed"`
+	Requirements  []requirementJSON `json:"requirements"`
+	Capabilities  []string          `json:"capabilities"`
+	Feedback      []string          `json:"feedback"`
+	// FeedbackImages: the send backs' images; Feedback is the 1-based place
+	// in Feedback. Left out when empty.
+	FeedbackImages []feedbackImageJSON `json:"feedback_images,omitempty"`
+	EarlierTasks   []epicTaskJSON      `json:"earlier_tasks"`
+	Breakdowns     []breakdownVersJSON `json:"breakdowns"`
+	ToAnswer       []findingJSON       `json:"findings_to_answer,omitempty"`
+	ToJudge        []findingJSON       `json:"findings_to_judge,omitempty"`
+	Version        int                 `json:"version,omitempty"`
+	Checklist      string              `json:"checklist,omitempty"`
+	Instruction    string              `json:"instruction,omitempty"`
 }
 
 type epicTaskJSON struct {
@@ -333,6 +339,33 @@ type choiceJSON struct {
 	Picked   []int64 `json:"picked"`
 	// AnswerMessageID is left out until the choice is answered.
 	AnswerMessageID int64 `json:"answer_message_id,omitempty"`
+}
+
+// feedbackImageJSON is an image of a send back. Feedback is its 1-based
+// place in the claim's feedback list.
+type feedbackImageJSON struct {
+	Feedback int    `json:"feedback"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+// sendBacksToJSON gives the feedback texts and their images.
+func sendBacksToJSON(sbs []store.SendBack) ([]string, []feedbackImageJSON) {
+	var texts []string
+	var imgs []feedbackImageJSON
+	for i, sb := range sbs {
+		texts = append(texts, sb.Text)
+		for _, im := range sb.Images {
+			imgs = append(imgs, feedbackImageJSON{Feedback: i + 1, ID: im.ID, Name: im.Name, Type: im.ContentType, Size: im.Size,
+				SHA256: im.SHA256, Width: im.Width, Height: im.Height})
+		}
+	}
+	return texts, imgs
 }
 
 type imageJSON struct {
@@ -440,6 +473,7 @@ func claimJSON(c *store.Claim) claimReply {
 			Title: c.Task.Title, Brief: c.Task.Brief, Criteria: c.Task.Criteria, Tests: c.Task.Tests,
 			Capabilities: nonNil(b.Capabilities), Comments: commentsToJSON(b.Comments), Dependencies: []dependencyJSON{},
 			TestCommand: b.TestCommand, Instruction: b.Instruction}
+		bj.Feedback, bj.FeedbackImages = sendBacksToJSON(b.SendBacks)
 		for _, r := range b.Requirements {
 			bj.Requirements = append(bj.Requirements, requirementToJSON(r))
 		}
@@ -484,6 +518,7 @@ func claimJSON(c *store.Claim) claimReply {
 		bj := &breakdownJSON{Epic: epicToJSON(b.Epic), Cycle: c.Task.Cycle, StartFrom: b.StartFrom, Round: b.Round, RoundsAllowed: b.Epic.RoundsAllowed,
 			Requirements: []requirementJSON{}, Capabilities: nonNil(b.Capabilities), Feedback: nonNil(b.Feedback),
 			EarlierTasks: []epicTaskJSON{}, Breakdowns: []breakdownVersJSON{}}
+		_, bj.FeedbackImages = sendBacksToJSON(b.SendBacks)
 		for _, r := range b.Requirements {
 			bj.Requirements = append(bj.Requirements, requirementToJSON(r))
 		}

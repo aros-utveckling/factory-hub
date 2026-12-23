@@ -179,7 +179,7 @@ func main() {
 		}})
 	}
 	if r.ReadImages {
-		readImages(home, n, string(stdin), cwd)
+		readImages(home, n, string(stdin), cwd, addDirs(args))
 	}
 	var shOut []byte
 	if r.Sh != "" {
@@ -247,30 +247,74 @@ type imageSeen struct {
 	// MessageID is the hub's ID of the message, as the line gives it.
 	MessageID int64  `json:"message_id"`
 	Text      string `json:"text"` // the first line of that message
-	Path      string `json:"path,omitempty"`
-	Name      string `json:"name"`
-	SHA256    string `json:"sha256,omitempty"`
-	Size      int    `json:"size,omitempty"`
+	// Feedback is the number of the feedback, for an image of the human's
+	// send-back feedback; FeedbackText is that feedback's text.
+	Feedback     int    `json:"feedback,omitempty"`
+	FeedbackText string `json:"feedback_text,omitempty"`
+	Path         string `json:"path,omitempty"`
+	Name         string `json:"name"`
+	SHA256       string `json:"sha256,omitempty"`
+	Size         int    `json:"size,omitempty"`
 	// Unavailable is why the prompt calls the image unavailable.
 	Unavailable string `json:"unavailable,omitempty"`
 	// Error is why a listed file could not be read; Outside says that it
-	// lies outside the working folder, so it was not read.
+	// lies outside the working folder and the --add-dir folders, so it was
+	// not read.
 	Error   string `json:"error,omitempty"`
 	Outside bool   `json:"outside,omitempty"`
+	// Mode and DirMode are the permissions of the file and its folder.
+	Mode    int `json:"mode,omitempty"`
+	DirMode int `json:"dir_mode,omitempty"`
+}
+
+// addDirs are the folders given with --add-dir: every argument after it up
+// to the next flag.
+func addDirs(args []string) []string {
+	var dirs []string
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--add-dir" {
+			continue
+		}
+		for i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+			i++
+			dirs = append(dirs, args[i])
+		}
+	}
+	return dirs
 }
 
 // readImages reads the prompt's "- Image N of message M: <path or
-// unavailable> (original name "x")" lines. Like Claude's restricted file
-// tools, it reads only inside its working folder.
-func readImages(home string, n int, prompt, cwd string) {
-	root, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		root = cwd
+// unavailable> (original name "x")" lines, and the same lines "of feedback
+// F" under the human's send-back feedback. Like Claude's restricted file
+// tools, it reads only inside its working folder and the --add-dir folders.
+func readImages(home string, n int, prompt, cwd string, add []string) {
+	var roots []string
+	for _, d := range append([]string{cwd}, add...) {
+		if r, err := filepath.EvalSymlinks(d); err == nil {
+			d = r
+		}
+		roots = append(roots, d)
+	}
+	inside := func(real string) bool {
+		for _, root := range roots {
+			rel, err := filepath.Rel(root, real)
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
 	}
 	seen := []imageSeen{}
 	msg, text, wantText := 0, "", false
+	inFeedback, fbTexts := false, []string{}
 	for _, line := range strings.Split(prompt, "\n") {
 		switch {
+		case strings.HasPrefix(line, "#") && strings.HasPrefix(strings.TrimLeft(line, "# "), "The human's feedback"):
+			inFeedback, fbTexts = true, nil
+			continue
+		case inFeedback && line == "" && len(fbTexts) > 0, strings.HasPrefix(line, "#"):
+			inFeedback = false
+			continue
 		case strings.HasPrefix(line, "Human (") || strings.HasPrefix(line, "You ("):
 			msg++
 			wantText = true
@@ -279,12 +323,22 @@ func readImages(home string, n int, prompt, cwd string) {
 		case wantText:
 			text, wantText = line, false
 			continue
+		case inFeedback && strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "- Image "):
+			fbTexts = append(fbTexts, strings.TrimPrefix(line, "- "))
+			continue
 		case !strings.HasPrefix(line, "- Image "):
 			continue
 		}
 		_, rest, _ := strings.Cut(line, ": ")
 		s := imageSeen{Message: msg, Text: text}
-		fmt.Sscanf(line, "- Image %d of message %d:", new(int), &s.MessageID)
+		if strings.Contains(line, " of feedback ") {
+			fmt.Sscanf(line, "- Image %d of feedback %d:", new(int), &s.Feedback)
+			if s.Feedback >= 1 && s.Feedback <= len(fbTexts) {
+				s.FeedbackText = fbTexts[s.Feedback-1]
+			}
+		} else {
+			fmt.Sscanf(line, "- Image %d of message %d:", new(int), &s.MessageID)
+		}
 		why := ""
 		if i := strings.LastIndex(rest, " (original name "); i >= 0 {
 			name, after, _ := strings.Cut(rest[i+len(" (original name "):], "): ")
@@ -302,13 +356,10 @@ func readImages(home string, n int, prompt, cwd string) {
 		}
 		s.Path = rest
 		real, err := filepath.EvalSymlinks(rest)
-		if err == nil {
-			rel, rerr := filepath.Rel(root, real)
-			if rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				s.Outside = true
-				seen = append(seen, s)
-				continue
-			}
+		if err == nil && !inside(real) {
+			s.Outside = true
+			seen = append(seen, s)
+			continue
 		}
 		data, err := os.ReadFile(rest)
 		if err != nil {
@@ -316,6 +367,12 @@ func readImages(home string, n int, prompt, cwd string) {
 		} else {
 			sum := sha256.Sum256(data)
 			s.SHA256, s.Size = hex.EncodeToString(sum[:]), len(data)
+			if fi, err := os.Stat(rest); err == nil {
+				s.Mode = int(fi.Mode().Perm())
+			}
+			if fi, err := os.Stat(filepath.Dir(rest)); err == nil {
+				s.DirMode = int(fi.Mode().Perm())
+			}
 		}
 		seen = append(seen, s)
 	}

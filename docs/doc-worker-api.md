@@ -84,7 +84,8 @@ sequenceDiagram
 - `messages` is the whole conversation, oldest first. Answer the human messages after your last reply.
 - A message with images has `images`: `[{id, name, type, size, sha256, width, height, caption}]`, in order; left out when empty; `caption` only on a worker's image. A message of only images has a fixed `text` that says so. The claim never reads the image folder.
 - A worker message that offers images has `choice`: `{question, images: [image ids], answered, picked: [image ids], answer_message_id}`; left out when there is none. The human's answer is also an ordinary human message that says which images were picked, then the comment. `picked` is empty after "None of these"; `answer_message_id` is left out until it is answered.
-- Fetch an image with `GET /runs/{run_id}/images/{image_id}` only for an image in the claim. Check `size` and `sha256`. An answer can take about 10 s before a 503 `image_unavailable`: the folder is away; tell the AI and go on.
+- `split`, `check` and `build` claims have `feedback_images` (left out when empty): `[{feedback, id, name, type, size, sha256, width, height}]`, ordered by feedback then position. `feedback` is the 1-based place in the claim's `feedback` list (strings; in `build` left out when the epic was never sent back). The claim never reads the image folder.
+- Fetch an image with `GET /runs/{run_id}/images/{image_id}` only for an image in the claim. A `split`, `check` or `build` run may fetch the images of its epic's send backs; no other kind may, and no run may fetch another epic's. Check `size` and `sha256`. An answer can take about 10 s before a 503 `image_unavailable`: the folder is away; tell the AI and go on.
 - `versions` is newest first. States: `draft`, `approved`, `discarded`, `replaced`, `retired`.
 - `progress` is empty without an `approved` version.
 
@@ -159,7 +160,7 @@ Body: `{"error": code, "reason": text, "problems": [...]}`. A build report refus
 | 401 | `bad_token` | missing, unknown, replaced or revoked token; also ends a claim that is waiting when the token changes |
 | 403 | `not_your_run` | another worker holds this run |
 | 404 | `no_such_run` | no run with that ID |
-| 404 | `no_such_image` | the image is not in this run's task, or was sent after the claim |
+| 404 | `no_such_image` | the image is not in this run's task (or epic), or was sent after the claim |
 | 503 | `image_unavailable` | the image folder or file can't be read now; the run goes on |
 | 409 | `expired` | your lease ran out; drop the work |
 | 409 | `cancelled` | the human cancelled the task, closed the session or moved it to another worker |
