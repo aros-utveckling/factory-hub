@@ -137,6 +137,9 @@ func WorkerActor(id int64) string { return "worker:" + itoa(id) }
 
 const ServerActor = "server"
 
+// SettingActor is who an automatic step approves as: the project's setting.
+const SettingActor = "setting"
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // DB exposes the database for tests that check what is stored.

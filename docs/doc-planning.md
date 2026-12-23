@@ -22,10 +22,24 @@ flowchart LR
   acc -- merge failed, send back --> again
 ```
 
+Edit project has six ticks, all off. Three work (auto below); the other three can't be ticked yet.
+
+```mermaid
+flowchart LR
+  d[worker draft with test] -- auto 1 --> a[approved requirement]
+  a -- auto 2, once per version --> p[plan task]
+  p --> e[proposed epic]
+  e -- auto 3 --> s[split task]
+```
+
 ## Rules worth knowing
 
 | Rule | How |
 |---|---|
+| Automatic steps | Per project, off by default, human-only, applied at once to what waits and never to another project. Unticking undoes nothing. History shows "project setting" and the time. |
+| Auto drafts | Approved with the accepted report only if a worker created and last edited the draft and it has a test. Human-written or human-edited drafts wait. |
+| Auto planning | Approved `uncovered` requirements, one plan task at a time, each version at most once (`plan_versions`). Failing ones never start it; planning by hand still works. |
+| Auto epics | Every proposed epic is approved with one split task. Rejecting or cancelling one starts no planning. |
 | Pictures | A requirement version holds up to 10 reference pictures with captions. A change to them is an edit (a new draft); older versions keep theirs. Added by upload or from a project session; removing one never deletes the image. |
 | Versions | Epics link to the requirement version the plan claim gave. A newer approved version marks the epic "requirement changed". |
 | One open | One plan task per project, one split or check per epic. |

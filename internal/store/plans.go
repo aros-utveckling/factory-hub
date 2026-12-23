@@ -65,22 +65,46 @@ func (s *Store) StartPlanning(projectID int64, numbers []int64, who string) (int
 		if len(p) > 0 {
 			return &ValidationError{Problems: p}
 		}
-		now := ts(s.Now())
-		id, err = insertTask(tx, Task{Kind: KindPlan, ProjectID: projectID, Priority: 3}, TaskReady, who, now)
-		if isUniqueViolation(err) {
-			return conflict("this project already has a plan task that is not done or cancelled")
-		}
-		if err != nil {
-			return err
-		}
+		var ids []int64
 		for _, n := range numbers {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO plan_requirements(task_id, requirement_id) VALUES (?, ?)`, id, byNumber[n].ID); err != nil {
-				return err
-			}
+			ids = append(ids, byNumber[n].ID)
 		}
-		return nil
+		id, err = createPlanTask(tx, projectID, ids, who, ts(s.Now()))
+		return err
 	})
 	return id, err
+}
+
+// createPlanTask makes one ready plan task holding the requirements and
+// records the approved versions it holds (once-per-version planning).
+func createPlanTask(tx *sql.Tx, projectID int64, reqIDs []int64, who, now string) (int64, error) {
+	id, err := insertTask(tx, Task{Kind: KindPlan, ProjectID: projectID, Priority: 3}, TaskReady, who, now)
+	if isUniqueViolation(err) {
+		return 0, conflict("this project already has a plan task that is not done or cancelled")
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, rid := range reqIDs {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO plan_requirements(task_id, requirement_id) VALUES (?, ?)`, id, rid); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO plan_versions(task_id, requirement_id, version_id)
+			SELECT ?, requirement_id, id FROM requirement_versions WHERE requirement_id = ? AND state = 'approved'`, id, rid); err != nil {
+			return 0, err
+		}
+	}
+	return id, nil
+}
+
+// recordPlanVersions adds the versions a plan claim gave for the
+// requirements the task holds.
+func recordPlanVersions(tx *sql.Tx, runID, taskID int64) error {
+	_, err := tx.Exec(`INSERT OR IGNORE INTO plan_versions(task_id, requirement_id, version_id)
+		SELECT ?, rv.requirement_id, rv.version_id FROM run_versions rv
+		JOIN plan_requirements p ON p.task_id = ? AND p.requirement_id = rv.requirement_id
+		WHERE rv.run_id = ?`, taskID, taskID, runID)
+	return err
 }
 
 // PlanRequirements returns the numbers of the requirements a plan task
@@ -285,6 +309,10 @@ func acceptPlan(tx *sql.Tx, task Task, runID int64, rep *Report, who, now string
 			return nil, err
 		}
 		ids[in.Key] = id
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO plan_versions(task_id, requirement_id, version_id)
+			SELECT ?, requirement_id, version_id FROM epic_requirements WHERE epic_id = ?`, task.ID, id); err != nil {
+			return nil, err
+		}
 		if err := insertEpicImages(tx, id, in.Images, who, now); err != nil {
 			return nil, err
 		}

@@ -18,6 +18,8 @@ type projectFormData struct {
 	Stored       store.Project
 	TestCommands []store.TestCommandEvent
 	Names        map[string]string
+	Steps        []store.AutoStep
+	StepEvents   []store.AutoStepEvent
 }
 
 // loadTestCommand fills the test command card of Edit project.
@@ -27,6 +29,12 @@ func (s *Server) loadTestCommand(d *projectFormData, id int64) error {
 		return err
 	}
 	if d.TestCommands, err = s.store.TestCommandEvents(id); err != nil {
+		return err
+	}
+	if d.Steps, err = s.store.AutoSteps(id); err != nil {
+		return err
+	}
+	if d.StepEvents, err = s.store.AutoStepEvents(id); err != nil {
 		return err
 	}
 	d.Names, err = s.store.ActorNames()
@@ -139,5 +147,37 @@ func (s *Server) handleTestCommand(w http.ResponseWriter, r *http.Request) {
 		actionError(w, r, err)
 		return
 	}
+	redirect(w, r, fmt.Sprintf("/projects/%d/edit", p.ID))
+}
+
+// handleAutoSteps saves the ticks of the automatic steps (R45). Only a
+// signed-in human reaches it.
+func (s *Server) handleAutoSteps(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.projectFromPath(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	who := store.UserActor(sessionFromContext(r.Context()).UserID)
+	if err := s.store.SetAutoSteps(p.ID, r.PostForm["step"], who); err != nil {
+		var verr *store.ValidationError
+		if !errors.As(err, &verr) {
+			actionError(w, r, err)
+			return
+		}
+		data := projectFormData{baseData: s.baseData(r), Project: p, Problems: verr.Problems}
+		if err := s.loadTestCommand(&data, p.ID); err != nil {
+			serverError(w, err)
+			return
+		}
+		data.Active = "requirements"
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		render(w, s.projectFormTmpl, "layout", data)
+		return
+	}
+	s.waiters.wakeAll() // a saved tick may have made new work
 	redirect(w, r, fmt.Sprintf("/projects/%d/edit", p.ID))
 }
