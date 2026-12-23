@@ -332,6 +332,8 @@ type imageJSON struct {
 	SHA256 string `json:"sha256"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	// Caption is left out when the image has none.
+	Caption string `json:"caption,omitempty"`
 }
 
 // imagesOnlyText is the text of a message that holds only images, so an older
@@ -390,7 +392,7 @@ func claimJSON(c *store.Claim) claimReply {
 			mj := messageJSON{ID: m.ID, Author: m.Author, Text: m.Text, At: apiTime(m.At)}
 			for _, im := range m.Images {
 				mj.Images = append(mj.Images, imageJSON{ID: im.ID, Name: im.Name, Type: im.ContentType, Size: im.Size,
-					SHA256: im.SHA256, Width: im.Width, Height: im.Height})
+					SHA256: im.SHA256, Width: im.Width, Height: im.Height, Caption: im.Caption})
 			}
 			if mj.Text == "" && len(mj.Images) > 0 {
 				mj.Text = imagesOnlyText

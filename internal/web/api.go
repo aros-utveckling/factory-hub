@@ -2,14 +2,19 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/aros-utveckling/factory-hub/internal/images"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
@@ -234,29 +239,153 @@ type renewJSON struct {
 	Comments []commentJSON `json:"comments"`
 }
 
-// handleAPIReport takes a success or failure report (TQ-15).
+const (
+	maxReportBody   = 160 << 20 // the whole report with its images
+	maxReportImages = 100 << 20 // all images of one report together
+	reportReadTime  = 10 * time.Minute
+	reportWriteTime = 15 * time.Minute
+)
+
+// handleAPIReport takes a success or failure report (TQ-15). Images are
+// checked and saved first, then the store writes everything in one
+// transaction; files that no row uses are discarded afterwards.
 func (s *Server) handleAPIReport(w http.ResponseWriter, r *http.Request) {
 	wk := workerFromContext(r.Context())
 	runID, ok := apiRunID(w, r)
 	if !ok {
 		return
 	}
+	rc := http.NewResponseController(w)
+	rc.SetReadDeadline(time.Now().Add(reportReadTime))
+	rc.SetWriteDeadline(time.Now().Add(reportWriteTime))
+	r.Body = http.MaxBytesReader(w, r.Body, maxReportBody)
 	var rep store.Report
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&rep); err != nil {
-		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "body must be a JSON report: " + err.Error()})
+		var mbe *http.MaxBytesError
+		reason := "body must be a JSON report: " + err.Error()
+		if errors.As(err, &mbe) {
+			reason = fmt.Sprintf("the report is bigger than %d MB; send fewer or smaller images", maxReportBody>>20)
+		}
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: reason})
 		return
+	}
+	var saved []string
+	if len(rep.Images) > 0 {
+		var done bool
+		saved, done = s.prepareReportImages(w, r, wk.ID, runID, &rep)
+		if done {
+			return
+		}
+	}
+	discard := func(files []string) {
+		if len(files) > 0 {
+			s.cfg.Images.Discard(context.WithoutCancel(r.Context()), files)
+		}
 	}
 	answer, err := s.store.SubmitReport(wk.ID, runID, rep)
 	if err != nil {
+		discard(saved)
 		apiRunError(w, err)
 		return
+	}
+	if len(saved) > 0 {
+		var unused []string
+		used, uerr := s.store.UsedImageFiles(saved)
+		if uerr == nil {
+			for _, f := range saved {
+				if !used[f] {
+					unused = append(unused, f)
+				}
+			}
+			discard(unused)
+		}
 	}
 	s.wakeSession(runID)
 	s.waiters.wakeAll() // a plan, split or check report may have made new work
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(answer)
+}
+
+// prepareReportImages decodes, checks and saves a report's images. On return
+// the report holds each image's SHA-256 and file facts and no bytes. done
+// means an answer was already written. If the run is over, nothing is saved
+// and SubmitReport gives the answer (a repeat, or 409).
+func (s *Server) prepareReportImages(w http.ResponseWriter, r *http.Request, workerID, runID int64, rep *store.Report) (saved []string, done bool) {
+	datas := make([][]byte, len(rep.Images))
+	var problems []string
+	total := 0
+	label := func(i int) string {
+		return fmt.Sprintf("image %d (%s)", i+1, strings.TrimSpace(rep.Images[i].Caption))
+	}
+	if len(rep.Images) > maxImagesPerSend {
+		problems = append(problems, fmt.Sprintf("a reply can have %d images at most, and %d were sent", maxImagesPerSend, len(rep.Images)))
+	}
+	for i := range rep.Images {
+		im := &rep.Images[i]
+		im.Name = store.CleanImageName(im.Name)
+		if why := store.CheckCaption(im.Caption); why != "" {
+			problems = append(problems, fmt.Sprintf("image %d: %s", i+1, why))
+		}
+		b, err := base64.StdEncoding.DecodeString(im.Data)
+		if err != nil {
+			problems = append(problems, label(i)+": data is not valid base64")
+			continue
+		}
+		im.Data = ""
+		datas[i] = b
+		total += len(b)
+		sum := sha256.Sum256(b)
+		im.SHA256 = hex.EncodeToString(sum[:])
+	}
+	open, err := s.store.RunOpen(workerID, runID)
+	if err != nil {
+		apiRunError(w, err)
+		return nil, true
+	}
+	if !open {
+		return nil, false // SubmitReport answers; keep nothing
+	}
+	kinds := make([]images.Kind, len(datas))
+	for i, b := range datas {
+		if b == nil {
+			continue
+		}
+		if len(b) > maxImageBytes {
+			problems = append(problems, fmt.Sprintf("%s: the image is bigger than %d MB", label(i), maxImageBytes>>20))
+			continue
+		}
+		k, err := images.Detect(b)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %s", label(i), reason(err)))
+			continue
+		}
+		kinds[i] = k
+	}
+	if total > maxReportImages {
+		problems = append(problems, fmt.Sprintf("the images are more than %d MB in total", maxReportImages>>20))
+	}
+	if len(problems) > 0 {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "invalid", Reason: "refused; nothing changed and the task is still running", Problems: problems})
+		return nil, true
+	}
+	for i, b := range datas {
+		sv, err := s.cfg.Images.Save(r.Context(), b, kinds[i].Ext)
+		if err != nil {
+			s.cfg.Images.Discard(context.WithoutCancel(r.Context()), saved)
+			if errors.Is(err, images.ErrUnavailable) {
+				writeJSON(w, http.StatusServiceUnavailable, apiError{Error: "image_unavailable", Reason: "the image folder is not available right now; nothing was kept and the task is still running; send the same report again later"})
+			} else {
+				serverError(w, err)
+			}
+			return nil, true
+		}
+		saved = append(saved, sv.Name)
+		im := &rep.Images[i]
+		im.File, im.ContentType, im.Size, im.Width, im.Height = sv.Name, kinds[i].ContentType, sv.Size, kinds[i].Width, kinds[i].Height
+	}
+	return saved, false
 }
 
 // handleAPIGiveBack hands back the task a worker holds, with a reason and

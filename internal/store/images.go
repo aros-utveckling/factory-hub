@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"database/sql"
 	"strings"
 	"unicode"
@@ -20,6 +21,7 @@ type Image struct {
 	SHA256      string
 	At          string
 	Who         string
+	Caption     string // on a worker message; empty for a human's image
 }
 
 // MaxImageName is the longest original file name kept.
@@ -84,19 +86,8 @@ func (s *Store) SendMessageImages(sessionID int64, who, text string, images []Im
 		if err != nil {
 			return err
 		}
-		for i, im := range images {
-			r, err := tx.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, im.File, CleanImageName(im.Name), im.ContentType, im.Size, im.Width, im.Height, im.SHA256, now, who)
-			if err != nil {
-				return err
-			}
-			imgID, err := r.LastInsertId()
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(`INSERT INTO message_images(message_id, image_id, position) VALUES (?, ?, ?)`, msgID, imgID, i+1); err != nil {
-				return err
-			}
+		if err := insertMessageImages(tx, msgID, who, images, now); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(`UPDATE writing_sessions SET last_activity_at = ? WHERE id = ?`, now, sessionID); err != nil {
 			return err
@@ -111,11 +102,11 @@ func (s *Store) SendMessageImages(sessionID int64, who, text string, images []Im
 	return workerID, err
 }
 
-const imageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who`
+const imageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, mi.caption`
 
 func scanImage(row interface{ Scan(...any) error }) (Image, error) {
 	var im Image
-	err := row.Scan(&im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who)
+	err := row.Scan(&im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption)
 	return im, err
 }
 
@@ -132,7 +123,7 @@ func messageImages(q querier, sessionID int64) (map[int64][]Image, error) {
 	for rows.Next() {
 		var mid int64
 		var im Image
-		if err := rows.Scan(&mid, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who); err != nil {
+		if err := rows.Scan(&mid, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption); err != nil {
 			return nil, err
 		}
 		out[mid] = append(out[mid], im)
@@ -172,9 +163,96 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 	im, err := scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
 		JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
 		JOIN tasks t ON t.session_id = m.session_id
-		WHERE t.id = ? AND t.kind = 'write' AND m.received_by_run IS NOT NULL AND i.id = ?`, run.TaskID, imageID))
+		WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
 	if err == sql.ErrNoRows {
 		return im, ErrNotFound
 	}
 	return im, err
+}
+
+// insertMessageImages adds image rows and links them to a message in order.
+func insertMessageImages(tx *sql.Tx, msgID int64, who string, images []Image, now string) error {
+	for i, im := range images {
+		r, err := tx.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, im.File, CleanImageName(im.Name), im.ContentType, im.Size, im.Width, im.Height, im.SHA256, now, who)
+		if err != nil {
+			return err
+		}
+		imgID, err := r.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO message_images(message_id, image_id, position, caption) VALUES (?, ?, ?, ?)`, msgID, imgID, i+1, im.Caption); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MaxCaption is the longest image caption, in characters.
+const MaxCaption = 200
+
+// MaxReportImages is the most images in one reply.
+const MaxReportImages = 10
+
+// ReportImage is an image in a report. The worker sends Name, Caption and
+// Data (base64). The web layer checks and saves it, then fills the rest and
+// drops Data, so the stored and hashed report never holds bytes or the file's
+// random name.
+type ReportImage struct {
+	Name    string `json:"name,omitempty"`
+	Caption string `json:"caption"`
+	Data    string `json:"data,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
+
+	File        string `json:"-"`
+	ContentType string `json:"-"`
+	Size        int64  `json:"-"`
+	Width       int    `json:"-"`
+	Height      int    `json:"-"`
+}
+
+// CheckCaption returns what is wrong with a caption, or "".
+func CheckCaption(c string) string {
+	switch {
+	case strings.TrimSpace(c) == "":
+		return "the caption is required"
+	case strings.ContainsAny(c, "\r\n\u2028\u2029"):
+		return "the caption must be one line"
+	case utf8.RuneCountInString(c) > MaxCaption:
+		return fmt.Sprintf("the caption is longer than %d characters", MaxCaption)
+	}
+	return ""
+}
+
+func (ri ReportImage) image() Image {
+	return Image{File: ri.File, Name: ri.Name, ContentType: ri.ContentType, Size: ri.Size, Width: ri.Width,
+		Height: ri.Height, SHA256: ri.SHA256, Caption: strings.TrimSpace(ri.Caption)}
+}
+
+// RunOpen says whether the worker holds a run that has neither ended nor
+// expired. A foreign run gives ErrNotYourRun. A run that is over gives false,
+// and SubmitReport then answers (a repeat, or 409).
+func (s *Store) RunOpen(workerID, runID int64) (bool, error) {
+	run, err := runByID(s.db, runID)
+	if err != nil {
+		return false, err
+	}
+	if run.WorkerID != workerID {
+		return false, ErrNotYourRun
+	}
+	return run.EndedAt == "" && run.LeaseEnd > ts(s.Now()), nil
+}
+
+// UsedImageFiles returns which of the files an image row uses.
+func (s *Store) UsedImageFiles(files []string) (map[string]bool, error) {
+	used := map[string]bool{}
+	for _, f := range files {
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM images WHERE file = ?`, f).Scan(&n); err != nil {
+			return nil, err
+		}
+		used[f] = n > 0
+	}
+	return used, nil
 }

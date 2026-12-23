@@ -693,6 +693,7 @@ type Report struct {
 	Commit  string             `json:"commit,omitempty"`
 	Reply   string             `json:"reply,omitempty"`  // write
 	Drafts  []RequirementInput `json:"drafts,omitempty"` // write
+	Images  []ReportImage      `json:"images,omitempty"` // write, success only
 	// plan (RQ-9)
 	Epics      []EpicInput       `json:"epics,omitempty"`
 	NotCovered []NotCoveredInput `json:"not_covered,omitempty"`
@@ -850,7 +851,7 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				for _, n := range nums {
 					a.Drafts = append(a.Drafts, int(n))
 				}
-				if err := finishWrite(tx, task, runID, who, rep.Reply, ts(now)); err != nil {
+				if err := finishWrite(tx, task, runID, who, rep.Reply, rep.Images, ts(now)); err != nil {
 					return err
 				}
 			}
@@ -1062,6 +1063,21 @@ func checkReport(kind string, rep *Report) []string {
 	}
 	if rep.Outcome == OutcomeSuccess && kind == KindWrite && rep.Reply == "" {
 		p = append(p, "reply is required for a successful write report")
+	}
+	if len(rep.Images) > 0 {
+		if kind != KindWrite || rep.Outcome != OutcomeSuccess {
+			p = append(p, "only a successful write report can carry images")
+		} else {
+			if len(rep.Images) > MaxReportImages {
+				p = append(p, fmt.Sprintf("a reply can have %d images at most, and %d were sent", MaxReportImages, len(rep.Images)))
+			}
+			for i := range rep.Images {
+				rep.Images[i].Name = CleanImageName(rep.Images[i].Name)
+				if why := CheckCaption(rep.Images[i].Caption); why != "" {
+					p = append(p, fmt.Sprintf("image %d: %s", i+1, why))
+				}
+			}
+		}
 	}
 	if rep.Outcome == OutcomeFailure && len(rep.Drafts) > 0 {
 		p = append(p, "a failure report cannot carry drafts")

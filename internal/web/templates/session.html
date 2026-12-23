@@ -40,7 +40,7 @@
   <div class="card">
     <div class="card__head"><h2>Conversation</h2></div>
     <div class="card__body conversation">
-      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{when .At}}{{if not .Received}} · not yet received{{end}}</div>{{if .Text}}<div class="pre">{{.Text}}</div>{{end}}{{if .Images}}<div class="msg__images">{{range .Images}}<a href="/sessions/{{$.Session.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/sessions/{{$.Session.ID}}/images/{{.ID}}" alt="{{.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{end}}</div>{{end}}</div>{{else}}<p class="muted">No messages yet.</p>{{end}}
+      {{range .Messages}}<div class="msg msg--{{.Author}}"><div class="msg__meta">{{index $.Names .Who}} · {{when .At}}{{if not .Received}} · not yet received{{end}}</div>{{if .Text}}<div class="pre">{{.Text}}</div>{{end}}{{if .Images}}<div class="msg__images">{{range .Images}}{{if .Caption}}<figure class="msg__figure"><a href="/sessions/{{$.Session.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/sessions/{{$.Session.ID}}/images/{{.ID}}" alt="{{.Caption}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a><figcaption>{{.Caption}}</figcaption></figure>{{else}}<a href="/sessions/{{$.Session.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/sessions/{{$.Session.ID}}/images/{{.ID}}" alt="{{.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{end}}{{end}}</div>{{end}}</div>{{else}}<p class="muted">No messages yet.</p>{{end}}
     </div>
   </div>
   <div class="card">

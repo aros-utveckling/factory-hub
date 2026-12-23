@@ -253,11 +253,22 @@ func openWriteTask(q querier, sessionID int64) (*Task, error) {
 // OpenWriteTask returns the session's unfinished write task, or nil.
 func (s *Store) OpenWriteTask(sessionID int64) (*Task, error) { return openWriteTask(s.db, sessionID) }
 
-// finishWrite stores a write run's reply to the human.
-func finishWrite(tx *sql.Tx, task Task, runID int64, who, reply, now string) error {
-	_, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at, written_by_run) VALUES (?, 'worker', ?, ?, ?, ?)`,
+// finishWrite stores a write run's reply to the human, with its images.
+func finishWrite(tx *sql.Tx, task Task, runID int64, who, reply string, imgs []ReportImage, now string) error {
+	res, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at, written_by_run) VALUES (?, 'worker', ?, ?, ?, ?)`,
 		task.SessionID, who, reply, now, runID)
-	return err
+	if err != nil {
+		return err
+	}
+	msgID, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	list := make([]Image, len(imgs))
+	for i, ri := range imgs {
+		list[i] = ri.image()
+	}
+	return insertMessageImages(tx, msgID, who, list, now)
 }
 
 // followUpWrite creates the next write task as soon as one ends, if the

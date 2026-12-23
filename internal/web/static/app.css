@@ -101,3 +101,5 @@ pre { white-space: pre-wrap; }
 .state-filter { margin: 0; }
 .state-filter fieldset { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); border: 0; padding: 0; margin: 0; min-width: 0; }
 .state-filter .check { white-space: nowrap; }
+.msg__figure { margin: 0; max-width: 100%; }
+.msg__figure figcaption { font-size: var(--fs-sm, 0.875rem); color: var(--muted, inherit); margin-top: var(--sp-1); }

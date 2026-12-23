@@ -6,6 +6,7 @@ package fakeworker
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -84,13 +85,14 @@ func (w *Worker) Me() (Response, error) { return w.Do(http.MethodGet, "/api/work
 
 // Image is one image on a message in a write claim.
 type Image struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Type   string `json:"type"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Size    int64  `json:"size"`
+	SHA256  string `json:"sha256"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Caption string `json:"caption,omitempty"`
 }
 
 // FetchImage asks for one image of a run. Body holds the bytes on 200.
@@ -180,11 +182,12 @@ type Draft struct {
 
 // Report is a success or failure report.
 type Report struct {
-	Outcome string  `json:"outcome"`
-	Summary string  `json:"summary"`
-	Commit  string  `json:"commit,omitempty"`
-	Reply   string  `json:"reply,omitempty"`
-	Drafts  []Draft `json:"drafts,omitempty"`
+	Outcome string        `json:"outcome"`
+	Summary string        `json:"summary"`
+	Commit  string        `json:"commit,omitempty"`
+	Reply   string        `json:"reply,omitempty"`
+	Drafts  []Draft       `json:"drafts,omitempty"`
+	Images  []ReportImage `json:"images,omitempty"`
 	// plan
 	Epics      []Epic       `json:"epics,omitempty"`
 	NotCovered []NotCovered `json:"not_covered,omitempty"`
@@ -483,4 +486,16 @@ type ReviewVerdict struct {
 type FindingAnswer struct {
 	Finding int    `json:"finding"`
 	Answer  string `json:"answer"`
+}
+
+// ReportImage is an image in a write report. Data is base64.
+type ReportImage struct {
+	Name    string `json:"name,omitempty"`
+	Caption string `json:"caption"`
+	Data    string `json:"data"`
+}
+
+// NewReportImage makes a report image from bytes.
+func NewReportImage(name, caption string, data []byte) ReportImage {
+	return ReportImage{Name: name, Caption: caption, Data: base64.StdEncoding.EncodeToString(data)}
 }
