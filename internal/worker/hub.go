@@ -118,6 +118,10 @@ type Claim struct {
 	Fix     *FixClaim       `json:"fix"`
 	Review  *ReviewClaim    `json:"review"`
 	Release *ReleaseClaim   `json:"release"`
+
+	// imgs says, per image ID, what became of each image of a write run
+	// (see images.go). The prompt is built from it.
+	imgs map[imageKey]imageFile
 }
 
 // readBranch is the branch a run reads: for split and check the one the
@@ -136,12 +140,8 @@ func (c *Claim) readBranch() string {
 
 // WriteClaim is the part of a write claim the prompt is built from.
 type WriteClaim struct {
-	SessionID int64 `json:"session_id"`
-	Messages  []struct {
-		Author string `json:"author"`
-		Text   string `json:"text"`
-		At     string `json:"at"`
-	} `json:"messages"`
+	SessionID    int64          `json:"session_id"`
+	Messages     []ClaimMessage `json:"messages"`
 	Requirements []struct {
 		Number   int64  `json:"number"`
 		Progress string `json:"progress"`
@@ -155,6 +155,16 @@ type WriteClaim struct {
 			Tests    []Test `json:"tests"`
 		} `json:"versions"`
 	} `json:"requirements"`
+}
+
+// ClaimMessage is one message of a writing session in a write claim. A hub
+// that sends no images, or no message ID, leaves those fields empty.
+type ClaimMessage struct {
+	ID     int64        `json:"id"`
+	Author string       `json:"author"`
+	Text   string       `json:"text"`
+	At     string       `json:"at"`
+	Images []ClaimImage `json:"images"`
 }
 
 // claimAsk is what the worker says with a claim (TQ-62): the kinds it

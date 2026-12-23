@@ -113,6 +113,10 @@ func writePrompt(c *Claim) string {
 				who = "You"
 			}
 			fmt.Fprintf(&b, "%s (%s):\n%s\n\n", who, m.At, m.Text)
+			b.WriteString(c.imageLines(m))
+		}
+		if c.hasImages() {
+			b.WriteString(imageAdvice)
 		}
 	}
 	b.WriteString("Answer the human's messages that came after your last reply. Write in the language of the human's latest message.\n")
@@ -123,6 +127,28 @@ func writePrompt(c *Claim) string {
 func correctionPrompt(problems []string) string {
 	return "Your answer was refused, so nothing was saved. Problems:\n- " + strings.Join(problems, "\n- ") +
 		"\n\nFix these problems and give your whole answer again in the structured output."
+}
+
+// imageAdvice follows the conversation when it holds images.
+const imageAdvice = "The images above are read-only copies for this run. Open each with the Read tool. Do not guess what an unavailable image shows: say that you could not see it, and tell the human when it matters to your answer.\n\n"
+
+// imageLines names the images of a message under it: the path to read, or
+// that the image is unavailable and why. It is empty for a message with none.
+func (c *Claim) imageLines(m ClaimMessage) string {
+	if len(m.Images) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Images on this message:\n")
+	for i, im := range m.Images {
+		f, ok := c.imgs[imageKey{m.ID, im.ID}]
+		if !ok {
+			f = imageFile{Message: m.ID, Number: i + 1, Name: im.Name, Why: "the worker did not fetch it"}
+		}
+		b.WriteString(imageLine(&f) + "\n")
+	}
+	b.WriteString("\n")
+	return b.String()
 }
 
 // checkAnswer checks the answer's form before it is sent (WK-14). The hub

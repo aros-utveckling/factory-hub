@@ -7,6 +7,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -45,6 +48,10 @@ type run struct {
 	// Sh is a shell command run in the working directory before the
 	// answer, as Claude's work; its output goes to sh-<n>.out.
 	Sh string `json:"sh"`
+	// ReadImages makes the run look for the images named in the prompt,
+	// read each one that lies inside its working folder, and write what it
+	// found to images-<n>.json.
+	ReadImages bool `json:"read_images"`
 	// Hog makes this process take memory until the kernel kills it.
 	Hog bool `json:"hog"`
 }
@@ -171,6 +178,9 @@ func main() {
 			"usageScopes":    map[string]any{"others": map[string]any{"abc123": map[string]any{"utilization": 1, "at_limit": true}}},
 		}})
 	}
+	if r.ReadImages {
+		readImages(home, n, string(stdin), cwd)
+	}
 	var shOut []byte
 	if r.Sh != "" {
 		c := exec.Command("sh", "-c", r.Sh)
@@ -229,4 +239,86 @@ func main() {
 	}
 	emit(res)
 	os.Exit(r.ExitCode)
+}
+
+// imageSeen is what a fake Claude run found out about one image of the prompt.
+type imageSeen struct {
+	Message int `json:"message"` // 1-based place of its message in the conversation
+	// MessageID is the hub's ID of the message, as the line gives it.
+	MessageID int64  `json:"message_id"`
+	Text      string `json:"text"` // the first line of that message
+	Path      string `json:"path,omitempty"`
+	Name      string `json:"name"`
+	SHA256    string `json:"sha256,omitempty"`
+	Size      int    `json:"size,omitempty"`
+	// Unavailable is why the prompt calls the image unavailable.
+	Unavailable string `json:"unavailable,omitempty"`
+	// Error is why a listed file could not be read; Outside says that it
+	// lies outside the working folder, so it was not read.
+	Error   string `json:"error,omitempty"`
+	Outside bool   `json:"outside,omitempty"`
+}
+
+// readImages reads the prompt's "- Image N of message M: <path or
+// unavailable> (original name "x")" lines. Like Claude's restricted file
+// tools, it reads only inside its working folder.
+func readImages(home string, n int, prompt, cwd string) {
+	root, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		root = cwd
+	}
+	seen := []imageSeen{}
+	msg, text, wantText := 0, "", false
+	for _, line := range strings.Split(prompt, "\n") {
+		switch {
+		case strings.HasPrefix(line, "Human (") || strings.HasPrefix(line, "You ("):
+			msg++
+			wantText = true
+			text = ""
+			continue
+		case wantText:
+			text, wantText = line, false
+			continue
+		case !strings.HasPrefix(line, "- Image "):
+			continue
+		}
+		_, rest, _ := strings.Cut(line, ": ")
+		s := imageSeen{Message: msg, Text: text}
+		fmt.Sscanf(line, "- Image %d of message %d:", new(int), &s.MessageID)
+		why := ""
+		if i := strings.LastIndex(rest, " (original name "); i >= 0 {
+			name, after, _ := strings.Cut(rest[i+len(" (original name "):], "): ")
+			s.Name, _ = strconv.Unquote(strings.TrimSuffix(name, ")"))
+			why = after
+			rest = rest[:i]
+		}
+		if rest == "unavailable" {
+			s.Unavailable = strings.TrimSpace(why)
+			if s.Unavailable == "" {
+				s.Unavailable = "unavailable"
+			}
+			seen = append(seen, s)
+			continue
+		}
+		s.Path = rest
+		real, err := filepath.EvalSymlinks(rest)
+		if err == nil {
+			rel, rerr := filepath.Rel(root, real)
+			if rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				s.Outside = true
+				seen = append(seen, s)
+				continue
+			}
+		}
+		data, err := os.ReadFile(rest)
+		if err != nil {
+			s.Error = err.Error()
+		} else {
+			sum := sha256.Sum256(data)
+			s.SHA256, s.Size = hex.EncodeToString(sum[:]), len(data)
+		}
+		seen = append(seen, s)
+	}
+	b, _ := json.Marshal(seen)
+	os.WriteFile(filepath.Join(home, fmt.Sprintf("images-%d.json", n)), b, 0o644)
 }

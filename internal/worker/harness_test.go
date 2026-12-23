@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/aros-utveckling/factory-hub/internal/clock"
+	"github.com/aros-utveckling/factory-hub/internal/images"
 	"github.com/aros-utveckling/factory-hub/internal/store"
 	"github.com/aros-utveckling/factory-hub/internal/web"
 	"github.com/aros-utveckling/factory-hub/internal/worker"
@@ -71,6 +72,7 @@ type run struct {
 	Result     string   `json:"result,omitempty"`
 	Sh         string   `json:"sh,omitempty"`
 	Hog        bool     `json:"hog,omitempty"`
+	ReadImages bool     `json:"read_images,omitempty"`
 }
 
 type usage struct {
@@ -120,6 +122,7 @@ type env struct {
 	dir           string // the worker's folder
 	log           *syncBuf
 	browser       *http.Client // the human, signed in; see human()
+	imgDir        string       // the hub's image folder
 }
 
 func newEnv(t *testing.T, runs ...run) *env {
@@ -131,7 +134,12 @@ func newEnv(t *testing.T, runs ...run) *env {
 	}
 	t.Cleanup(func() { st.Close() })
 	e.st = st
-	e.hub = web.New(web.Config{AuthURL: newStubHomeauth(t), ServiceKey: stubKey, ServiceSecret: stubSecret, InsecureCookies: true}, st)
+	imgs, err := images.NewDefault(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.imgDir = imgs.Dir()
+	e.hub = web.New(web.Config{AuthURL: newStubHomeauth(t), ServiceKey: stubKey, ServiceSecret: stubSecret, InsecureCookies: true, Images: imgs}, st)
 	e.addr = "127.0.0.1:0"
 	e.up()
 	t.Cleanup(e.down)

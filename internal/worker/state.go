@@ -26,6 +26,9 @@ type pending struct {
 	Session     string          `json:"session"`
 	Corrections int             `json:"corrections"`
 	Report      json.RawMessage `json:"report"`
+	// Images are the images of a write run and where they are (images.go);
+	// none when saved by an older worker.
+	Images []imageFile `json:"images,omitempty"`
 	// refusedComments are comments the hub wants answered first (WK-45).
 	refusedComments []ClaimComment
 }

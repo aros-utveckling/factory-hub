@@ -94,6 +94,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			return fmt.Errorf("%s: %w", EnvDir, err)
 		}
 	}
+	w.sweepImages()
 	login, err := CheckAuth(ctx, w.cfg)
 	if err != nil {
 		return err
@@ -302,6 +303,17 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 	w.gitFails = 0
 
 	p := &pending{RunID: c.RunID, ProjectID: c.Project.ID, ProjectName: c.Project.Name, Kind: c.Kind, Session: newUUID()}
+	if c.Kind == "write" {
+		w.sweepImages()
+		if c.hasImages() {
+			defer w.dropRunImages(c.Project.ID, c.RunID)
+			p.Images = w.fetchClaimImages(runCtx, c, dir)
+			if runCtx.Err() != nil {
+				w.ended(runCtx, c.RunID)
+				return
+			}
+		}
+	}
 	w.logf("run %d: starting Claude in %s", c.RunID, dir)
 	prompt := specOf(c.Kind).prompt(c)
 	if c.Kind == "plan" || c.Kind == "split" || c.Kind == "check" {
@@ -356,11 +368,12 @@ func (w *Worker) finish(ctx context.Context, p *pending, dir string, res claudeR
 			return
 		}
 		p.Corrections++
+		note := w.refreshImages(ctx, p)
 		if p.Report != nil {
 			w.save(pendingFile, p)
 		}
 		w.logf("run %d: asking Claude for correction %d of %d: %s", p.RunID, p.Corrections, maxCorrections, strings.Join(problems, "; "))
-		res, err = w.runClaude(ctx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems))
+		res, err = w.runClaude(ctx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems)+note)
 	}
 }
 
@@ -551,6 +564,7 @@ func (w *Worker) resumePending(ctx context.Context) {
 		return
 	}
 	w.logf("run %d: sending the report saved before the restart", p.RunID)
+	defer w.dropRunImages(p.ProjectID, p.RunID)
 	runCtx, lose := context.WithCancelCause(ctx)
 	defer lose(nil)
 	stopLease := w.keepLease(runCtx, lose, p.RunID, time.Time{})
@@ -588,8 +602,9 @@ func (w *Worker) resumePending(ctx context.Context) {
 		return
 	}
 	p.Corrections++
+	note := w.refreshImages(runCtx, &p)
 	w.save(pendingFile, &p)
-	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems))
+	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, true, p.ProjectName, p.Kind), correctionPrompt(problems)+note)
 	w.finish(runCtx, &p, dir, res, err)
 }
 
