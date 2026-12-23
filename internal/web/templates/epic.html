@@ -2,7 +2,7 @@
 {{$e := .Epic}}{{$p := .Project}}
 <div class="page-head">
   <div><h1>E{{$e.Number}} {{$e.Title}} {{template "state" $e.State}}</h1>
-    <p class="page-head__sub"><a href="/projects/{{$p.ID}}">{{$p.Name}}</a> · branch <code>{{$e.Branch}}</code> · priority {{$e.Priority}}
+    <p class="page-head__sub"><a href="/epics">{{$p.Name}}</a> · branch <code>{{$e.Branch}}</code> · priority {{$e.Priority}}
       {{if $e.Total}} · {{$e.Finished}} of {{$e.Total}} build tasks finished{{end}}
       {{if $e.RequirementChanged}} · <span class="badge badge--warning">requirement changed</span>{{end}}
       {{if $e.Stuck}} · <span class="badge badge--danger">stuck</span>{{end}}</p></div>

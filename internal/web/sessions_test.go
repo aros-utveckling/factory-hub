@@ -48,15 +48,17 @@ func TestB16_NeedsYouAndProjectPage(t *testing.T) {
 	s.st.SetLimits(15, 1, 30)
 	c := s.mustClaim(s.wk)
 	s.wk.Report(c.RunID, fakeworker.Report{Outcome: "failure", Summary: "crashed"})
+	s.choose("all", "home") // Needs you follows the choice; this test reads every project
 	page := s.get("/").Body.String()
 	for _, want := range []string{"Other draft", "second", "/tasks/" + itoa(c.TaskID)} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("Needs you lacks %q", want)
 		}
 	}
-	proj := s.get("/projects/" + itoa(p2)).Body.String()
+	s.choose(itoa(p2), "home")
+	proj := s.get("/requirements").Body.String()
 	if !strings.Contains(proj, "Requirements") || !strings.Contains(proj, "Other draft") {
-		t.Fatal("project does not open on its requirements")
+		t.Fatal("Requirements page lacks the project requirement")
 	}
 }
 

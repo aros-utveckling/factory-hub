@@ -50,10 +50,12 @@ type Server struct {
 
 	loginTmpl       *template.Template
 	homeTmpl        *template.Template
-	projectsTmpl    *template.Template
 	projectFormTmpl *template.Template
-	projectTmpl     *template.Template
+	epicsTmpl       *template.Template
+	tasksTmpl       *template.Template
+	sessionsTmpl    *template.Template
 
+	requirementsTmpl    *template.Template
 	requirementTmpl     *template.Template
 	requirementFormTmpl *template.Template
 	workersTmpl         *template.Template
@@ -85,9 +87,11 @@ func New(cfg Config, st *store.Store) *Server {
 	s.loc.Store(loc)
 	s.loginTmpl = s.parseStandalone("login")
 	s.homeTmpl = s.parsePage("home.html")
-	s.projectsTmpl = s.parsePage("projects.html")
 	s.projectFormTmpl = s.parsePage("project_form.html")
-	s.projectTmpl = s.parsePage("project.html")
+	s.epicsTmpl = s.parsePage("epics.html")
+	s.tasksTmpl = s.parsePage("tasks.html")
+	s.sessionsTmpl = s.parsePage("sessions.html")
+	s.requirementsTmpl = s.parsePage("requirements.html")
 	s.requirementTmpl = s.parsePage("requirement.html")
 	s.requirementFormTmpl = s.parsePage("requirement_form.html")
 	s.workersTmpl = s.parsePage("workers.html")
@@ -174,10 +178,15 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// App routes. Every one needs a browser session; worker routes live
 	// under /api/worker and need a worker token instead (TQ-8).
 	ui := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.requireSession(h)) }
-	ui("GET /projects", s.handleProjects)
+	ui("POST /choice", s.handleChoice)
+	ui("GET /requirements", s.handleRequirements)
+	ui("GET /epics", s.handleEpics)
+	ui("GET /tasks", s.handleTasks)
+	ui("GET /sessions", s.handleSessions)
+	ui("GET /projects", s.handleProjectsOld)
 	ui("GET /projects/new", s.handleProjectNew)
 	ui("POST /projects", s.handleProjectCreate)
-	ui("GET /projects/{project}", s.handleProject)
+	ui("GET /projects/{project}", s.handleProjectOld)
 	ui("GET /projects/{project}/edit", s.handleProjectEdit)
 	ui("POST /projects/{project}/edit", s.handleProjectUpdate)
 	ui("GET /projects/{project}/requirements/new", s.handleRequirementNew)
@@ -200,8 +209,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	ui("POST /projects/{project}/test-command", s.handleTestCommand)
 	ui("POST /projects/{project}/test-worker", s.handleTestWorker)
 	ui("POST /projects/{project}/test-runs", s.handleStartTestRun)
-	ui("GET /projects/{project}/tests", s.handleTestPage)
-	ui("GET /projects/{project}/release", s.handleReleasePage)
+	ui("GET /tests", s.handleTestPage)
+	ui("GET /projects/{project}/tests", s.handleTestsOld)
+	ui("GET /release", s.handleReleasePage)
+	ui("GET /projects/{project}/release", s.handleReleaseOld)
 	ui("POST /projects/{project}/release", s.handleReleaseStart)
 	ui("POST /projects/{project}/release/{release}/go-back", s.handleReleaseGoBack)
 	ui("POST /tasks/{task}/plan-from-fix", s.handlePlanFromFix)
@@ -268,7 +279,16 @@ func (s *Server) requireSession(next http.HandlerFunc) http.HandlerFunc {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
+		c, had, err := s.loadChoice(r)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if had && r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
+			s.writeChoice(w, c.ID) // renewed when a full page is shown
+		}
 		ctx := context.WithValue(r.Context(), ctxKeySession, sess)
+		ctx = context.WithValue(ctx, ctxKeyChoice, c)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -301,9 +321,15 @@ type baseData struct {
 	Email  string
 	Avatar string
 	Active string
+	// The header: every project, the chosen one (0 = All projects), the menu.
+	ChoiceProjects []store.Project
+	Chosen         int64
+	Menu           []menuItem
 }
 
 func (s *Server) baseData(r *http.Request) baseData {
 	sess := sessionFromContext(r.Context())
-	return baseData{Email: sess.Email, Avatar: avatarInitials(sess.Email)}
+	c := choiceFromContext(r.Context())
+	return baseData{Email: sess.Email, Avatar: avatarInitials(sess.Email),
+		ChoiceProjects: c.Projects, Chosen: c.ID, Menu: menu}
 }

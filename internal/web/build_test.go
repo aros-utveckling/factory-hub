@@ -317,9 +317,9 @@ func TestB27_BuildReportSetsTestCommand(t *testing.T) {
 	rep := done("abc123")
 	rep.TestCommand = &cmd
 	s.accepted(c, rep)
-	page := s.get("/projects/" + itoa(s.pid)).Body.String()
+	page := s.get("/projects/" + itoa(s.pid) + "/edit").Body.String()
 	if !strings.Contains(page, "<code>npm test</code>") || !strings.Contains(page, "worker W") {
-		t.Errorf("project page lacks the command or who set it")
+		t.Errorf("Edit project lacks the command or who set it")
 	}
 	if c2 := s.claimBuild(); buildPart(t, c2)["test_command"] != "npm test" {
 		t.Error("the next build claim lacks the test command")

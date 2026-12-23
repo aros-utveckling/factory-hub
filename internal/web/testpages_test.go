@@ -45,6 +45,7 @@ func TestB16_NeedsYouHoldsEveryItem(t *testing.T) {
 	}
 	s.clk.Advance(25 * time.Hour)
 
+	s.choose("all", "home") // Needs you follows the choice; this test reads every project
 	home := s.get("/").Body.String()
 	for _, want := range []string{"Proposed goal", "Review goal", "reached the round limit", "Draft title", "T5 human check",
 		"needs a real phone", "Quiet", "its latest test run had no results", "did not finish within 24 hours", "Failing task"} {
@@ -55,8 +56,8 @@ func TestB16_NeedsYouHoldsEveryItem(t *testing.T) {
 			t.Errorf("Needs you lacks %q", want)
 		}
 	}
-	if page := s.get("/projects/" + itoa(s.pid)).Body.String(); !strings.Contains(page, "<h2>Requirements</h2>") {
-		t.Error("the project does not open on its requirements")
+	if page := s.get("/requirements").Body.String(); !strings.Contains(page, "<h2>Requirements</h2>") {
+		t.Error("the Requirements page lacks its heading")
 	}
 }
 
@@ -67,7 +68,7 @@ func TestB33_TestPage(t *testing.T) {
 	s.runTests(results(1, "pass", 2, "pass", 3, "pass")...)
 	c := s.runTests(results(1, "fail", 2, "blocked", 3, "pass")...)
 	s.accepted(s.claimKind("triage"), triaged([]fakeworker.Fix{{Title: "Repair the score", Brief: "b", Criteria: "c", Priority: 3, Tests: []int64{1, 2}}}))
-	page := s.get("/projects/" + itoa(s.pid) + "/tests").Body.String()
+	page := s.get("/tests").Body.String()
 	for _, want := range []string{"1 pass · 1 fail · 1 blocked", "base1", "Earlier runs", ">3<", "Repair the score", "T1 T2", "task #" + itoa(c.TaskID)} {
 		if !strings.Contains(page, want) {
 			t.Errorf("test page lacks %q", want)

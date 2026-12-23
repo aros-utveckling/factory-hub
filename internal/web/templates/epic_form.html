@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$e := .Epic}}{{$in := .Input}}{{$all := eq $e.State "proposed"}}{{$deps := eq $e.State "proposed" "approved"}}{{$prio := eq $e.State "proposed" "approved" "active" "paused"}}
 <div class="page-head"><div><h1>Edit E{{$e.Number}}</h1>
-  <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a> · {{template "state" $e.State}}
+  <p class="page-head__sub"><a href="/epics">{{.Project.Name}}</a> · {{template "state" $e.State}}
   {{if not $all}} · {{if $deps}}only the title, priority and dependencies can change now{{else if $prio}}only the title and priority can change now{{else}}only the title can change now{{end}}{{end}}</p></div></div>
 <div class="card"><div class="card__body">
   {{template "problems" .Problems}}

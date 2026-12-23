@@ -46,7 +46,7 @@ func (s planSetup) releaseDone(rep fakeworker.Report) *fakeworker.Claim {
 func TestR1_ReleasePage(t *testing.T) {
 	s := newTestedSetup(t)
 	s.testedAt(sha('a'), results(1, "pass")...)
-	page := s.get("/projects/" + itoa(s.pid) + "/release").Body.String()
+	page := s.get("/release").Body.String()
 	if !strings.Contains(page, sha('a')) || !strings.Contains(page, "Tag and deploy") || !strings.Contains(page, `value=""`) {
 		t.Fatalf("first page:\n%s", page)
 	}
@@ -78,7 +78,7 @@ func TestR1_ReleasePage(t *testing.T) {
 	if got.Suggested != "0.6.0" || got.Head != sha('c') || len(got.Merged) < 2 || len(got.Warnings) != 2 {
 		t.Fatalf("page: suggested %q, head %q, %d merged, warnings %q", got.Suggested, got.Head, len(got.Merged), got.Warnings)
 	}
-	page = s.get("/projects/" + itoa(s.pid) + "/release").Body.String()
+	page = s.get("/release").Body.String()
 	if !strings.Contains(page, "older commit") || !strings.Contains(page, `value="0.6.0"`) || !strings.Contains(page, "Go back to 0.5.1") {
 		t.Errorf("page:\n%s", page)
 	}
@@ -201,7 +201,7 @@ func TestR6_PageAfterGoingBack(t *testing.T) {
 	if page.Last.Version != "0.5.1" || !page.Last.GoingBack || page.GoBackTo != nil || page.Head != sha('a') || page.Suggested != "0.6.1" {
 		t.Fatalf("last %+v, go back %+v, head %q, suggested %q", page.Last, page.GoBackTo, page.Head, page.Suggested)
 	}
-	html := s.get("/projects/" + itoa(s.pid) + "/release").Body.String()
+	html := s.get("/release").Body.String()
 	if !strings.Contains(html, "(gone back)") || !strings.Contains(html, "by alice@example.com") {
 		t.Errorf("page:\n%s", html)
 	}

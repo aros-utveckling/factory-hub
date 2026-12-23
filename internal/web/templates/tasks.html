@@ -1,0 +1,13 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Tasks</h1>{{with .One}}<p class="page-head__sub">{{.Name}}</p>{{end}}</div>
+</div>
+{{if not .One}}<div class="card"><div class="card__body">{{template "choose-project" .Choose}}</div></div>{{end}}
+<div class="card">
+  <div class="card__head"><h2>Tasks</h2></div>
+  {{if .Tasks}}<div class="table-wrap"><table class="table table--hover">
+    <thead><tr>{{if not .One}}<th>Project</th>{{end}}<th>#</th><th>Kind</th><th>State</th><th class="num">Failed attempts</th><th>Created</th></tr></thead>
+    <tbody>{{range .Tasks}}<tr>{{if not $.One}}<td data-label="Project">{{.Project.Name}}</td>{{end}}<td data-label="#" class="num"><a href="/tasks/{{.ID}}">#{{.ID}}</a></td><td data-label="Kind">{{.Kind}}{{if .Title}} · {{.Title}}{{end}}</td><td data-label="State">{{template "state" .State}}{{if .Stuck}} <span class="badge badge--danger">stuck</span>{{end}}</td><td data-label="Failed attempts" class="num">{{.FailedAttempts}}</td><td data-label="Created" class="num">{{when .CreatedAt}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<div class="card__body"><p class="muted">No tasks yet.</p></div>{{end}}
+</div>
+{{end}}

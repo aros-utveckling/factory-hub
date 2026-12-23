@@ -32,13 +32,16 @@ When an epic's builds are done, the hub creates one `review` task for its newest
 | Route | Shows |
 |---|---|
 | `/` | Needs you: proposed epics, epics in review, epics at the round limit, requirement drafts, human tests to do, failing tests without a fix (allow more), test runs with no results or open over 24 hours, failed tasks |
-| `/projects`, `/projects/{id}` | projects; a project's requirements, epics, planning form, session, tasks, test command with who and when |
+| `/requirements`, `/epics`, `/tasks`, `/sessions` | one kind each, for the chosen project or all (project column); Epics holds the planning form, Sessions the open-session form. `/projects` and `/projects/{id}` redirect to Requirements (303, with that project chosen) |
 | `/epics/{id}` | proposal, breakdown versions and findings, tasks by state, build work and how to try it, the review report or why it was not reviewed, the merge; approve, reject, edit, pause, cancel, go ahead, accept, send back |
+| `/projects/{id}/edit` | Edit project: name, test approach, breakdown checklist, test command with who and when, history |
 | `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
-| `/projects/{id}/tests` | test worker, run now, latest run with results and logs, earlier runs, bugfix queue, held tests |
+| `/tests`, `/release` | one section per project (anchor `#p{id}`): test worker, run now, latest run, earlier runs, bugfix queue, held tests; the release that runs, merged since, releases with steps and rescue. Actions only with one project chosen. `/projects/{id}/tests` and `/release` redirect here (303, project chosen) |
 | `/sessions/{id}` | conversation and drafts, updated every 2 s |
 | `/tasks/{id}` | runs with skip reasons, earlier briefs, comments with answers, history; comment, retry, cancel |
 | `/workers`, `/settings` | workers, the kinds each takes and why, tokens, capabilities; lease length, attempt limit, idle time, round limit, time zone, daily test time |
+
+The project choice is the cookie `factory_hub_project`, apart from the sign-in; All projects is the default. Opening an item of another project switches it, but not when All projects is chosen and never on live refresh. A new project is chosen. Old addresses redirect (303).
 
 Also `/login`, `/login/oidc`, `/oidc/callback`, `POST /logout`, `/healthz`. Worker calls: see the worker API doc in this folder. Running a worker: see the worker doc.
 

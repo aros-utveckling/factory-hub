@@ -2,7 +2,7 @@
 {{$s := .Session}}
 <div class="page-head">
   <div><h1>Writing session</h1>
-    <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a> · worker {{.Worker.Name}} · {{if $s.Open}}<span class="badge badge--success">open</span>{{else}}<span class="badge">closed</span>{{end}}</p></div>
+    <p class="page-head__sub"><a href="/sessions">{{.Project.Name}}</a> · worker {{.Worker.Name}} · {{if $s.Open}}<span class="badge badge--success">open</span>{{else}}<span class="badge">closed</span>{{end}}</p></div>
   <div class="page-head__actions">
     {{if $s.Open}}
       {{if gt (len .Workers) 1}}<form class="form-inline" method="post" action="/sessions/{{$s.ID}}/move"><div class="select"><select name="worker" aria-label="Worker">{{range .Workers}}{{if ne .ID $s.WorkerID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select></div><button class="btn">Move</button></form>{{end}}

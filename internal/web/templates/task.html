@@ -2,18 +2,18 @@
 {{$t := .Task}}
 <div class="page-head">
   <div><h1>Task #{{$t.ID}} {{$t.Kind}} {{template "state" $t.State}}</h1>
-    <p class="page-head__sub"><a href="/projects/{{.Project.ID}}">{{.Project.Name}}</a>{{if $t.SessionID}} · <a href="/sessions/{{$t.SessionID}}">writing session</a>{{end}}{{with .Epic}} · <a href="/epics/{{.ID}}">E{{.Number}} {{.Title}}</a>{{end}}{{if $t.Round}} · round {{$t.Round}}{{end}} · {{$t.FailedAttempts}} failed attempts</p></div>
+    <p class="page-head__sub"><a href="/tasks">{{.Project.Name}}</a>{{if $t.SessionID}} · <a href="/sessions/{{$t.SessionID}}">writing session</a>{{end}}{{with .Epic}} · <a href="/epics/{{.ID}}">E{{.Number}} {{.Title}}</a>{{end}}{{if $t.Round}} · round {{$t.Round}}{{end}} · {{$t.FailedAttempts}} failed attempts</p></div>
   <div class="page-head__actions">
     {{if and (eq $t.State "failed") (ne $t.Kind "release")}}<form method="post" action="/tasks/{{$t.ID}}/retry"><button class="btn btn--primary">Retry</button></form>{{end}}
     {{if and (or (and (eq $t.Kind "write" "plan" "test" "triage" "fix") (or (eq $t.State "waiting") (eq $t.State "ready") (eq $t.State "running") (eq $t.State "failed"))) (and (eq $t.Kind "release") (eq $t.State "ready")))}}<form method="post" action="/tasks/{{$t.ID}}/cancel"><button class="btn btn--danger">Cancel</button></form>{{end}}
   </div>
 </div>
 {{template "problems" .Problems}}
-{{if eq $t.Kind "triage"}}<div class="card"><div class="card__body">Failed tests to triage: {{range .Tests}}T{{.}} {{end}} · <a href="/projects/{{.Project.ID}}/tests">tests and bugfixes</a></div></div>{{end}}
-{{if eq $t.Kind "test"}}<div class="card"><div class="card__body"><a href="/projects/{{.Project.ID}}/tests">Tests and bugfixes</a>
+{{if eq $t.Kind "triage"}}<div class="card"><div class="card__body">Failed tests to triage: {{range .Tests}}T{{.}} {{end}} · <a href="/tests#p{{.Project.ID}}">tests and bugfixes</a></div></div>{{end}}
+{{if eq $t.Kind "test"}}<div class="card"><div class="card__body"><a href="/tests#p{{.Project.ID}}">Tests and bugfixes</a>
   {{range $run, $rs := .Results}}<h3>Run {{$run}}</h3><ul class="list">{{range $rs}}<li class="list-row"><span class="list-row__main"><div class="list-row__title">T{{.Number}} {{template "result" .Result}}</div>{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}</span></li>{{end}}</ul>{{end}}
 </div></div>{{end}}
-{{with .Release}}<div class="card"><div class="card__body"><p>{{if .GoingBack}}Going back to{{else}}Release{{end}} <strong>{{.Version}}</strong> of commit <code>{{.Commit}}</code> · <a href="/projects/{{$.Project.ID}}/release">steps and log on the Release page</a></p></div></div>{{end}}
+{{with .Release}}<div class="card"><div class="card__body"><p>{{if .GoingBack}}Going back to{{else}}Release{{end}} <strong>{{.Version}}</strong> of commit <code>{{.Commit}}</code> · <a href="/release#p{{$.Project.ID}}">steps and log on the Release page</a></p></div></div>{{end}}
 {{if .NeedsPlanning}}<div class="card"><div class="card__head"><h2>This fix needs protected files</h2></div><div class="card__body"><div class="pre">{{.NeedsPlanning}}</div>
   <form method="post" action="/tasks/{{$t.ID}}/plan-from-fix"><button class="btn btn--primary">Start planning from this</button></form>
   <p class="muted">Starts a plan task for the requirements of this fix's tests, with this text. An epic may then change ask files with your approval.</p></div></div>{{end}}

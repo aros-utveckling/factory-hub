@@ -1,17 +1,22 @@
 {{define "content"}}
-{{$p := .Project}}
 <div class="page-head">
-  <div><h1>{{$p.Name}}: tests</h1><p class="page-head__sub"><a href="/projects/{{$p.ID}}">Back to the project</a></p></div>
-  <div class="page-head__actions">
-    {{if .Why}}<span class="muted">{{.Why}}</span>{{else}}<form method="post" action="/projects/{{$p.ID}}/test-runs"><button class="btn btn--primary">Run tests now</button></form>{{end}}
-  </div>
+  <div><h1>Tests</h1><p class="page-head__sub">Every day at {{.TestTime}} (set on <a href="/settings">settings</a>)</p></div>
 </div>
+{{if not .One}}<div class="card"><div class="card__body">{{template "choose-project" .Choose}}</div></div>{{end}}
+{{range .Sections}}{{$p := .Project}}{{$one := $.One}}
+<section id="p{{$p.ID}}">
+{{if not $one}}<h2 class="section-title">{{$p.Name}}</h2>{{end}}
+{{if $one}}<div class="page-head__actions">
+  {{if .Why}}<span class="muted">{{if .NoCommand}}Set a test command on <a href="/projects/{{$p.ID}}/edit">Edit project</a> first.{{else}}{{.Why}}{{end}}</span>{{else}}<form method="post" action="/projects/{{$p.ID}}/test-runs"><button class="btn btn--primary">Run tests now</button></form>{{end}}
+</div>{{end}}
 <div class="card">
   <div class="card__head"><h2>Daily run</h2></div>
   <div class="card__body">
-    <p>Every day at {{.TestTime}} (set on <a href="/settings">settings</a>), with {{if $p.TestCommand}}<code>{{$p.TestCommand}}</code>{{else}}<span class="muted">no test command</span>{{end}}.</p>
-    {{if .Workers}}<form class="form-inline" method="post" action="/projects/{{$p.ID}}/test-worker"><label class="label" for="worker">Test worker</label>
-      <div class="select"><select id="worker" name="worker"><option value="0">none</option>{{range .Workers}}<option value="{{.ID}}"{{if eq .ID $.TestWorker}} selected{{end}}>{{.Name}}</option>{{end}}</select></div><button class="btn">Set test worker</button></form>
+    <p>Every day at {{$.TestTime}}, with {{if $p.TestCommand}}<code>{{$p.TestCommand}}</code>{{else}}<span class="muted">no test command</span>{{end}}.</p>
+    {{if .Workers}}
+      {{$tw := .TestWorker}}{{if $one}}<form class="form-inline" method="post" action="/projects/{{$p.ID}}/test-worker"><label class="label" for="worker">Test worker</label>
+      <div class="select"><select id="worker" name="worker"><option value="0">none</option>{{range .Workers}}<option value="{{.ID}}"{{if eq .ID $tw}} selected{{end}}>{{.Name}}</option>{{end}}</select></div><button class="btn">Set test worker</button></form>
+      {{else}}<p>Test worker: {{range .Workers}}{{if eq .ID $tw}}{{.Name}}{{end}}{{end}}{{if not .TestWorker}}<span class="muted">none</span>{{end}}</p>{{end}}
     {{else}}<p class="muted">Link a worker to this project on the <a href="/workers">workers page</a> to choose a test worker.</p>{{end}}
     {{range .Open}}<p><a href="/tasks/{{.ID}}">{{.Kind}} task #{{.ID}}</a> {{template "state" .State}} · created {{when .CreatedAt}}</p>{{end}}
   </div>
@@ -46,4 +51,6 @@
     <tbody>{{range .Earlier}}<tr><td data-label="Time"><a href="/tasks/{{.TaskID}}">{{when .At}}</a></td><td data-label="Commit"><code>{{.Commit}}</code></td><td data-label="Pass" class="num">{{.Pass}}</td><td data-label="Fail" class="num">{{.Fail}}</td><td data-label="Blocked" class="num">{{.Blocked}}{{if .NoResults}} <span class="badge badge--danger">no results</span>{{end}}</td></tr>{{end}}</tbody>
   </table></div>{{else}}<div class="card__body"><p class="muted">None.</p></div>{{end}}
 </div>
+</section>
+{{end}}
 {{end}}

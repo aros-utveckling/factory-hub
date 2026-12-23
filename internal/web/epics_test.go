@@ -431,9 +431,11 @@ func TestA36_ProgressAndStuckTasks(t *testing.T) {
 	db.Exec(`UPDATE tasks SET state = 'done' WHERE id = ?`, byTitle["Skeleton"])
 	db.Exec(`UPDATE tasks SET state = 'skipped' WHERE id = ?`, byTitle["Saving"])
 	db.Exec(`UPDATE tasks SET state = 'failed' WHERE id = ?`, byTitle["Menu"])
-	page := s.get("/projects/" + itoa(s.pid)).Body.String()
-	if !strings.Contains(page, "2 of 4") || !strings.Contains(page, "stuck") {
-		t.Fatal("project page lacks progress 2 of 4 or the stuck mark")
+	if page := s.get("/epics").Body.String(); !strings.Contains(page, "2 of 4") || !strings.Contains(page, "stuck") {
+		t.Fatal("epics page lacks progress 2 of 4 or the stuck mark")
+	}
+	if page := s.get("/tasks").Body.String(); !strings.Contains(page, "stuck") {
+		t.Fatal("tasks page lacks the stuck mark")
 	}
 	stuck, _ := s.st.StuckTasks(s.pid)
 	if !stuck[byTitle["After menu"]] || len(stuck) != 1 {

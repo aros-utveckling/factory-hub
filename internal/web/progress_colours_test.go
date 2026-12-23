@@ -64,9 +64,9 @@ func TestRQ2_ProgressColours(t *testing.T) {
 		neutralBadge(t, s.get("/").Body.String(), "built")
 	})
 
-	t.Run("T6: project page colours each progress state", func(t *testing.T) {
+	t.Run("T6: Requirements page colours each progress state", func(t *testing.T) {
 		s.mergeEpicFor(work, func() {
-			page := s.get(proj).Body.String()
+			page := s.get("/requirements").Body.String()
 			if !strings.Contains(page, `<span class="badge badge--success">verified</span>`) {
 				t.Error("no success badge for verified")
 			}

@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Sessions</h1>{{with .One}}<p class="page-head__sub">{{.Name}}</p>{{end}}</div>
+</div>
+<div class="card">
+  <div class="card__head"><h2>Writing session</h2></div>
+  <div class="card__body">
+    {{range .OpenSessions}}<p><a class="btn btn--primary" href="/sessions/{{.ID}}">Go to the open session</a> <span class="muted">{{if not $.One}}in {{.Project.Name}}, {{end}}with {{index $.Names (workerActor .WorkerID)}}</span></p>
+    {{end}}
+    {{if .One}}{{if not .OpenSessions}}{{if .Workers}}
+      <form class="form-inline" method="post" action="/projects/{{.One.ID}}/sessions"><div class="select"><select name="worker" aria-label="Worker">{{range .Workers}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></div><button class="btn btn--primary">Open a session</button></form>
+    {{else}}<p class="muted">Link a worker to this project on the <a href="/workers">workers page</a> to open a session.</p>{{end}}{{end}}
+    {{else}}{{template "choose-project" .Choose}}{{end}}
+    {{if .Sessions}}<ul class="list">{{range .Sessions}}<li><a class="list-row" href="/sessions/{{.ID}}"><span class="list-row__main"><div class="list-row__title">Session {{.ID}}{{if not $.One}} · {{.Project.Name}}{{end}}</div><div class="list-row__meta">opened {{when .OpenedAt}}{{if .ClosedAt}} · closed {{when .ClosedAt}}{{end}}</div></span><span class="list-row__end">{{if .Open}}<span class="badge badge--success">open</span>{{else}}<span class="badge">closed</span>{{end}}</span></a></li>{{end}}</ul>{{end}}
+  </div>
+</div>
+{{end}}

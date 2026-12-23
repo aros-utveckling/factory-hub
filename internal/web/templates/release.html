@@ -1,11 +1,15 @@
 {{define "content"}}
-{{$p := .Project}}{{$g := .Page}}
 <div class="page-head">
-  <div><h1>{{$p.Name}}: release</h1><p class="page-head__sub"><a href="/projects/{{$p.ID}}">Back to the project</a> · runs now: {{with $g.Last}}<strong>{{.Version}}</strong>{{if .GoingBack}} (gone back){{end}}{{else}}<span class="muted">no release from the hub yet</span>{{end}}</p></div>
+  <div><h1>Release</h1></div>
 </div>
 {{if .Problem}}<div class="alert alert--danger" role="alert">{{.Problem}}</div>{{end}}
+{{if not .One}}<div class="card"><div class="card__body">{{template "choose-project" .Choose}}</div></div>{{end}}
+{{range .Sections}}{{$p := .Project}}{{$g := .Page}}{{$one := $.One}}
+<section id="p{{$p.ID}}">
+{{if not $one}}<h2 class="section-title">{{$p.Name}}</h2>{{end}}
+<p class="page-head__sub">runs now: {{with $g.Last}}<strong>{{.Version}}</strong>{{if .GoingBack}} (gone back){{end}}{{else}}<span class="muted">no release from the hub yet</span>{{end}}</p>
 {{with $g.Open}}<div class="card"><div class="card__body"><p><a href="/tasks/{{.TaskID}}">{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}}</a> {{template "state" .TaskState}} · commit <code>{{.Commit}}</code>. A worker with a recipe for this project takes it.</p></div></div>
-{{else}}
+{{else}}{{if $one}}
 <div class="card">
   <div class="card__head"><h2>Tag and deploy</h2></div>
   <div class="card__body">
@@ -20,10 +24,10 @@
       <button class="btn btn--primary">{{icon "upload"}}Tag and deploy</button>
     </form>
     <p class="muted">The worker checks the version, that the tag is new and that the commit is on {{$p.BaseBranch}}, then follows its own recipe.</p>
-    {{else}}<p class="muted">The hub knows no commit on {{$p.BaseBranch}} yet. Run the tests once, on the <a href="/projects/{{$p.ID}}/tests">tests page</a>.</p>{{end}}
+    {{else}}<p class="muted">The hub knows no commit on {{$p.BaseBranch}} yet. Run the tests once, on the <a href="/tests#p{{$p.ID}}">tests page</a>.</p>{{end}}
   </div>
 </div>
-{{end}}
+{{end}}{{end}}
 <div class="card">
   <div class="card__head"><h2>Since the last release</h2></div>
   {{if $g.Merged}}<ul class="list">{{range $g.Merged}}<li><a class="list-row" href="/tasks/{{.TaskID}}"><span class="list-row__main"><div class="list-row__title">{{.Kind}} #{{.TaskID}}: {{.Summary}}</div><div class="list-row__meta"><code>{{.Commit}}</code> · {{when .At}}</div></span></a></li>{{end}}</ul>
@@ -42,9 +46,11 @@
         <thead><tr><th>Step</th><th>Result</th><th>Log</th></tr></thead>
         <tbody>{{range .Steps}}<tr><td data-label="Step">{{.Name}}</td><td data-label="Result">{{template "step" .Outcome}}</td><td data-label="Log">{{if .Log}}<details><summary>log</summary><pre class="pre">{{.Log}}</pre></details>{{end}}{{if and .Rescue (eq .Outcome "fail")}}<input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command">{{end}}</td></tr>{{end}}</tbody>
       </table></div>{{end}}
-      {{if and $g.GoBackTo (eq $g.GoBackTo.ID .ID) (not $g.Open)}}<form method="post" action="/projects/{{$p.ID}}/release/{{.ID}}/go-back"><button class="btn btn--danger">Go back to {{$g.GoBackTo.Version}}</button></form>
+      {{if and $one $g.GoBackTo (eq $g.GoBackTo.ID .ID) (not $g.Open)}}<form method="post" action="/projects/{{$p.ID}}/release/{{.ID}}/go-back"><button class="btn btn--danger">Go back to {{$g.GoBackTo.Version}}</button></form>
       <p class="muted">Deploys {{$g.GoBackTo.Version}} again, without a new tag{{if .Steps}}; the worker goes back first if its recipe updates it{{end}}. Only once in a row: anything further needs the terminal.</p>{{end}}
     </div>{{end}}</div>
   {{else}}<div class="card__body"><p class="muted">No release from the hub yet.</p></div>{{end}}
 </div>
+</section>
+{{end}}
 {{end}}
