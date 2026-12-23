@@ -167,7 +167,14 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.waiters.wake(workerID)
 	if r.Header.Get("HX-Request") != "" {
-		s.handleSessionLive(w, r)
+		// Only the live region: the page's own poll adds or removes forms.
+		v, err := s.loadSessionView(id)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		v.Stamp, _ = s.liveStamp(v)
+		s.renderLive(w, v, nil, nil)
 		return
 	}
 	redirect(w, r, fmt.Sprintf("/sessions/%d", id))

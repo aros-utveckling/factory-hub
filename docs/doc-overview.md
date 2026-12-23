@@ -38,7 +38,8 @@ When an epic's builds are done, the hub creates one `review` task for its newest
 | `/projects/{id}/edit` | Edit project: name, test approach, breakdown checklist, test command with who and when, history |
 | `/projects/{id}/requirements/{n}` | versions, tests, test results, history; approve, discard, retire, record a human test's result |
 | `/tests`, `/release` | one section per project (anchor `#p{id}`): test worker, run now, latest run, earlier runs, bugfix queue, held tests; the release that runs, merged since, releases with steps and rescue. Actions only with one project chosen. `/projects/{id}/tests` and `/release` redirect here (303, project chosen) |
-| `/sessions/{id}` | conversation and drafts, updated every 2 s; images (`img` lazy, sized from stored facts) open at `/sessions/{id}/images/{image}` |
+| `POST /sessions/{id}/choices/{message}` | answer a worker's choice between images: `pick` (image IDs), `none`, `comment`; becomes one human message |
+| `/sessions/{id}` | conversation and drafts, updated every 2 s; an unanswered choice has a form in `#choices`, outside the refreshed part (the poll only adds new forms and removes answered ones); images (`img` lazy, sized from stored facts) open at `/sessions/{id}/images/{image}` |
 | `/tasks/{id}` | runs with skip reasons, earlier briefs, comments with answers, history; comment, retry, cancel |
 | `/workers`, `/settings` | workers, the kinds each takes and why, tokens, capabilities; lease length, attempt limit, idle time, round limit, time zone, daily test time |
 

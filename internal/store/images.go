@@ -22,6 +22,10 @@ type Image struct {
 	At          string
 	Who         string
 	Caption     string // on a worker message; empty for a human's image
+	// Offered and Picked are set on an image a worker offered in a choice,
+	// and on the ones the human picked.
+	Offered bool
+	Picked  bool
 }
 
 // MaxImageName is the longest original file name kept.
@@ -77,36 +81,43 @@ func (s *Store) SendMessageImages(sessionID int64, who, text string, images []Im
 			return conflict("the session is closed; reopen it to send messages")
 		}
 		workerID = ss.WorkerID
-		now := ts(s.Now())
-		res, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at) VALUES (?, 'human', ?, ?, ?)`, sessionID, who, body, now)
-		if err != nil {
-			return err
-		}
-		msgID, err := res.LastInsertId()
-		if err != nil {
-			return err
-		}
-		if err := insertMessageImages(tx, msgID, who, images, now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE writing_sessions SET last_activity_at = ? WHERE id = ?`, now, sessionID); err != nil {
-			return err
-		}
-		task, err := openWriteTask(tx, sessionID)
-		if err != nil || task != nil {
-			return err
-		}
-		_, err = createTask(tx, KindWrite, ss.ProjectID, sessionID, who, now)
+		_, err = addHumanMessage(tx, ss, who, body, images, ts(s.Now()))
 		return err
 	})
 	return workerID, err
 }
 
-const imageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, mi.caption`
+// addHumanMessage adds a human message with its images to an open session,
+// touches the session and makes sure there is a write task (RQ-21). It
+// returns the message ID.
+func addHumanMessage(tx *sql.Tx, ss Session, who, body string, images []Image, now string) (int64, error) {
+	res, err := tx.Exec(`INSERT INTO messages(session_id, author, who, body, created_at) VALUES (?, 'human', ?, ?, ?)`, ss.ID, who, body, now)
+	if err != nil {
+		return 0, err
+	}
+	msgID, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := insertMessageImages(tx, msgID, who, images, now); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`UPDATE writing_sessions SET last_activity_at = ? WHERE id = ?`, now, ss.ID); err != nil {
+		return 0, err
+	}
+	task, err := openWriteTask(tx, ss.ID)
+	if err != nil || task != nil {
+		return msgID, err
+	}
+	_, err = createTask(tx, KindWrite, ss.ProjectID, ss.ID, who, now)
+	return msgID, err
+}
+
+const imageCols = `i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, mi.caption, mi.offered, mi.picked`
 
 func scanImage(row interface{ Scan(...any) error }) (Image, error) {
 	var im Image
-	err := row.Scan(&im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption)
+	err := row.Scan(&im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption, &im.Offered, &im.Picked)
 	return im, err
 }
 
@@ -123,7 +134,7 @@ func messageImages(q querier, sessionID int64) (map[int64][]Image, error) {
 	for rows.Next() {
 		var mid int64
 		var im Image
-		if err := rows.Scan(&mid, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption); err != nil {
+		if err := rows.Scan(&mid, &im.ID, &im.File, &im.Name, &im.ContentType, &im.Size, &im.Width, &im.Height, &im.SHA256, &im.At, &im.Who, &im.Caption, &im.Offered, &im.Picked); err != nil {
 			return nil, err
 		}
 		out[mid] = append(out[mid], im)
@@ -171,22 +182,25 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 }
 
 // insertMessageImages adds image rows and links them to a message in order.
-func insertMessageImages(tx *sql.Tx, msgID int64, who string, images []Image, now string) error {
+// It returns the new image IDs in order.
+func insertMessageImages(tx *sql.Tx, msgID int64, who string, images []Image, now string) ([]int64, error) {
+	var ids []int64
 	for i, im := range images {
 		r, err := tx.Exec(`INSERT INTO images(file, original_name, content_type, size, width, height, sha256, created_at, who)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, im.File, CleanImageName(im.Name), im.ContentType, im.Size, im.Width, im.Height, im.SHA256, now, who)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		imgID, err := r.LastInsertId()
 		if err != nil {
-			return err
+			return nil, err
 		}
+		ids = append(ids, imgID)
 		if _, err := tx.Exec(`INSERT INTO message_images(message_id, image_id, position, caption) VALUES (?, ?, ?, ?)`, msgID, imgID, i+1, im.Caption); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return ids, nil
 }
 
 // MaxCaption is the longest image caption, in characters.

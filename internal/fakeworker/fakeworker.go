@@ -126,6 +126,7 @@ type Claim struct {
 			Author string  `json:"author"`
 			Text   string  `json:"text"`
 			Images []Image `json:"images"`
+			Choice *ClaimChoice `json:"choice"`
 		} `json:"messages"`
 		Requirements []struct {
 			Number   int64  `json:"number"`
@@ -188,6 +189,8 @@ type Report struct {
 	Reply   string        `json:"reply,omitempty"`
 	Drafts  []Draft       `json:"drafts,omitempty"`
 	Images  []ReportImage `json:"images,omitempty"`
+	// Choice offers some of Images with a question.
+	Choice *ReportChoice `json:"choice,omitempty"`
 	// plan
 	Epics      []Epic       `json:"epics,omitempty"`
 	NotCovered []NotCovered `json:"not_covered,omitempty"`
@@ -498,4 +501,20 @@ type ReportImage struct {
 // NewReportImage makes a report image from bytes.
 func NewReportImage(name, caption string, data []byte) ReportImage {
 	return ReportImage{Name: name, Caption: caption, Data: base64.StdEncoding.EncodeToString(data)}
+}
+
+// ReportChoice is a question offering some of a report's images. Images are
+// 1-based places in the report's images.
+type ReportChoice struct {
+	Question string `json:"question"`
+	Images   []int  `json:"images"`
+}
+
+// ClaimChoice is the choice on a message in a write claim.
+type ClaimChoice struct {
+	Question        string  `json:"question"`
+	Images          []int64 `json:"images"`
+	Answered        bool    `json:"answered"`
+	Picked          []int64 `json:"picked"`
+	AnswerMessageID int64   `json:"answer_message_id"`
 }

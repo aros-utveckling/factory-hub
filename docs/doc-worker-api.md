@@ -83,6 +83,7 @@ sequenceDiagram
 
 - `messages` is the whole conversation, oldest first. Answer the human messages after your last reply.
 - A message with images has `images`: `[{id, name, type, size, sha256, width, height, caption}]`, in order; left out when empty; `caption` only on a worker's image. A message of only images has a fixed `text` that says so. The claim never reads the image folder.
+- A worker message that offers images has `choice`: `{question, images: [image ids], answered, picked: [image ids], answer_message_id}`; left out when there is none. The human's answer is also an ordinary human message that says which images were picked, then the comment. `picked` is empty after "None of these"; `answer_message_id` is left out until it is answered.
 - Fetch an image with `GET /runs/{run_id}/images/{image_id}` only for an image in the claim. Check `size` and `sha256`. An answer can take about 10 s before a 503 `image_unavailable`: the folder is away; tell the AI and go on.
 - `versions` is newest first. States: `draft`, `approved`, `discarded`, `replaced`, `retired`.
 - `progress` is empty without an `approved` version.
@@ -121,11 +122,13 @@ sequenceDiagram
 | `reply` | required for a `write` success; shown to the human |
 | `drafts` | optional, success only. No `number`: new requirement. With `number`: edits that requirement's draft, or starts one. |
 | `images` | optional, `write` success only: `[{name, caption, data}]`, `data` base64, at most 10, 10 MB each, 100 MB in all; `caption` required, one line, 200 characters at most; `name` optional. Same kinds as the human's images. The reply shows them in order. |
+| `choice` | optional, `write` success only, needs `images`: `{question, images: [n, ...]}`. `question` required; `images` are 1-based places in `images`, at least two, no repeat. Offers those images to the human, who picks one, several or none. |
 | draft fields | `title`, `text` required; `priority` 1 (lowest) to 5 |
 | `tests` | the draft's full test list. No `number`: new test. With `number`: a test of that requirement. Each needs `title`, `how`, `expected`, `kind` (`automatic` or `human`). |
 
 - One bad draft refuses the whole report. Nothing changes and you still hold the run.
 - A bad image (not an image, too big, no caption, too many) refuses the whole report, with the image named in `problems`: no message, no file kept, you still hold the run. The body can be 160 MB. With the image folder away you get 503 `image_unavailable`: send the same report again later.
+- A bad `choice` (no question, fewer than two or repeated or unknown places, on a failure or another kind of report) refuses the whole report the same way.
 - Unknown fields are refused.
 - Workers cannot approve, discard or retire. Only the human can.
 - A failure report counts as a failed attempt. After the attempt limit (default 3) the task is `failed` until the human retries it.

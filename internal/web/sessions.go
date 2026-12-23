@@ -43,6 +43,10 @@ type SessionView struct {
 	GivenBack *store.Run
 	Drafts    []draftView
 	Names     map[string]string
+	// Choices are the forms of the unanswered choices of an open session.
+	Choices []choiceForm
+	// Unanswered are the IDs of all unanswered choices, open session or not.
+	Unanswered []int64
 	Stamp     string
 }
 
@@ -132,6 +136,12 @@ func (s *Server) loadSessionView(id int64) (SessionView, error) {
 	}
 	if v.Messages, err = s.store.Messages(id); err != nil {
 		return v, err
+	}
+	for _, f := range unansweredChoices(id, v.Messages) {
+		v.Unanswered = append(v.Unanswered, f.MessageID)
+		if ss.Open() {
+			v.Choices = append(v.Choices, f)
+		}
 	}
 	if v.Task, err = s.store.OpenWriteTask(id); err != nil {
 		return v, err
@@ -227,12 +237,36 @@ func (s *Server) handleSessionLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stamp, _ := s.liveStamp(v)
-	if stamp == r.URL.Query().Get("since") {
+	// Forms the page has are never sent again: only new ones are appended
+	// and answered ones removed, so ticks and comments survive. A form of a
+	// choice that is still unanswered stays, even if the session was closed.
+	shown := map[int64]bool{}
+	var remove []int64
+	pending := map[int64]bool{}
+	for _, id := range v.Unanswered {
+		pending[id] = true
+	}
+	for _, id := range shownChoices(r) {
+		if shown[id] {
+			continue
+		}
+		shown[id] = true
+		if !pending[id] {
+			remove = append(remove, id)
+		}
+	}
+	var add []choiceForm
+	for _, f := range v.Choices {
+		if !shown[f.MessageID] {
+			add = append(add, f)
+		}
+	}
+	if stamp == r.URL.Query().Get("since") && len(add) == 0 && len(remove) == 0 {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	v.Stamp = stamp
-	render(w, s.sessionTmpl, "session-live", v)
+	s.renderLive(w, v, add, remove)
 }
 
 // sessionAction runs a close, reopen or move and wakes the worker it

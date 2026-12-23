@@ -103,3 +103,13 @@ pre { white-space: pre-wrap; }
 .state-filter .check { white-space: nowrap; }
 .msg__figure { margin: 0; max-width: 100%; }
 .msg__figure figcaption { font-size: var(--fs-sm, 0.875rem); color: var(--muted, inherit); margin-top: var(--sp-1); }
+
+/* A choice between a reply's images (RQ-24): one column on a phone. */
+.choice { margin-top: var(--sp-3, 1rem); }
+.choice__images { display: grid; grid-template-columns: 1fr; gap: var(--sp-3, 1rem); margin-bottom: var(--sp-2, 0.5rem); }
+@media (min-width: 40rem) { .choice__images { grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); } }
+.choice__label { display: block; cursor: pointer; }
+.choice__label img { display: block; width: 100%; height: auto; max-height: 28rem; object-fit: contain; background: var(--border); }
+.choice__caption { display: block; margin-top: var(--sp-1, 0.25rem); }
+.msg__figure--picked img { outline: 3px solid var(--success, #2a7); }
+.msg__choice { margin-top: var(--sp-1, 0.25rem); }

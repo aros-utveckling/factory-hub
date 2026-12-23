@@ -694,6 +694,7 @@ type Report struct {
 	Reply   string             `json:"reply,omitempty"`  // write
 	Drafts  []RequirementInput `json:"drafts,omitempty"` // write
 	Images  []ReportImage      `json:"images,omitempty"` // write, success only
+	Choice  *ReportChoice      `json:"choice,omitempty"` // write, success only: offers some of Images
 	// plan (RQ-9)
 	Epics      []EpicInput       `json:"epics,omitempty"`
 	NotCovered []NotCoveredInput `json:"not_covered,omitempty"`
@@ -851,7 +852,7 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				for _, n := range nums {
 					a.Drafts = append(a.Drafts, int(n))
 				}
-				if err := finishWrite(tx, task, runID, who, rep.Reply, rep.Images, ts(now)); err != nil {
+				if err := finishWrite(tx, task, runID, who, rep.Reply, rep.Images, rep.Choice, ts(now)); err != nil {
 					return err
 				}
 			}
@@ -1079,6 +1080,7 @@ func checkReport(kind string, rep *Report) []string {
 			}
 		}
 	}
+	p = append(p, checkChoice(kind, rep)...)
 	if rep.Outcome == OutcomeFailure && len(rep.Drafts) > 0 {
 		p = append(p, "a failure report cannot carry drafts")
 	}
