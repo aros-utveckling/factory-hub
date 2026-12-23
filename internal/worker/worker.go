@@ -322,6 +322,9 @@ func (w *Worker) handle(ctx context.Context, c *Claim) {
 			prompt += "\n# Protected files\n\nThe human keeps two lists of protected paths for this project.\n" + rules
 		}
 	}
+	if c.Kind == "write" {
+		prompt += imageReplyAdvice
+	}
 	res, err := w.runClaude(runCtx, dir, w.claudeArgs(p.Session, false, p.ProjectName, p.Kind), prompt)
 	w.finish(runCtx, p, dir, res, err)
 }
@@ -348,6 +351,12 @@ func (w *Worker) finish(ctx context.Context, p *pending, dir string, res claudeR
 			return
 		}
 		rep, problems := buildReport(p.Kind, res, w.cfg.RunLimit)
+		if len(problems) == 0 {
+			var over bool
+			if rep, problems, over = w.attachImages(ctx, p, dir, res, rep); over {
+				return
+			}
+		}
 		if len(problems) == 0 {
 			p.Report = rep
 			if err := w.save(pendingFile, p); err != nil {
@@ -821,10 +830,11 @@ func (w *Worker) sleepReal(ctx context.Context, d time.Duration) {
 
 // report is the body of a report (docs/doc-worker-api.md).
 type report struct {
-	Outcome string  `json:"outcome"`
-	Summary string  `json:"summary"`
-	Reply   string  `json:"reply,omitempty"`
-	Drafts  []Draft `json:"drafts,omitempty"`
+	Outcome string        `json:"outcome"`
+	Summary string        `json:"summary"`
+	Reply   string        `json:"reply,omitempty"`
+	Drafts  []Draft       `json:"drafts,omitempty"`
+	Images  []reportImage `json:"images,omitempty"`
 	// plan
 	Epics      []PlanEpic   `json:"epics,omitempty"`
 	NotCovered []NotCovered `json:"not_covered,omitempty"`

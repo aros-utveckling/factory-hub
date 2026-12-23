@@ -33,7 +33,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 - WK-6: When idle and not paused for usage, the worker must always be waiting for work, so that the hub can meet RQ-25. If the hub can't be reached, it must try again with growing pauses of at most 1 minute.
 - WK-7: The worker must renew its lease at least three times per lease length while it works.
 - WK-8: If a renewal is refused, the worker must stop Claude within 10 seconds and not push anything more for that run.
-- WK-9: A finished report must be saved on disk before it is sent, and sent again until the hub accepts or refuses it, also after a restart.
+- WK-9: A finished report must be saved on disk before it is sent, and sent again until the hub accepts or refuses it, also after a restart. A report with images holds their bytes, so a restart sends it whole without reading the files again.
 - WK-10: If the hub refuses a report because of its content, the worker must give Claude the reason and let it correct the report, at most 3 times. After that it must report failure.
 - WK-11: A Claude run that passes the run time limit (default 60 minutes) must be stopped and reported as a failure.
 
@@ -41,9 +41,9 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 - WK-12: Claude must run on the human's Claude subscription. The worker must refuse to start if an Anthropic API key is set, so that work is never billed per token by mistake.
 - WK-13: Claude must not be able to read the worker's token, other projects' files, or anything else on the machine that the task does not need.
-- WK-14: Only the worker must talk to the hub. Claude hands its result to the worker, which checks its form before sending it.
+- WK-14: Only the worker must talk to the hub. Claude hands its result to the worker, which checks its form before sending it. A `write` answer may name pictures in the project's repo by path; the worker checks each path and turns it into data, and the hub judges the file kind.
 - WK-15: A run must need nothing but the claim's contents and the project's repo. It must work the same on another worker.
-- WK-16: A `write` run must be able to read the project's repo but not change it.
+- WK-16: A `write` run must be able to read the project's repo but not change it. Pictures in an answer are only named by path, never created by Claude.
 - WK-63: A `write` run must be given every image of the conversation, readable by Claude and tied to its message, in a place outside the project's own files that the worker removes when the run is over, however it ends, unless its report is still saved. The same images must be there when Claude corrects an answer or the worker restarted. An image that cannot be had must be named in the prompt as unavailable, and must never stop the run. With no images, the prompt must be the same as without this rule.
 - WK-26: Settings, hooks and tool servers found in a project's repo must not run or widen what Claude may do, unless the human has allowed them in the local settings.
 - WK-27: If a Claude run fails for a temporary reason (no network, a server error, overload, or a rate limit that is not a usage limit) or because Claude's login has expired, the worker must give back the task, not report failure, and wait 1, 2, 4, 8, then 15 minutes between tries. For an expired login, the reason must say that the human must log in again.

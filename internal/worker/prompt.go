@@ -28,12 +28,16 @@ type Answer struct {
 	Reply   string  `json:"reply"`
 	Summary string  `json:"summary"`
 	Drafts  []Draft `json:"drafts"`
+	// Images are pictures to show with the reply (answerimages.go). Each has
+	// a caption and one source: today a path in the repo.
+	Images []AnswerImage `json:"images,omitempty"`
 }
 
 // answerSchema is passed to --json-schema.
 const answerSchema = `{"type":"object","additionalProperties":false,"required":["reply","summary","drafts"],"properties":{` +
 	`"reply":{"type":"string","description":"Your message to the human."},` +
 	`"summary":{"type":"string","description":"One line for the log: what you did."},` +
+	`"images":{"type":"array","description":"Optional pictures to show with the reply.","items":{"type":"object","additionalProperties":false,"required":["caption"],"properties":{"caption":{"type":"string","description":"One short line."},"path":{"type":"string","description":"Path of a picture file in the project's repo."}}}},` +
 	`"drafts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["title","text","priority","tests"],"properties":{` +
 	`"number":{"type":"integer","description":"The requirement's number when editing one; leave out for a new requirement."},` +
 	`"title":{"type":"string"},"text":{"type":"string"},` +
@@ -146,6 +150,9 @@ func (c *Claim) imageLines(m ClaimMessage) string {
 			f = imageFile{Message: m.ID, Number: i + 1, Name: im.Name, Why: "the worker did not fetch it"}
 		}
 		b.WriteString(imageLine(&f) + "\n")
+		if im.Caption != "" {
+			b.WriteString("  Caption: " + im.Caption + "\n")
+		}
 	}
 	b.WriteString("\n")
 	return b.String()
@@ -186,3 +193,10 @@ func checkAnswer(a *Answer) []string {
 	}
 	return p
 }
+
+// imageReplyAdvice ends a write prompt: pictures in a reply are optional.
+const imageReplyAdvice = `
+# Pictures in your reply
+
+Your reply may show pictures that are files in the project's repo, for example when you ask what the human means. Add them to "images" in your answer: each has a "path" (relative to your working folder, or absolute and inside it) and a short one-line "caption" (at most 200 characters). Pictures are optional; most replies need none. A path must be a plain file inside the repo: links, anything under .git and anything outside the repo are refused. Each picture can be PNG, JPEG, WebP or GIF, at most 10 MB; at most 10 pictures per reply and 100 MB in all. If a picture is refused you get the reason and may correct your answer.
+`
