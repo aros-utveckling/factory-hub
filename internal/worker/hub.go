@@ -59,13 +59,18 @@ func (h *hub) get(ctx context.Context, path string) (int, []byte, error) {
 }
 
 func (h *hub) send(ctx context.Context, method, path string, body io.Reader) (int, []byte, error) {
+	return h.sendAs(ctx, method, path, "application/json", body)
+}
+
+// sendAs is send with the body's content type.
+func (h *hub) sendAs(ctx context.Context, method, path, ctype string, body io.Reader) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, h.base+"/api/worker"+path, body)
 	if err != nil {
 		return 0, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+h.token)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", ctype)
 	}
 	resp, err := h.http.Do(req)
 	if err != nil {

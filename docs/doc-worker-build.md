@@ -61,7 +61,12 @@ flowchart LR
 
 - Runs in the same box as a build, at the claim's commit, with the base branch as `refs/remotes/in/r<run>/base`.
 - Always a new session and the model `opus`, whatever the worker's model.
-- Nothing is pushed: no epic branch, base branch or rescue branch. Only the report goes to the hub.
+- Nothing is pushed: no epic branch, base branch or rescue branch. Only the report and the pictures it names go to the hub.
+- Pictures (E16): the answer may hold `screenshots` (`caption`, `size`, `image`, `before`, `new_view`; file names) or `no_screenshots` (the reason). Claude saves plain files directly in `/out`.
+- The worker reads only the named files, as untrusted data: no links (`O_NOFOLLOW`), regular, not empty, at most 10 MB, at most 40, names like `a-1.png` (`.png`, `.jpg`, `.jpeg`, `.webp`). A wrong file goes back to Claude, naming it; nothing is uploaded then.
+- Each file is uploaded with `POST /runs/{run}/images`; the report holds the image IDs and is saved after all uploads. 400 goes back to Claude. 503 or no connection: tried again for 10 minutes, then the task is given back (an hour ahead), not failed. 404: an older hub; given back. 403 or 409: the run is over, dropped.
+- The worker does not decode pictures; the hub decides the kind and whether a before picture is missing.
+- **Hub and worker must be updated together.**
 - Tests use a stand-in for the box and a fake Claude, so no podman is needed.
 
 ## A merge

@@ -24,7 +24,7 @@
 - WK-32: The box must reach only what Claude itself needs and the project's allowlist. It must not reach the hub, the host or the local network. Neither the hub nor the repo can change the allowlist.
 - WK-33: The box must have limits on memory, processor, disk and number of processes, set in the local settings.
 - WK-34: Nothing started in a box may live on after the run, also when the worker is killed. The workspace must be deleted when the run is over and its work is safe.
-- WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits and test results (WK-52) may leave the box, as data.
+- WK-35: Nothing written in the box may run on the host, including git hooks and git settings. Only commits and test results (WK-52) may leave the box, as data; a review's pictures may too, as data (WK-59).
 - WK-49: When the worker checks out a repo on the host, for read-only runs, work from a box may be in it. Git filters, hooks, submodules and symbolic links must be off.
 - WK-36: The box must give Claude only its login. Settings, history or memory from the host must not go in, and nothing from the box may come back, apart from a renewed login.
 - WK-37: The box's image, with a fixed Claude Code version, must be chosen in the local settings per project. At start the worker must check that each box starts and has the tools for the capabilities it claims, and not claim `build` tasks it can't do.
@@ -43,7 +43,7 @@
 ### Reviewing
 
 - WK-58: A `review` run must follow WK-30 to WK-37, in a box with the claim's exact commit checked out and the base branch available. It must start in a new Claude session, never resume one, and always use the model `opus`, whatever model the worker is set to, also in the box. Claude must be able to run the project's test command and its own experiments there.
-- WK-59: A `review` run must keep and push nothing: not to the epic branch, the base branch or a rescue branch. WK-39 to WK-44 do not apply. Only its report must leave the box and go to the hub.
+- WK-59: A `review` run must keep and push nothing: not to the epic branch, the base branch or a rescue branch. WK-39 to WK-44 do not apply. Only its report and the pictures the report names must leave the box and go to the hub: plain files directly in the run's output folder, never links, within the image limits, and read as untrusted data. Nothing else from the review is kept or pushed.
 - WK-60: The review prompt must tell Claude to try to break the work in six areas (cases the tests don't cover, results that say pass when they shouldn't, weakened tests, broken rules from `reqs/`, changes outside the epic, upgrading from the previous version), to say what it tried in each, and to give proof (what was run and what happened) for every blocking finding. It must also ask for the summary texts (what the epic changes, what was fixed, what is left, what to check), an explanation for each `ask` file in the claim, and in round 2 a verdict on each earlier blocking finding. The build prompt of a task with review findings must show them and say the task may answer that a finding is wrong instead of fixing it. The worker must check only the form of the answer. If the hub refuses the report, WK-10 applies.
 - WK-61: The tests of a `review` run must run without podman, using a stand-in for the box and a fake Claude.
 

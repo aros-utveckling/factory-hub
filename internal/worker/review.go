@@ -89,14 +89,24 @@ type reviewAnswer struct {
 	CheckYourself string          `json:"check_yourself"`
 	AskFileNotes  []AskFileNote   `json:"ask_file_notes"`
 	Verdicts      []ReviewVerdict `json:"review_verdicts"`
+	// Screenshots name files in /out; NoScreenshots says why there are none.
+	Screenshots   []ScreenshotAnswer `json:"screenshots"`
+	NoScreenshots string             `json:"no_screenshots"`
 }
 
 // buildReview checks only the form of a review's answer; the hub checks
 // the areas (R5).
 func buildReview(output json.RawMessage) (report, []string) {
+	rep, _, p := parseReview(output)
+	return rep, p
+}
+
+// parseReview is buildReview that also gives the answer, for the files its
+// screenshots name.
+func parseReview(output json.RawMessage) (report, reviewAnswer, []string) {
 	var a reviewAnswer
 	if p := decodeAnswer(output, &a); p != nil {
-		return report{}, p
+		return report{}, a, p
 	}
 	var p []string
 	if a.Tried == nil {
@@ -110,11 +120,12 @@ func buildReview(output json.RawMessage) (report, []string) {
 			p = append(p, fmt.Sprintf("finding %d: severity must be blocking or minor", i+1))
 		}
 	}
+	p = append(p, screenshotProblems(a.Screenshots)...)
 	if len(p) > 0 {
-		return report{}, p
+		return report{}, a, p
 	}
 	return report{Outcome: "success", Summary: summaryOr(a.Summary, "Reviewed."), Tried: a.Tried, ReviewFindings: a.Findings,
-		Changes: a.Changes, Found: a.Found, Fixed: a.Fixed, Left: a.Left, CheckYourself: a.CheckYourself, AskFileNotes: a.AskFileNotes, ReviewVerdicts: a.Verdicts}, nil
+		Changes: a.Changes, Found: a.Found, Fixed: a.Fixed, Left: a.Left, CheckYourself: a.CheckYourself, AskFileNotes: a.AskFileNotes, ReviewVerdicts: a.Verdicts, NoScreenshots: a.NoScreenshots}, a, nil
 }
 
 // reviewBaseRef is the base branch's name in the review's box.
@@ -295,9 +306,19 @@ func (r *buildRun) reviewReply(ctx context.Context, p *pending, res claudeResult
 	case len(res.Output) == 0 || string(res.Output) == "null":
 		return nil, "Claude ended without an answer."
 	}
-	rep, problems := buildReview(res.Output)
+	rep, a, problems := parseReview(res.Output)
 	if problems != nil {
 		return problems, ""
+	}
+	pics := r.takePictures(ctx, a.Screenshots)
+	switch {
+	case pics.stop:
+		return nil, ""
+	case pics.problems != nil:
+		return pics.problems, ""
+	}
+	for _, s := range a.Screenshots {
+		rep.Screenshots = append(rep.Screenshots, ReportScreenshot{Caption: s.Caption, Size: s.Size, Image: pics.ids[s.Image], Before: pics.ids[s.Before], NewView: s.NewView})
 	}
 	b, _ := json.Marshal(rep)
 	p.Report = b
