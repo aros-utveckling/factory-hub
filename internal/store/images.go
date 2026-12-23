@@ -171,10 +171,22 @@ func (s *Store) RunImage(workerID, runID, imageID int64) (Image, error) {
 	if run.LeaseEnd <= ts(s.Now()) {
 		return Image{}, &RunEndedError{Reason: "expired"}
 	}
-	im, err := scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
-		JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
-		JOIN tasks t ON t.session_id = m.session_id
-		WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
+	task, err := s.Task(run.TaskID)
+	if err != nil {
+		return Image{}, err
+	}
+	var im Image
+	switch task.Kind {
+	case KindSplit, KindCheck, KindBuild:
+		im, err = scanImage(s.db.QueryRow(`SELECT i.id, i.file, i.original_name, i.content_type, i.size, i.width, i.height, i.sha256, i.created_at, i.who, '', 0, 0 FROM images i
+			JOIN epic_event_images eei ON eei.image_id = i.id JOIN epic_events ev ON ev.id = eei.event_id
+			WHERE ev.epic_id = ? AND i.id = ?`, task.EpicID, imageID))
+	default:
+		im, err = scanImage(s.db.QueryRow(`SELECT `+imageCols+` FROM images i
+			JOIN message_images mi ON mi.image_id = i.id JOIN messages m ON m.id = mi.message_id
+			JOIN tasks t ON t.session_id = m.session_id
+			WHERE t.id = ? AND t.kind = 'write' AND (m.received_by_run IS NOT NULL OR m.author = 'worker') AND i.id = ?`, run.TaskID, imageID))
+	}
 	if err == sql.ErrNoRows {
 		return im, ErrNotFound
 	}

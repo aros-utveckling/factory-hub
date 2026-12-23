@@ -49,10 +49,10 @@ flowchart LR
 | Kind | Key | Holds |
 |---|---|---|
 | `plan` | `plan` | `requirements_to_plan`, `other_requirements` (the approved version only), `epics`, `rejected_epics` with feedback |
-| `split` | `split` | `epic` (with `title`), `cycle`, `start_from` (branch to read), `round`, `rounds_allowed`, `requirements`, `capabilities`, `feedback`, `earlier_tasks`, `breakdowns` (all versions, with `cycle` and `round`), `findings_to_answer` |
+| `split` | `split` | `epic` (with `title`), `cycle`, `start_from` (branch to read), `round`, `rounds_allowed`, `requirements`, `capabilities`, `feedback`, `feedback_images`, `earlier_tasks`, `breakdowns` (all versions, with `cycle` and `round`), `findings_to_answer` |
 | `check` | `check` | as split, plus `version` to review, `checklist`, `instruction`, `findings_to_judge` |
 | `merge` | `merge` | `epic` (with `branch`), `commit` (the accepted one), `build_tasks` (IDs, for rescue branches), `instruction` |
-| `build` | `build` | `epic`, `approach`, `requirements`, `title`, `brief`, `criteria`, `tests`, `capabilities`, `comments` (`id`, `text`, `at`, `answer`), `dependencies` with their summaries and skip reasons, `test_command`, `instruction` |
+| `build` | `build` | `epic`, `approach`, `requirements`, `title`, `brief`, `criteria`, `tests`, `capabilities`, `comments` (`id`, `text`, `at`, `answer`), `dependencies` with their summaries and skip reasons, `test_command`, `instruction`, `feedback` and `feedback_images` (only after a send back) |
 
 ## Report fields
 
