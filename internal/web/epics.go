@@ -80,6 +80,8 @@ type epicData struct {
 	// Changes links to the epic's changes on GitHub, by commit, so it keeps
 	// working once the branch is merged; empty for other hosts (TQ-37).
 	Changes string
+	// WaitReasons is why the epic in review is not accepted automatically.
+	WaitReasons []string
 	// ApproveFiles is true when the project's setting approves ask files for
 	// the accepted commit, so the page asks for no tick.
 	ApproveFiles bool
@@ -166,6 +168,10 @@ func (s *Server) renderEpicText(w http.ResponseWriter, r *http.Request, id int64
 		if st.Key == store.StepApproveProtected {
 			data.ApproveFiles = st.On
 		}
+	}
+	if data.WaitReasons, err = s.store.EpicWaitReasons(e.ID); err != nil {
+		serverError(w, err)
+		return
 	}
 	data.Changes = changesLink(data.Project, e, data.Work.LastCommit, data.Merge)
 	for i := len(bs) - 1; i >= 0; i-- {

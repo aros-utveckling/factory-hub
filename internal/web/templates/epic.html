@@ -84,6 +84,7 @@ Result: {{.ProofResult}}</div>{{end}}</li>{{end}}</ul>{{end}}{{end}}
 <div class="card">
   <div class="card__head"><h2>Ready for your review</h2></div>
   <div class="card__body">
+    {{with .WaitReasons}}<div class="alert alert--warning" role="status"><p><strong>Not accepted automatically</strong>, it waits for you:</p><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
     <p>All build work is finished on branch <code>{{$e.Branch}}</code>{{with .Work.LastCommit}}, last commit <code class="wrap">{{.}}</code>{{end}}.</p>
     {{with .Changes}}<p><a href="{{.}}">See the changes on GitHub</a></p>{{end}}
     {{with .ReviewNote}}<div class="alert alert--info" role="status"><p>{{.}}</p></div>{{end}}

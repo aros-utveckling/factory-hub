@@ -146,3 +146,11 @@ A `fix` runs like a build, on the base branch instead of an epic branch.
 | Push | to the base branch, never forced. If it moved: rebase in the box, test again, at most 3 times. |
 | Logs in prompts | triage, fix and test feedback show each distinct log once, with its tests. All logs share 60,000 characters: short ones whole, long ones cut in the middle to equal shares, with a note. |
 | Merge report | `with_claude`: false for a merge from git objects, true when Claude merged |
+
+## Who accepts the epic
+
+| Setting | Effect |
+|---|---|
+| accept finished epics | A reviewed epic with no reason to wait is accepted by the project setting, for exactly the reviewed commit. The merge task is the same as after the human's accept. |
+| It waits (Needs you) | a blocking finding is left; not reviewed (failed, skipped, cancelled, no report or commit the hub can confirm); newest commit not reviewed (also after a merge sent it back); ask files and approve protected files off. The epic page lists every reason. |
+| Saved tick | applies at once to epics already in review, with the same checks. |

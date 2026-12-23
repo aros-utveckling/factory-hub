@@ -667,27 +667,27 @@ func (s *Store) EpicReview(epicID int64) (ReviewReport, error) {
 	if rr.Screenshots, rr.NoScreenshots, err = s.reviewScreenshots(rr.RunID); err != nil {
 		return rr, err
 	}
-	return rr, s.fixedAndLeft(&rr)
+	return rr, fixedAndLeft(s.db, &rr)
 }
 
 // fixedAndLeft fills Fixed and Left from the verdicts on the round before.
-func (s *Store) fixedAndLeft(rr *ReviewReport) error {
+func fixedAndLeft(q querier, rr *ReviewReport) error {
 	rr.Fixed, rr.Left = []ReviewFinding{}, []ReviewFinding{}
 	var earlier sql.NullInt64
-	if err := s.db.QueryRow(`SELECT MAX(r.id) FROM runs r JOIN tasks t ON t.id = r.task_id
+	if err := q.QueryRow(`SELECT MAX(r.id) FROM runs r JOIN tasks t ON t.id = r.task_id
 		JOIN tasks me ON me.id = (SELECT task_id FROM runs WHERE id = ?)
 		WHERE t.epic_id = me.epic_id AND t.cycle = me.cycle AND t.kind = 'review' AND r.id < ?
 		AND EXISTS (SELECT 1 FROM review_tried x WHERE x.run_id = r.id)`, rr.RunID, rr.RunID).Scan(&earlier); err != nil {
 		return err
 	}
 	if earlier.Valid && rr.Round > 1 {
-		blocking, err := reviewFindingsOf(s.db, earlier.Int64, true)
+		blocking, err := reviewFindingsOf(q, earlier.Int64, true)
 		if err != nil {
 			return err
 		}
 		for _, f := range blocking {
 			var solved bool
-			err := s.db.QueryRow(`SELECT solved, note FROM review_verdicts WHERE run_id = ? AND finding = ?`, rr.RunID, f.Number).Scan(&solved, &f.Note)
+			err := q.QueryRow(`SELECT solved, note FROM review_verdicts WHERE run_id = ? AND finding = ?`, rr.RunID, f.Number).Scan(&solved, &f.Note)
 			if err != nil && err != sql.ErrNoRows {
 				return err
 			}

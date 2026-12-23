@@ -115,7 +115,7 @@ func TestApproveProtectedSavedWhileLaterStepsRefused(t *testing.T) {
 	if on, _, _ := ticked(t, h.editPage(p)); strings.Join(on, ",") != "approve_protected" {
 		t.Fatalf("ticks: %v", on)
 	}
-	for _, bad := range []string{"accept_epics", "release"} {
+	for _, bad := range []string{"release"} {
 		if w := h.post("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_protected", bad}}); w.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("%s: %d", bad, w.Code)
 		}

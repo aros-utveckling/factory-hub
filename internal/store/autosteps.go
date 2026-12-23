@@ -30,7 +30,7 @@ var autoStepList = []AutoStep{
 	{Key: StepApproveDrafts, Label: "approve requirement drafts", Available: true},
 	{Key: StepStartPlanning, Label: "start planning", Available: true},
 	{Key: StepApproveEpics, Label: "approve proposed epics", Available: true},
-	{Key: StepAcceptEpics, Label: "accept finished epics"},
+	{Key: StepAcceptEpics, Label: "accept finished epics", Available: true},
 	{Key: StepApproveProtected, Label: "approve protected files", Available: true},
 	{Key: StepRelease, Label: "tag and deploy"},
 }
@@ -213,6 +213,11 @@ func applyAutoSteps(tx *sql.Tx, projectID int64, roundLimit int, now string) err
 			if err := refreshReadiness(tx, projectID, ServerActor, now); err != nil {
 				return err
 			}
+		}
+	}
+	if on[StepAcceptEpics] {
+		if err := autoAcceptEpics(tx, projectID, now); err != nil {
+			return err
 		}
 	}
 	if on[StepStartPlanning] {
