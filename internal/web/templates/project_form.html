@@ -26,7 +26,7 @@
   <div class="card__head"><h2>Automatic steps</h2></div>
   <div class="card__body">
     <form class="form" method="post" action="/projects/{{.Project.ID}}/automatic-steps">
-      {{range .Steps}}<div class="field"><label class="check"><input type="checkbox" name="step" value="{{.Key}}"{{if .On}} checked{{end}}{{if not .Available}} disabled{{end}}> {{.Label}}</label>{{if not .Available}}<span class="hint">Comes later.</span>{{end}}</div>
+      {{range .Steps}}<div class="field"><label class="check"><input type="checkbox" name="step" value="{{.Key}}"{{if .On}} checked{{end}}> {{.Label}}</label></div>
       {{end}}
       <div class="form-actions"><button class="btn">Save automatic steps</button></div>
     </form>

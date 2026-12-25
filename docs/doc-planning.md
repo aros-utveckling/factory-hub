@@ -22,7 +22,7 @@ flowchart LR
   acc -- merge failed, send back --> again
 ```
 
-Edit project has six ticks, all off. Five work; only tag and deploy can't be ticked yet. Steps 1 to 3 are below; accept and approve protected files are in the table.
+Edit project has six ticks, all off. All six work. Steps 1 to 3 are below; accept, approve protected files and tag and deploy (see the release doc) are in the table.
 
 ```mermaid
 flowchart LR
@@ -36,7 +36,7 @@ flowchart LR
 
 | Rule | How |
 |---|---|
-| Automatic steps | Per project, off by default, human-only, applied at once to what waits and never to another project. Unticking undoes nothing. History shows "project setting" and the time. |
+| Automatic steps | Per project, off by default, human-only, applied at once to what waits and never to another project. Unticking undoes nothing. History shows "project setting (automatic)" or the human, and the time; the human's approval of protected files is kept too. |
 | Auto drafts | Approved with the accepted report only if a worker created and last edited the draft and it has a test. Human-written or human-edited drafts wait. |
 | Auto planning | Approved `uncovered` requirements, one plan task at a time, each version at most once (`plan_versions`). Failing ones never start it; planning by hand still works. |
 | Auto epics | Every proposed epic is approved with one split task. Rejecting or cancelling one starts no planning. |

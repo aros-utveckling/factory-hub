@@ -874,3 +874,32 @@ func loadRequirementEpics(q querier, projectID int64, reqs []Requirement) error 
 	}
 	return prows.Err()
 }
+
+// PlanStart is a plan task that held a requirement: when planning was
+// started and by whom (R52).
+type PlanStart struct {
+	TaskID int64
+	At     string
+	Who    string
+}
+
+// RequirementPlans returns the plan tasks that held a requirement, oldest
+// first, with the task's creation event.
+func (s *Store) RequirementPlans(requirementID int64) ([]PlanStart, error) {
+	rows, err := s.db.Query(`SELECT t.id, e.at, e.who FROM plan_requirements p JOIN tasks t ON t.id = p.task_id
+		JOIN task_events e ON e.id = (SELECT MIN(id) FROM task_events WHERE task_id = t.id)
+		WHERE p.requirement_id = ? ORDER BY t.id`, requirementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PlanStart
+	for rows.Next() {
+		var p PlanStart
+		if err := rows.Scan(&p.TaskID, &p.At, &p.Who); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

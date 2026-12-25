@@ -9,18 +9,10 @@ import (
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
-// fiveSteps are the steps the form can save; tag and deploy comes later.
-var fiveSteps = []string{"approve_drafts", "start_planning", "approve_epics", "accept_epics", "approve_protected"}
-
-// tickAllSix saves five steps through the form and inserts the sixth
-// directly. E4 changes this to use the form. Saving the form afterwards
-// removes the row, so call this last.
+// tickAllSix saves all six steps through the form.
 func (s planSetup) tickAllSix() {
 	s.t.Helper()
-	s.tick(fiveSteps...)
-	if _, err := s.st.DB().Exec(`INSERT INTO auto_steps(project_id, step) VALUES (?, 'release')`, s.pid); err != nil {
-		s.t.Fatal(err)
-	}
+	s.tick(allSixSteps...)
 }
 
 func (s planSetup) mergeCount(e store.Epic) int { return len(s.tasksOf(e.ID, store.KindMerge)) }

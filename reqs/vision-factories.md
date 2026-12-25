@@ -1,6 +1,6 @@
 # Vision: factories
 
-factory-hub is where one person runs several AI software factories. Workers do the work; the human decides. The human writes requirements together with a worker and decides on epics; tasks run on their own. Requirements and the task queue come first; the ideas below come later, each only when needed.
+factory-hub is where one person runs several AI software factories. Workers do the work; the human decides, and may let a project's setting take the six automatic steps. The human writes requirements together with a worker and decides on epics; tasks run on their own. Requirements and the task queue come first; the ideas below come later, each only when needed.
 
 ## Ideas for later
 
@@ -14,11 +14,11 @@ factory-hub is where one person runs several AI software factories. Workers do t
 
 ## Releases and deploys
 
-- The human clicks release or deploy. A worker does it, without AI. The hub only knows the target, version, result and log.
+- A release is started by the human with the button, or by the project's setting when tag and deploy is ticked; going back is only the human's. A worker does it, without AI. The hub only knows the target, version, result and log.
 - A project has targets, such as a download, the home server or AWS. Each has a recipe: a script in the project's repo.
 - Build first, in the box without credentials. Deploy second, on a worker that has the credentials. They never reach the hub or the box.
 - A changed recipe needs the human's approval before it runs with credentials.
-- Workers update themselves from a release the human made: signed, one worker first, and back to the old version if it fails.
+- Workers update themselves from a release the human or the project's setting started: signed, one worker first, and back to the old version if it fails.
 
 ## Project templates
 

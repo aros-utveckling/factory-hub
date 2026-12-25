@@ -358,6 +358,7 @@ type TestRun struct {
 	RunID     int64
 	At        string // when the report came
 	Commit    string
+	StartedAt string // when the run was claimed
 	Pass      int
 	Fail      int
 	Blocked   int
@@ -366,7 +367,11 @@ type TestRun struct {
 
 // TestRuns returns a project's finished test runs, newest first.
 func (s *Store) TestRuns(projectID int64) ([]TestRun, error) {
-	rows, err := s.db.Query(`SELECT t.id, r.id, r.ended_at, r.commit_sha,
+	return testRuns(s.db, projectID)
+}
+
+func testRuns(q querier, projectID int64) ([]TestRun, error) {
+	rows, err := q.Query(`SELECT t.id, r.id, r.ended_at, r.commit_sha, r.started_at,
 		(SELECT COUNT(*) FROM test_results x WHERE x.run_id = r.id AND x.result = 'pass'),
 		(SELECT COUNT(*) FROM test_results x WHERE x.run_id = r.id AND x.result = 'fail'),
 		(SELECT COUNT(*) FROM test_results x WHERE x.run_id = r.id AND x.result = 'blocked')
@@ -380,7 +385,7 @@ func (s *Store) TestRuns(projectID int64) ([]TestRun, error) {
 	var out []TestRun
 	for rows.Next() {
 		var r TestRun
-		if err := rows.Scan(&r.TaskID, &r.RunID, &r.At, &r.Commit, &r.Pass, &r.Fail, &r.Blocked); err != nil {
+		if err := rows.Scan(&r.TaskID, &r.RunID, &r.At, &r.Commit, &r.StartedAt, &r.Pass, &r.Fail, &r.Blocked); err != nil {
 			return nil, err
 		}
 		r.NoResults = r.Pass+r.Fail == 0

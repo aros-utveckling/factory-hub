@@ -17,21 +17,20 @@ const (
 )
 
 // AutoStep is one step that can run without the human, and whether it is on
-// for a project. Available is false for steps built in a later epic.
+// for a project.
 type AutoStep struct {
-	Key       string
-	Label     string
-	Available bool
-	On        bool
+	Key   string
+	Label string
+	On    bool
 }
 
 // autoStepList names the six steps in page order.
 var autoStepList = []AutoStep{
-	{Key: StepApproveDrafts, Label: "approve requirement drafts", Available: true},
-	{Key: StepStartPlanning, Label: "start planning", Available: true},
-	{Key: StepApproveEpics, Label: "approve proposed epics", Available: true},
-	{Key: StepAcceptEpics, Label: "accept finished epics", Available: true},
-	{Key: StepApproveProtected, Label: "approve protected files", Available: true},
+	{Key: StepApproveDrafts, Label: "approve requirement drafts"},
+	{Key: StepStartPlanning, Label: "start planning"},
+	{Key: StepApproveEpics, Label: "approve proposed epics"},
+	{Key: StepAcceptEpics, Label: "accept finished epics"},
+	{Key: StepApproveProtected, Label: "approve protected files"},
 	{Key: StepRelease, Label: "tag and deploy"},
 }
 
@@ -111,18 +110,13 @@ func (s *Store) AutoStepEvents(projectID int64) ([]AutoStepEvent, error) {
 
 // SetAutoSteps makes the given keys the whole set of steps that are on for a
 // project, by the human. It records an event only for steps that change. An
-// unknown or unavailable step saves nothing.
+// unknown step saves nothing.
 func (s *Store) SetAutoSteps(projectID int64, steps []string, who string) error {
 	want := map[string]bool{}
 	for _, k := range steps {
 		found := false
 		for _, st := range autoStepList {
-			if st.Key == k {
-				found = true
-				if !st.Available {
-					return &ValidationError{Problems: []string{fmt.Sprintf("the step %q comes later and can't be turned on yet", st.Label)}}
-				}
-			}
+			found = found || st.Key == k
 		}
 		if !found {
 			return &ValidationError{Problems: []string{fmt.Sprintf("unknown step %q", k)}}
@@ -162,7 +156,11 @@ func (s *Store) SetAutoSteps(projectID int64, steps []string, who string) error 
 				return err
 			}
 		}
-		return applyAutoSteps(tx, projectID, limits.RoundLimit, now)
+		if err := applyAutoSteps(tx, projectID, limits.RoundLimit, now); err != nil {
+			return err
+		}
+		// R51: a tick saved when every condition already holds starts the release.
+		return autoRelease(tx, projectID, now)
 	})
 }
 

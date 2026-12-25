@@ -22,10 +22,10 @@
 
 ### Release page
 
-- RL-1: Each project must have a Release page. It shows the merged epics and done fixes since the last release, the newest commit the hub knows on the base branch, the newest test run on that commit, a suggested next version and one button, "Tag and deploy".
-- RL-2: The suggested version must be the last release with its patch number raised, or its minor number raised when an epic was merged since. Without a last release the human must type it.
-- RL-3: Only the human must be able to press the button. It must warn, but not stop the human, when the newest test run failed or ran on an older commit.
-- RL-4: The button must create one `release` task for exactly that commit and version. At most one `release` task per project may be unfinished.
+- RL-1: Each project must have a Release page. It shows the merged epics and done fixes since the last release, the newest commit the hub knows on the base branch, the newest test run on that commit, a suggested next version and one button, "Tag and deploy". The newest commit is the last merge or fix that reached the base branch; a test run on a commit that is older, or that the hub cannot confirm as newer, must never count as the newest. With tag and deploy ticked (TQ-39), the page must say why no automatic release starts, and that the step starts no extra test run.
+- RL-2: The suggested version must be the last release with its patch number raised, or its minor number raised when an epic was merged since. Without a last release the human must type it, so the first release is always the human's.
+- RL-3: Only the human must be able to press the button. It must warn, but not stop the human, when the newest test run failed or ran on an older commit. With tag and deploy ticked (TQ-39), the project's setting must also start a release with the suggested version, only when all hold: no release is unfinished; no `merge` or `fix` task of the project is unfinished, that is in any state other than done, cancelled or skipped (a merge or fix that keeps failing therefore holds automatic release until it is done or cancelled, and the page must say so); there is a last release; automatic release is not stopped; an epic or fix has been merged since the last release; the newest test run is on the newest commit, has no failed or blocked test and has at least one passed test; and that commit has had no new-release task before (also not a cancelled one, so cancelling does not start it again; the button still works). Automatic release must stop after a failed release or after going back, and stay stopped, also after a restart and when the step is unticked and ticked, until the human makes a later successful release with the button. The conditions must be checked when a test run, release, merge or fix report ends, when a ready release is cancelled, and when the ticks are saved; the same event must never make two releases. Going back is always the human's.
+- RL-4: The button, or the project's setting (RL-3), must create one `release` task for exactly that commit and version. It is the same task, recipe and worker checks either way. At most one `release` task per project may be unfinished.
 
 ### The release task
 
@@ -61,7 +61,7 @@
 
 ### History and pages
 
-- RL-25: Each release must be kept with its version, commit, who pressed, warnings, each step's result and log, the outcome and the rescue command of a failed step. The app must offer no way to edit or delete them.
+- RL-25: Each release must be kept with its version, commit, who started it (the human or the project's setting) and when, warnings, each step's result and log, the outcome and the rescue command of a failed step. The app must offer no way to edit or delete them.
 - RL-26: The Release page must show each release. The release just before the one that runs must have a "Go back to this version" button, as in RL-17.
 - RL-27: When a release failed, the page must show the failed step's rescue command, ready to copy.
 
@@ -94,6 +94,8 @@ Checks use a fake hub, a scratch repo and fake recipe steps. None touches a live
 | R9 | an epic that changes an `ask` file | it is reviewed by a `review` task, then by the human and accepted, then a new commit comes | the file is shown first; accept needs the tick, or the setting approves it, for exactly that commit; the merge checks the approval for the commit | 29, 30, 31 |
 | R10 | a fix that changes an `ask` file | the worker checks the work | nothing is pushed and Claude is told; a fix that reports the need gets the planning button | 32 |
 | R13 | an epic in `review` that changes three `ask` files, and one that changes none | the human opens both, presses Approve all on the first, unticks one file and presses it again, then accepts | only the first has the button; each press ticks all files and the commit and accepts nothing; the epic is accepted only by the accept button, still checked for the commit; with approve protected files ticked there is no button and no tick | 30 |
+| R14 | tag and deploy ticked; release 0.5.1, an epic merged since, and a test run on the newest commit with no failed or blocked test and one pass | the run ends | one `release` task for that commit and 0.6.0, started by the project's setting and shown so, once; with no earlier release, a failed, blocked or older-commit run, an unfinished release, an unfinished merge or fix, or nothing merged since, none, and the page says why | 1, 3, 4, 25 |
+| R15 | an automatic release that failed, and a project where the human went back | another epic is merged and tested; the hub restarts; the step is unticked and ticked | no automatic release starts and the page says why; after the human's successful release with the button, the next merged and tested epic starts one | 3 |
 
 ## Open questions
 

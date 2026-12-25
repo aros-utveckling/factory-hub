@@ -187,6 +187,12 @@ Skipped: {{.SkipReason}}{{end}}</td>
   {{range .SendBacks}}<div class="card__body"><p class="muted">{{when .At}} · {{index $.Names .Who}}</p><div class="pre">{{.Text}}</div>{{if .Images}}<div class="msg__images">{{range .Images}}<a href="/epics/{{$.Epic.ID}}/images/{{.ID}}" target="_blank" rel="noopener"><img src="/epics/{{$.Epic.ID}}/images/{{.ID}}" alt="{{.Name}} (the image may be unavailable)" loading="lazy" width="{{imgW .}}" height="{{imgH .}}"></a>{{end}}</div>{{end}}</div>{{end}}
 </div>
 {{end}}
+{{if .Decisions}}
+<div class="card">
+  <div class="card__head"><h2>Decisions</h2></div>
+  <div class="card__body"><ul>{{range .Decisions}}<li>{{.What}}{{with .Commit}} (commit <code class="wrap">{{.}}</code>){{end}} · {{when .At}} · {{index $.Names .Who}}</li>{{end}}</ul></div>
+</div>
+{{end}}
 <div class="card">
   <div class="card__head"><h2>History</h2></div>
   <div class="table-wrap"><table class="table">

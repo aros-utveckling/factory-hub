@@ -16,7 +16,7 @@
 | 4. Approve epics | human, or the project's setting | `approved` epics |
 | 5. Break down: draft, check and revise in a loop | worker (`split`, `check`) | `build` tasks |
 | 6. Build, including tests and test environments | worker (`build`) | epic in `review` |
-| 7. Accept the finished epic | human | `accepted` epic |
+| 7. Accept the finished epic | human, or the project's setting | `accepted` epic |
 | 8. Merge | worker (`merge`) | `done` epic |
 | 9. Run all automatic tests every day | worker, by script without AI (`test`) | `verified` or `failing` |
 | 10. Turn failures into bugs, and fix them | worker (`triage`, `fix`) | bugfix queue, then `verified` |

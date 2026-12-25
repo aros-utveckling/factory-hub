@@ -108,16 +108,11 @@ func TestApproveProtectedBySetting(t *testing.T) {
 	})
 }
 
-func TestApproveProtectedSavedWhileLaterStepsRefused(t *testing.T) {
+func TestApproveProtectedSaved(t *testing.T) {
 	h := newHarness(t)
 	p := h.project("p")
 	h.mustPost("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_protected"}})
 	if on, _, _ := ticked(t, h.editPage(p)); strings.Join(on, ",") != "approve_protected" {
 		t.Fatalf("ticks: %v", on)
-	}
-	for _, bad := range []string{"release"} {
-		if w := h.post("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_protected", bad}}); w.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("%s: %d", bad, w.Code)
-		}
 	}
 }

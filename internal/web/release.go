@@ -13,6 +13,7 @@ import (
 type releaseSection struct {
 	Project store.Project
 	Page    *store.ReleasePage
+	Auto    *store.AutoRelease
 }
 
 // releaseData is the Release page (RL-1, RL-26, RL-27).
@@ -23,6 +24,7 @@ type releaseData struct {
 	Problem  string
 	Names    map[string]string
 	Choose   chooseNote
+	TestTime string
 }
 
 func (s *Server) handleReleasePage(w http.ResponseWriter, r *http.Request) {
@@ -40,9 +42,18 @@ func (s *Server) renderRelease(w http.ResponseWriter, r *http.Request, problem s
 			serverError(w, err)
 			return
 		}
-		data.Sections = append(data.Sections, releaseSection{Project: p, Page: page})
+		auto, err := s.store.AutoRelease(p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		data.Sections = append(data.Sections, releaseSection{Project: p, Page: page, Auto: auto})
 	}
 	var err error
+	if data.TestTime, err = s.store.TestTime(); err != nil {
+		serverError(w, err)
+		return
+	}
 	if data.Names, err = s.store.ActorNames(); err != nil {
 		serverError(w, err)
 		return

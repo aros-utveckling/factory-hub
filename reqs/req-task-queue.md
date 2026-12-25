@@ -50,7 +50,7 @@ The human decides on epics: first the proposal, then the finished result. The pr
 | `test` | runs the project's automatic tests by script, without AI | project | server, daily, or human (RQ-12) |
 | `triage` | reads failed tests and fills the bugfix queue | project | server (RQ-31) |
 | `fix` | fixes a bug and merges it into the base branch | project | `triage` report |
-| `release` | tags a commit, deploys it by a local recipe, and may update the worker, without AI (`req-release.md`) | project | human (RL-4, RL-26) |
+| `release` | tags a commit, deploys it by a local recipe, and may update the worker, without AI (`req-release.md`) | project | human, or the project's setting (RL-3, RL-4); going back only the human (RL-26) |
 
 ## Epic states
 
@@ -95,7 +95,7 @@ Numbers will be permanent once this file is committed. They are not in order wit
 
 ### Projects
 
-- TQ-39: A project must have a name, a git repo URL, a base branch and a test approach: a text on how this project is tested. It may have a test command (see RQ-30) and a breakdown checklist: a text on what a good breakdown must meet. A project must also have six ticks for steps that run without the human: approve requirement drafts, start planning, approve proposed epics, accept finished epics, approve protected files, and tag and deploy. All must be off by default, also for existing projects. Only the human must be able to change them. The page must show who changed them and when. A saved change must apply at once to what is already waiting, and only in that project. The first five must work; only tag and deploy must be shown but cannot be ticked yet. Every automatic approval must be stored and shown in history, with its time, as made by the project's setting.
+- TQ-39: A project must have a name, a git repo URL, a base branch and a test approach: a text on how this project is tested. It may have a test command (see RQ-30) and a breakdown checklist: a text on what a good breakdown must meet. A project must also have six ticks for steps that run without the human: approve requirement drafts, start planning, approve proposed epics, accept finished epics, approve protected files, and tag and deploy. All must be off by default, also for existing projects. Only the human must be able to change them. The page must show who changed them and when. A saved change must apply at once to what is already waiting, and only in that project. All six must work. Every automatic approval, acceptance, file approval and release start must be stored and shown, with its time, as made by the project's setting; the human's approval of protected files must be stored too, as made by the human.
 
 ### Epics
 
