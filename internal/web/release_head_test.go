@@ -84,3 +84,25 @@ func TestReleaseHead(t *testing.T) {
 		headIs(t, s, sha('e'), false)
 	})
 }
+
+func TestReleaseHeadLateRun(t *testing.T) {
+	t.Run("a commit first tested by a run claimed too early becomes head by a later run", func(t *testing.T) {
+		s := newTestedSetup(t)
+		if _, err := s.st.StartTestRun(s.pid, "user:1"); err != nil {
+			t.Fatal(err)
+		}
+		c := s.claimTest(s.wk)
+		s.clk.Advance(time.Second)
+		s.mergeAt("Menu", sha('a'))
+		rep := tested(results(1, "pass")...)
+		rep.Commit = sha('9')
+		s.accepted(c, rep)
+		if got, _ := s.st.Release(s.pid); got.Head != sha('a') {
+			t.Fatalf("head = %q, want the merge", got.Head)
+		}
+		s.testedAt(sha('9'), results(1, "pass", 2, "pass")...)
+		if got, _ := s.st.Release(s.pid); got.Head != sha('9') {
+			t.Fatalf("head = %q, want %q", got.Head, sha('9'))
+		}
+	})
+}

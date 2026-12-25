@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // AutoRelease is what the project's tag and deploy step knows now (R51):
@@ -68,16 +69,42 @@ func autoReleaseOf(q querier, projectID int64) (*AutoRelease, error) {
 	case page.Last != nil && page.Head == page.Last.Commit:
 		add("The newest commit is the one of the last release.")
 	}
-	// A merge or fix that runs may have pushed already: a test run can end on
-	// its commit before the report arrives. The version would then be worked
-	// out without it (RL-2), and tags are never moved, so wait for the report.
-	var running int
-	if err := q.QueryRow(`SELECT COUNT(*) FROM tasks WHERE project_id = ? AND kind IN ('merge', 'fix') AND state = ?`,
-		projectID, TaskRunning).Scan(&running); err != nil {
+	// A merge or fix that is not finished may have pushed already: a run can
+	// push before its lease runs out, before it is given back or before it
+	// fails. A test run can then pass on that commit while the hub does not
+	// know the merge, and the version would be worked out without it (RL-2).
+	// Tags are never moved, so wait. The state counts, not how the run ended.
+	// Done and cancelled are finished. So is skipped: a fix can end skipped
+	// (nothing to fix), and such a task can never be cancelled or retried, so
+	// counting it would hold the project for good.
+	rows, err := q.Query(`SELECT kind, id, state FROM tasks WHERE project_id = ? AND kind IN ('merge', 'fix')
+		AND state IN `+openFixStates+` ORDER BY id`, projectID)
+	if err != nil {
 		return nil, err
 	}
-	if running > 0 {
-		add("A merge or fix is running and has not reported yet: the version is worked out after its report.")
+	var unfinished []string
+	failed := false
+	for rows.Next() {
+		var kind, state string
+		var id int64
+		if err := rows.Scan(&kind, &id, &state); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		unfinished = append(unfinished, fmt.Sprintf("%s task #%d (%s)", kind, id, state))
+		failed = failed || state == TaskFailed
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(unfinished) > 0 {
+		msg := "A merge or fix is not finished: " + strings.Join(unfinished, ", ") + ". The version is worked out when it is done or cancelled."
+		if failed {
+			msg += " A failed one holds automatic release until it is retried and done, or cancelled; a failed merge is cancelled by sending its epic back."
+		}
+		add("%s", msg)
 	}
 	run := page.TestRun
 	switch {

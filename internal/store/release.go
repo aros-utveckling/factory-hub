@@ -231,7 +231,10 @@ func releasePage(q querier, projectID int64) (*ReleasePage, error) {
 // fetches the base branch after the claim and pushes a merge before it
 // reports it, so such a run saw everything the hub knew, and its commit was
 // pushed by hand. Any other test run tested an older commit, or one the hub
-// cannot confirm, and is ignored.
+// cannot confirm, and is ignored. A commit whose only runs were ignored
+// because they were claimed too early is not marked as seen, so a later run
+// claimed after the newest record can make it the newest. A commit that was
+// seen stays seen: a run on a commit the hub knows is older never counts.
 func newestCommit(q querier, projectID int64) (head, headAt string, err error) {
 	rows, err := q.Query(`SELECT t.kind, r.commit_sha, r.started_at, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
 		WHERE t.project_id = ? AND r.outcome = 'success' AND r.commit_sha <> ''
@@ -251,7 +254,11 @@ func newestCommit(q querier, projectID int64) (head, headAt string, err error) {
 		case kind != KindTest:
 			head, headAt = sha, ended
 		case sha == head:
-		case !seen[sha] && (head == "" || started > headAt):
+		case !seen[sha] && head != "" && started <= headAt:
+			// Ignored only because it was claimed too early: not seen, so a
+			// later run on it, claimed after the newest record, can count.
+			continue
+		case !seen[sha]:
 			head, headAt = sha, ended
 		}
 		seen[sha] = true

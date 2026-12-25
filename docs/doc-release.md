@@ -28,6 +28,7 @@ With tag and deploy ticked, the hub makes the same `release` task by itself, wit
 
 - a test run on the newest commit has no failed or blocked test and one passed test, and an epic or fix was merged since the last release;
 - no release is unfinished, and there is a last release (the first is always yours);
+- no merge or fix of the project is unfinished (waiting, ready, running or failed; done, cancelled and skipped are finished). A failing one holds automatic release back until it is done or cancelled;
 - the commit never had a release task before (a cancelled one counts).
 
 The newest commit is the last merge or fix; a test run on an older or unconfirmed commit never counts. Checked when a test run, release, merge or fix report ends, when a ready release is cancelled and when the tick is saved.

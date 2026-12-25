@@ -100,7 +100,7 @@ func TestAutoRelease(t *testing.T) {
 		s.clk.Advance(time.Second)
 		s.testedAt(sha('b'), passing(2)...)
 		s.wantReleases(1, "before the merge report")
-		s.wantPage("has not reported yet")
+		s.wantPage("A merge or fix is not finished", "merge task #")
 		s.accepted(c, merged(sha('b')))
 		s.wantReleases(2, "after the merge report")
 		s.wantAuto("0.6.0", sha('b'))
@@ -369,5 +369,96 @@ func TestAutoRelease(t *testing.T) {
 		}
 		s.tick("release")
 		s.wantPage("Automatic release", "starts no extra test runs", "daily run at 03:00")
+	})
+}
+
+// lostMerge makes a project where a fix was merged, then an epic's merge was
+// claimed and its run ends without a report (lease expiry or give back).
+// The merge task is ready again, and 1 release exists.
+func lostMerge(t *testing.T, giveBack bool) (planSetup, *fakeworker.Claim) {
+	s := releasedSetup(t)
+	s.tick("release")
+	s.testedAt(sha('a'), results(1, "fail")...)
+	s.fixOnce(fixedAt(sha('c')), 1)
+	s.clk.Advance(time.Second)
+	e, last := s.builtEpic("Menu")
+	s.accept(e, last)
+	c := s.claimNew("merge")
+	if giveBack {
+		if r, err := s.wk.GiveBack(c.RunID, fakeworker.GiveBack{Reason: "worker stops"}); err != nil || r.Status != 200 {
+			t.Fatalf("give back: %+v %v", r, err)
+		}
+	} else {
+		s.clk.Advance(3 * time.Hour)
+		if err := s.st.ExpireLeases(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var state string
+	if err := s.st.DB().QueryRow(`SELECT state FROM tasks WHERE id = ?`, c.TaskID).Scan(&state); err != nil || state != store.TaskReady {
+		t.Fatalf("merge task: %q %v", state, err)
+	}
+	s.clk.Advance(time.Second)
+	return s, c
+}
+
+func TestAutoReleaseUnfinishedMerge(t *testing.T) {
+	for name, giveBack := range map[string]bool{"lease expiry": false, "give back after the push": true} {
+		t.Run("a merge lost by "+name+" holds the release", func(t *testing.T) {
+			s, _ := lostMerge(t, giveBack)
+			s.testedAt(sha('b'), passing(2)...)
+			s.wantReleases(1, "while the merge is ready")
+			s.wantPage("A merge or fix is not finished", "merge task #", "(ready)")
+			c := s.claimNew("merge")
+			s.accepted(c, merged(sha('b')))
+			s.wantReleases(2, "after the merge report")
+			s.wantAuto("0.6.0", sha('b'))
+		})
+	}
+
+	// fixState puts a new fix task of the project into a state.
+	fixState := func(s planSetup, state string) int64 {
+		res, err := s.st.DB().Exec(`INSERT INTO tasks (project_id, kind, state, title, brief, criteria, priority, created_at)
+			VALUES (?, 'fix', ?, 'Fix', 'b', 'c', 3, '2026-12-01T09:00:00.000Z')`, s.pid, state)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+
+	t.Run("a failed fix holds the release until it is cancelled", func(t *testing.T) {
+		s := releasedSetup(t)
+		s.tick("release")
+		s.mergeAt("Menu", sha('b'))
+		id := fixState(s, store.TaskFailed)
+		s.testedAt(sha('b'), passing(2)...)
+		s.wantReleases(1, "with a failed fix")
+		s.wantPage("fix task #"+itoa(id)+" (failed)", "retried and done, or cancelled")
+		s.mustPost("/tasks/"+itoa(id)+"/cancel", nil)
+		s.testedAt(sha('b'), passing(2)...)
+		s.wantReleases(2, "after the cancel and a run")
+		s.wantAuto("0.6.0", sha('b'))
+	})
+
+	t.Run("a skipped fix does not hold the release", func(t *testing.T) {
+		s := releasedSetup(t)
+		s.tick("release")
+		s.mergeAt("Menu", sha('b'))
+		fixState(s, store.TaskSkipped)
+		s.testedAt(sha('b'), passing(2)...)
+		s.wantReleases(2, "with a skipped fix")
+	})
+
+	t.Run("an unfinished fix in another project does not hold it", func(t *testing.T) {
+		s := releasedSetup(t)
+		other := s.project("q")
+		s.tick("release")
+		s.mergeAt("Menu", sha('b'))
+		s2 := s
+		s2.pid = other
+		fixState(s2, store.TaskReady)
+		s.testedAt(sha('b'), passing(2)...)
+		s.wantReleases(2, "with a fix elsewhere")
 	})
 }
