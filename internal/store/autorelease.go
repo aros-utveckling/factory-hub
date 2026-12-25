@@ -68,6 +68,17 @@ func autoReleaseOf(q querier, projectID int64) (*AutoRelease, error) {
 	case page.Last != nil && page.Head == page.Last.Commit:
 		add("The newest commit is the one of the last release.")
 	}
+	// A merge or fix that runs may have pushed already: a test run can end on
+	// its commit before the report arrives. The version would then be worked
+	// out without it (RL-2), and tags are never moved, so wait for the report.
+	var running int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM tasks WHERE project_id = ? AND kind IN ('merge', 'fix') AND state = ?`,
+		projectID, TaskRunning).Scan(&running); err != nil {
+		return nil, err
+	}
+	if running > 0 {
+		add("A merge or fix is running and has not reported yet: the version is worked out after its report.")
+	}
 	run := page.TestRun
 	switch {
 	case run == nil:

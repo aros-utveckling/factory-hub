@@ -90,6 +90,22 @@ func TestAutoRelease(t *testing.T) {
 		s.wantPage("Automatic release")
 	})
 
+	t.Run("a test on a merge commit waits for the merge report", func(t *testing.T) {
+		s := releasedSetup(t)
+		s.tick("release")
+		s.clk.Advance(time.Second)
+		e, last := s.builtEpic("Menu")
+		s.accept(e, last)
+		c := s.claimNew("merge")
+		s.clk.Advance(time.Second)
+		s.testedAt(sha('b'), passing(2)...)
+		s.wantReleases(1, "before the merge report")
+		s.wantPage("has not reported yet")
+		s.accepted(c, merged(sha('b')))
+		s.wantReleases(2, "after the merge report")
+		s.wantAuto("0.6.0", sha('b'))
+	})
+
 	t.Run("T169: no release without passed tests on the newest commit", func(t *testing.T) {
 		s := releasedSetup(t)
 		s.tick("release")
