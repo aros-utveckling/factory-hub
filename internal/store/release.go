@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -84,7 +83,11 @@ func (s *Store) ReleaseOf(taskID int64) (*Release, error) {
 }
 
 func (s *Store) releases(where string, args ...any) ([]Release, error) {
-	rows, err := s.db.Query(`SELECT r.id, r.project_id, r.task_id, r.version, r.commit_sha, r.going_back, r.warnings,
+	return releasesOf(s.db, where, args...)
+}
+
+func releasesOf(q querier, where string, args ...any) ([]Release, error) {
+	rows, err := q.Query(`SELECT r.id, r.project_id, r.task_id, r.version, r.commit_sha, r.going_back, r.warnings,
 		r.created_by, r.created_at, r.outcome, r.summary, r.rescue, r.reported_at, r.previous, r.previous_commit, t.state
 		FROM releases r JOIN tasks t ON t.id = r.task_id `+where+` ORDER BY r.id DESC`, args...)
 	if err != nil {
@@ -105,7 +108,7 @@ func (s *Store) releases(where string, args ...any) ([]Release, error) {
 		return nil, err
 	}
 	for i := range out {
-		if out[i].Steps, err = releaseSteps(s.db, out[i].ID); err != nil {
+		if out[i].Steps, err = releaseSteps(q, out[i].ID); err != nil {
 			return nil, err
 		}
 	}
@@ -131,7 +134,12 @@ func releaseSteps(q querier, releaseID int64) ([]ReleaseStep, error) {
 
 // Release returns the Release page's content for a project.
 func (s *Store) Release(projectID int64) (*ReleasePage, error) {
-	all, err := s.releases(`WHERE r.project_id = ?`, projectID)
+	return releasePage(s.db, projectID)
+}
+
+// releasePage works out the Release page on a database or a transaction.
+func releasePage(q querier, projectID int64) (*ReleasePage, error) {
+	all, err := releasesOf(q, `WHERE r.project_id = ?`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +166,7 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 		p.GoBackTo = &Release{ID: l.ID, ProjectID: projectID, Version: l.Previous, Commit: l.PreviousCommit}
 	}
 	// RL-1: what reached the base branch since the last release, by time.
-	rows, err := s.db.Query(`SELECT t.id, t.kind, r.commit_sha, r.summary, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
+	rows, err := q.Query(`SELECT t.id, t.kind, r.commit_sha, r.summary, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
 		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.review = '' AND r.ended_at > ?
 		ORDER BY r.ended_at DESC, r.id DESC`, projectID, since)
 	if err != nil {
@@ -176,23 +184,15 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	runs, err := s.TestRuns(projectID)
+	runs, err := testRuns(q, projectID)
 	if err != nil {
 		return nil, err
 	}
 	if len(runs) > 0 {
 		p.TestRun = &runs[0]
 	}
-	// The newest base branch commit the hub knows: the newest merge or fix,
-	// released or not, or a newer test run, which runs on the newest commit
-	// (WK-53) and so also sees commits pushed by hand.
-	if err := s.db.QueryRow(`SELECT r.commit_sha, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.project_id = ? AND t.kind IN ('merge', 'fix') AND r.outcome = 'success' AND r.commit_sha <> '' AND r.review = ''
-		ORDER BY r.ended_at DESC, r.id DESC LIMIT 1`, projectID).Scan(&p.Head, &p.HeadAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if p.Head, p.HeadAt, err = newestCommit(q, projectID); err != nil {
 		return nil, err
-	}
-	if p.TestRun != nil && p.TestRun.At > p.HeadAt {
-		p.Head, p.HeadAt = p.TestRun.Commit, p.TestRun.At
 	}
 	if newest != nil {
 		epic := false
@@ -213,12 +213,50 @@ func (s *Store) Release(projectID int64) (*ReleasePage, error) {
 	case p.TestRun == nil:
 		p.Warnings = append(p.Warnings, "There is no test run yet.")
 	case p.TestRun.Commit != p.Head:
-		p.Warnings = append(p.Warnings, fmt.Sprintf("The newest test run is on %s, an older commit than %s.", short(p.TestRun.Commit), short(p.Head)))
+		p.Warnings = append(p.Warnings, fmt.Sprintf("The newest test run is on %s, an older commit than %s, or the hub cannot confirm that it is newer.", short(p.TestRun.Commit), short(p.Head)))
 	}
 	if p.TestRun != nil && (p.TestRun.Fail > 0 || p.TestRun.Blocked > 0) {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("The newest test run has %d failed and %d blocked tests.", p.TestRun.Fail, p.TestRun.Blocked))
 	}
 	return p, nil
+}
+
+// newestCommit walks the project's successful runs that have a commit, by
+// end time, and returns the newest base branch commit the hub knows and when
+// it was recorded.
+//
+// A merge or fix that reached the base branch is always the newest. A test
+// run on another commit counts only if the hub never saw that commit before
+// and the run was claimed after the newest commit was recorded: the worker
+// fetches the base branch after the claim and pushes a merge before it
+// reports it, so such a run saw everything the hub knew, and its commit was
+// pushed by hand. Any other test run tested an older commit, or one the hub
+// cannot confirm, and is ignored.
+func newestCommit(q querier, projectID int64) (head, headAt string, err error) {
+	rows, err := q.Query(`SELECT t.kind, r.commit_sha, r.started_at, r.ended_at FROM runs r JOIN tasks t ON t.id = r.task_id
+		WHERE t.project_id = ? AND r.outcome = 'success' AND r.commit_sha <> ''
+		AND (t.kind = 'test' OR (t.kind IN ('merge', 'fix') AND r.review = ''))
+		ORDER BY r.ended_at, r.id`, projectID)
+	if err != nil {
+		return "", "", err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var kind, sha, started, ended string
+		if err := rows.Scan(&kind, &sha, &started, &ended); err != nil {
+			return "", "", err
+		}
+		switch {
+		case kind != KindTest:
+			head, headAt = sha, ended
+		case sha == head:
+		case !seen[sha] && (head == "" || started > headAt):
+			head, headAt = sha, ended
+		}
+		seen[sha] = true
+	}
+	return head, headAt, rows.Err()
 }
 
 func short(sha string) string {
@@ -294,32 +332,38 @@ func (s *Store) GoBack(projectID, releaseID int64, who string) (int64, error) {
 func (s *Store) addRelease(projectID int64, version, commit string, goingBack bool, warnings, who string) (int64, error) {
 	var id int64
 	err := s.write(func(tx *sql.Tx) error {
-		if !goingBack {
-			var taken bool
-			if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM releases WHERE project_id = ? AND version = ? AND going_back = 0 AND outcome = 'success')`, projectID, version).Scan(&taken); err != nil {
-				return err
-			}
-			if taken {
-				return conflict(fmt.Sprintf("%s was already released; pick a new version", version))
-			}
-		}
-		now := ts(s.Now())
-		title := "Release " + version
-		if goingBack {
-			title = "Go back to " + version
-		}
 		var err error
-		id, err = insertTask(tx, Task{Kind: KindRelease, ProjectID: projectID, Title: title, Priority: 3}, TaskReady, who, now)
-		if isUniqueViolation(err) {
-			return conflict("this project already has a release that is not finished")
-		}
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(`INSERT INTO releases(project_id, task_id, version, commit_sha, going_back, warnings, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			projectID, id, version, commit, goingBack, warnings, who, now)
+		id, err = addReleaseTx(tx, ts(s.Now()), projectID, version, commit, goingBack, warnings, who)
 		return err
 	})
+	return id, err
+}
+
+// addReleaseTx creates the release task and its release inside a write
+// transaction.
+func addReleaseTx(tx *sql.Tx, now string, projectID int64, version, commit string, goingBack bool, warnings, who string) (int64, error) {
+	if !goingBack {
+		var taken bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM releases WHERE project_id = ? AND version = ? AND going_back = 0 AND outcome = 'success')`, projectID, version).Scan(&taken); err != nil {
+			return 0, err
+		}
+		if taken {
+			return 0, conflict(fmt.Sprintf("%s was already released; pick a new version", version))
+		}
+	}
+	title := "Release " + version
+	if goingBack {
+		title = "Go back to " + version
+	}
+	id, err := insertTask(tx, Task{Kind: KindRelease, ProjectID: projectID, Title: title, Priority: 3}, TaskReady, who, now)
+	if isUniqueViolation(err) {
+		return 0, conflict("this project already has a release that is not finished")
+	}
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.Exec(`INSERT INTO releases(project_id, task_id, version, commit_sha, going_back, warnings, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		projectID, id, version, commit, goingBack, warnings, who, now)
 	return id, err
 }
 
