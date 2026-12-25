@@ -34,7 +34,7 @@ To remove a box token, see the worker doc.
 - `image` must be fixed by digest.
 - `allow_paths`: protected paths the human allows work to change, like `.github/workflows`.
 - `never_paths`: files and folders, from the repo root, that no work may change, add, delete, move or replace with a link or submodule. They win over `allow_paths`. `deploy` does not cover `deploy-notes.md`. The old `protect_paths` counts as never.
-- `ask_paths`: epic work may change them on the epic branch; the human ticks them for the exact commit at review. A fix may not. Both lists are named in every role prompt. See the release doc.
+- `ask_paths`: epic work may change them on the epic branch; the human ticks them at review, or the project's setting approve protected files approves them, always for the exact accepted commit. A fix may not. The never list holds whatever is ticked. Both lists are named in every role prompt. See the release doc.
 - `tools`: checked at start; each check's first line goes into Claude's role prompt as the version. A missing tool drops its `capability` from every claim.
 - `test_mount` is for the worker's own tests only.
 
@@ -90,7 +90,7 @@ flowchart LR
 |---|---|
 | Clean | `commit-tree` with the base and the accepted commit as parents: no checkout, no box, no Claude. Runs also when usage is spent or paused. |
 | Moved | Claude runs `git merge --no-ff` in a box on the base branch and lists each conflict. Then the build checks: committed, accepted commit in, no protected file, test in a fresh box, base moved again. |
-| Protected | checked on all the merge brings in; `allow_paths` and `never_paths` apply; ask files must match the ticked commit byte for byte; if not, the tested merge goes to the epic branch and the epic back to review |
+| Protected | checked on all the merge brings in; `allow_paths` and `never_paths` apply; ask files must match the approved commit (ticked or by the setting) byte for byte; if not, the tested merge goes to the epic branch and the epic back to review |
 | Push | to the base branch, never forced; refused means start over |
 | No Claude | usage spent, a pause or no working box: given back with the time, and no merge is claimed until then |
 | After | the rescue branches of the epic's build tasks go, also of cancelled ones. The epic branch stays. |
@@ -146,3 +146,11 @@ A `fix` runs like a build, on the base branch instead of an epic branch.
 | Push | to the base branch, never forced. If it moved: rebase in the box, test again, at most 3 times. |
 | Logs in prompts | triage, fix and test feedback show each distinct log once, with its tests. All logs share 60,000 characters: short ones whole, long ones cut in the middle to equal shares, with a note. |
 | Merge report | `with_claude`: false for a merge from git objects, true when Claude merged |
+
+## Who accepts the epic
+
+| Setting | Effect |
+|---|---|
+| accept finished epics | A reviewed epic with no reason to wait is accepted by the project setting, for exactly the reviewed commit. The merge task is the same as after the human's accept. |
+| It waits (Needs you) | a blocking finding is left; not reviewed (failed, skipped, cancelled, no report or commit the hub can confirm); newest commit not reviewed (also after a merge sent it back); ask files and approve protected files off. The epic page lists every reason. |
+| Saved tick | applies at once to epics already in review, with the same checks. |

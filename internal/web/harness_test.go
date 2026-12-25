@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ type harness struct {
 	clk    *clock.Fake
 	cookie *http.Cookie            // the sign-in cookie, nil when signed out
 	jar    map[string]*http.Cookie // the browser's other cookies
+	mu     sync.Mutex              // guards cookie and jar: tests may browse in parallel
 	stub   *stubRoles
 	http   *httptest.Server // started by url()
 }
@@ -53,6 +55,8 @@ func (h *harness) signIn() {
 // absorb keeps the cookies a response sets, as a browser does: a cookie with
 // a negative Max-Age or an empty value is deleted.
 func (h *harness) absorb(w *httptest.ResponseRecorder) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for _, c := range w.Result().Cookies() {
 		gone := c.MaxAge < 0 || c.Value == ""
 		switch {
@@ -74,6 +78,8 @@ func (h *harness) absorb(w *httptest.ResponseRecorder) {
 // closeBrowser ends the browser session: cookies without Max-Age or Expires
 // go, and so does the hub's sign-in. Persistent cookies stay.
 func (h *harness) closeBrowser() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.cookie = nil
 	for name, c := range h.jar {
 		if c.MaxAge <= 0 && c.Expires.IsZero() {
@@ -84,12 +90,14 @@ func (h *harness) closeBrowser() {
 
 // send runs a request with the browser's cookies and keeps what comes back.
 func (h *harness) roundTrip(req *http.Request) *httptest.ResponseRecorder {
+	h.mu.Lock()
 	if h.cookie != nil {
 		req.AddCookie(h.cookie)
 	}
 	for _, c := range h.jar {
 		req.AddCookie(c)
 	}
+	h.mu.Unlock()
 	w := httptest.NewRecorder()
 	h.srv.Handler().ServeHTTP(w, req)
 	h.absorb(w)

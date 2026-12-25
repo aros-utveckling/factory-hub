@@ -49,7 +49,7 @@ func TestAutoSteps(t *testing.T) {
 		h := newHarness(t)
 		p := h.project("new")
 		on, boxes, disabled := ticked(t, h.editPage(p))
-		if len(on) != 0 || boxes != 6 || disabled != 3 {
+		if len(on) != 0 || boxes != 6 || disabled != 1 {
 			t.Fatalf("new project: on %v, %d boxes, %d disabled", on, boxes, disabled)
 		}
 		if !strings.Contains(h.editPage(p), "Comes later") {
@@ -143,7 +143,7 @@ func TestAutoSteps(t *testing.T) {
 	t.Run("steps that come later are refused and nothing is saved", func(t *testing.T) {
 		h := newHarness(t)
 		p := h.project("p")
-		for _, bad := range []string{"accept_epics", "approve_protected", "release", "nonsense"} {
+		for _, bad := range []string{"release", "nonsense"} {
 			w := h.post("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_drafts", bad}})
 			if w.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("%s: %d", bad, w.Code)

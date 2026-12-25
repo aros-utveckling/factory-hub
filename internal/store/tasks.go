@@ -926,6 +926,12 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				return err
 			}
 		}
+		if task.Kind == KindReview && rep.Outcome == OutcomeSuccess {
+			// R49: only now are the run outcome and commit stored.
+			if err := autoAcceptEpics(tx, task.ProjectID, ts(now)); err != nil {
+				return err
+			}
+		}
 		return touchSessionOfTask(tx, task.ID, ts(now))
 	})
 	var pending *CommentsError
