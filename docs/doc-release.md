@@ -1,6 +1,6 @@
 # Release from the hub
 
-The human presses **Tag and deploy** on a project's Release page. The hub makes a `release` task for that commit and version. A worker with a local recipe for the project runs it: no Claude, so it works when usage is spent.
+The human presses **Tag and deploy** on a project's Release page, or, with tag and deploy ticked, the project's setting starts it (below). The hub makes a `release` task for that commit and version. A worker with a local recipe for the project runs it: no Claude, so it works when usage is spent.
 
 ```mermaid
 flowchart LR
@@ -18,8 +18,24 @@ flowchart LR
 
 - The page shows what was merged since the last release, the newest test run, and a suggested version. Failing or old tests give a warning, never a stop.
 - One open release per project. A failed release is never retried by itself.
+- Each release shows who started it, the human or the project setting, and when.
 - **Go back** deploys the release that ran before, with no new tag. Only once in a row; going further back needs the terminal.
 - Steps, logs, result and the rescue command are kept per release. A worker that stops mid-release reports at its next start.
+
+## Automatic release
+
+With tag and deploy ticked, the hub makes the same `release` task by itself, with the suggested version, when all hold:
+
+- a test run on the newest commit has no failed or blocked test and one passed test, and an epic or fix was merged since the last release;
+- no release is unfinished, and there is a last release (the first is always yours);
+- the commit never had a release task before (a cancelled one counts).
+
+The newest commit is the last merge or fix; a test run on an older or unconfirmed commit never counts. Checked when a test run, release, merge or fix report ends, when a ready release is cancelled and when the tick is saved.
+
+- **Stopped** after a failed release or a go back, also after a restart or unticking and ticking. A successful release you start with the button ends it.
+- No extra test runs start: the daily run or yours tests a merge first.
+- A test of an approved requirement that is not built yet is blocked, and blocks the release.
+- The page says why nothing starts.
 
 ## Recipes (local only)
 
@@ -81,7 +97,7 @@ Box settings: `never_paths`, `ask_paths` (old `protect_paths` counts as never).
 
 | It could | It could not |
 |---|---|
-| start a release of any version on any base-branch commit, or a go back | run any program not in the recipe, or change args beyond the fill-ins |
+| start a release of any version on any base-branch commit, or a go back; turning on tag and deploy can start releases by itself | run any program not in the recipe, or change args beyond the fill-ins |
 | make the worker deploy code that is on the base branch | tag a commit not on the base branch, move or delete tags |
 | approve ask files (with the human's session, or by turning on the setting) | update the worker past a changed never file |
 | hand out normal Claude tasks | read the worker's tokens or env files |
