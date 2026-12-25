@@ -9,14 +9,10 @@ import (
 	"github.com/aros-utveckling/factory-hub/internal/store"
 )
 
-// allSteps turns on all six automatic steps. Tag and deploy can't be saved
-// yet, so its row is inserted directly; E4 changes this to use the form.
+// allSteps turns on all six automatic steps through the same path as the form.
 func (b *boxEnv) allSteps() {
 	b.t.Helper()
-	b.setSteps(store.StepApproveDrafts, store.StepStartPlanning, store.StepApproveEpics, store.StepAcceptEpics, store.StepApproveProtected)
-	if _, err := b.st.ExecLocked(`INSERT INTO auto_steps(project_id, step) VALUES (?, ?)`, b.pid, store.StepRelease); err != nil {
-		b.t.Fatal(err)
-	}
+	b.setSteps(store.StepApproveDrafts, store.StepStartPlanning, store.StepApproveEpics, store.StepAcceptEpics, store.StepApproveProtected, store.StepRelease)
 }
 
 // page is a page of the hub as the signed-in human sees it.

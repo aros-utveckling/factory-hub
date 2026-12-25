@@ -49,11 +49,11 @@ func TestAutoSteps(t *testing.T) {
 		h := newHarness(t)
 		p := h.project("new")
 		on, boxes, disabled := ticked(t, h.editPage(p))
-		if len(on) != 0 || boxes != 6 || disabled != 1 {
+		if len(on) != 0 || boxes != 6 || disabled != 0 {
 			t.Fatalf("new project: on %v, %d boxes, %d disabled", on, boxes, disabled)
 		}
-		if !strings.Contains(h.editPage(p), "Comes later") {
-			t.Error("no note that the last three come later")
+		if strings.Contains(h.editPage(p), "Comes later") {
+			t.Error("a step still comes later")
 		}
 
 		dump, err := os.ReadFile("../store/testdata/hub-0.4.0.sql")
@@ -140,10 +140,10 @@ func TestAutoSteps(t *testing.T) {
 		}
 	})
 
-	t.Run("steps that come later are refused and nothing is saved", func(t *testing.T) {
+	t.Run("an unknown step is refused and nothing is saved", func(t *testing.T) {
 		h := newHarness(t)
 		p := h.project("p")
-		for _, bad := range []string{"release", "nonsense"} {
+		for _, bad := range []string{"nonsense"} {
 			w := h.post("/projects/"+itoa(p)+"/automatic-steps", url.Values{"step": {"approve_drafts", bad}})
 			if w.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("%s: %d", bad, w.Code)

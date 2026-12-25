@@ -932,6 +932,15 @@ func (s *Store) SubmitReport(workerID, runID int64, rep Report) ([]byte, error) 
 				return err
 			}
 		}
+		switch task.Kind {
+		case KindTest, KindRelease, KindMerge, KindFix:
+			// R51: only now are the run outcome and commit stored. Merge and
+			// fix reports are included because a test run can end on a merge
+			// commit before the merge report arrives.
+			if err := autoRelease(tx, task.ProjectID, ts(now)); err != nil {
+				return err
+			}
+		}
 		return touchSessionOfTask(tx, task.ID, ts(now))
 	})
 	var pending *CommentsError
@@ -1188,6 +1197,11 @@ func (s *Store) Cancel(taskID int64, who string) error {
 		now := ts(s.Now())
 		if err := cancelTask(tx, task, who, "cancelled", now); err != nil {
 			return err
+		}
+		if task.Kind == KindRelease {
+			// R51: the cancelled release may have been in the way. Its own
+			// commit is not released automatically again.
+			return autoRelease(tx, task.ProjectID, now)
 		}
 		if task.Kind == KindReview {
 			// The review will not happen: the human gets the epic as it is.

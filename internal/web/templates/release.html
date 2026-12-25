@@ -28,6 +28,17 @@
   </div>
 </div>
 {{end}}{{end}}
+{{with .Auto}}{{if .On}}
+<div class="card" id="automatic-release-{{$p.ID}}">
+  <div class="card__head"><h2>Automatic release</h2></div>
+  <div class="card__body">
+    {{if .Reasons}}<p>No release starts by itself now:</p><ul>{{range .Reasons}}<li>{{.}}</li>{{end}}</ul>
+    {{else}}<p>Nothing is in the way. A release with the suggested version starts when the next test run or release ends, or when this tick is saved.</p>{{end}}
+    {{if .Blocked}}<p class="muted">A test of an approved requirement that is not built yet counts as blocked, and a blocked test stops an automatic release.</p>{{end}}
+    <p class="muted">This step starts no extra test runs. A merge without conflicts is tested by the daily run at {{$.TestTime}} or when you start a test run, so an automatic release may come only after that.</p>
+  </div>
+</div>
+{{end}}{{end}}
 <div class="card">
   <div class="card__head"><h2>Since the last release</h2></div>
   {{if $g.Merged}}<ul class="list">{{range $g.Merged}}<li><a class="list-row" href="/tasks/{{.TaskID}}"><span class="list-row__main"><div class="list-row__title">{{.Kind}} #{{.TaskID}}: {{.Summary}}</div><div class="list-row__meta"><code>{{.Commit}}</code> · {{when .At}}</div></span></a></li>{{end}}</ul>
