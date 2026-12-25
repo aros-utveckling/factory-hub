@@ -462,6 +462,7 @@ type requirementData struct {
 	Project     store.Project
 	Requirement store.Requirement
 	Events      []store.RequirementEvent
+	Plans       []store.PlanStart  // plan tasks that held it (R52)
 	Results     []store.TestResult // RQ-16
 	// CanRecord: human results may be recorded now (RQ-15).
 	CanRecord bool
@@ -488,13 +489,18 @@ func (s *Server) renderRequirement(w http.ResponseWriter, r *http.Request, p sto
 		serverError(w, err)
 		return
 	}
+	plans, err := s.store.RequirementPlans(req.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	results, err := s.store.TestResults(req.ID)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	s.follow(w, r, p.ID)
-	data := requirementData{baseData: s.baseData(r), Project: p, Requirement: req, Events: events, Results: results, Names: names, Problems: problems,
+	data := requirementData{baseData: s.baseData(r), Project: p, Requirement: req, Events: events, Plans: plans, Results: results, Names: names, Problems: problems,
 		CanRecord: req.Progress == store.ProgressBuilt || req.Progress == store.ProgressFailing || req.Progress == store.ProgressVerified}
 	data.Active = "requirements"
 	if problems != nil {

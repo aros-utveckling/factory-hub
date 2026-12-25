@@ -103,6 +103,16 @@ func acceptEpicTx(tx *sql.Tx, e Epic, commit, askCommit, who, now string) error 
 			}
 		case askCommit != commit:
 			return conflict(fmt.Sprintf("epic E%d changes %d protected ask files: tick that you approve them for commit %s before you accept", e.Number, len(ask), short(commit)))
+		default:
+			// The human's tick, recorded in the same form as the setting's (R52).
+			paths := make([]string, len(ask))
+			for i, f := range ask {
+				paths[i] = f.Path
+			}
+			note := fmt.Sprintf("approved protected files for commit %s: %s", commit, strings.Join(paths, ", "))
+			if err := addEpicEvent(tx, e.ID, EpicReview, EpicReview, who, note, now); err != nil {
+				return err
+			}
 		}
 		approved = commit
 	}

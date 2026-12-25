@@ -851,3 +851,67 @@ func (s *Store) EpicsNeedingYou() ([]EpicNeed, error) {
 	}
 	return out, nil
 }
+
+// Decision kinds an epic's page lists (R52).
+const (
+	DecisionProposal = "proposal approved"
+	DecisionFiles    = "protected files approved"
+	DecisionAccepted = "result accepted"
+)
+
+// EpicDecision is one approval or acceptance in an epic's history: what,
+// who, when, and the commit for files and acceptance.
+type EpicDecision struct {
+	What   string
+	Who    string
+	At     string
+	Commit string
+}
+
+// EpicDecisions lists the decisions in an epic's events, oldest first. Only
+// the change from proposed to approved is the approval of the proposal; a
+// send back also moves an epic to approved. An acceptance whose commit has
+// a stored file approval but no file event, from before the human's tick was
+// recorded, shows the file approval with the acceptance's who and when.
+func (s *Store) EpicDecisions(epicID int64) ([]EpicDecision, error) {
+	events, err := s.EpicEvents(epicID)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := askApproved(s.db, epicID)
+	if err != nil {
+		return nil, err
+	}
+	const filesNote = "approved protected files for commit "
+	withEvent := map[string]bool{}
+	for _, e := range events {
+		if e.From == EpicReview && e.To == EpicReview && strings.HasPrefix(e.Note, filesNote) {
+			withEvent[commitOf(e.Note, filesNote)] = true
+		}
+	}
+	var out []EpicDecision
+	for _, e := range events {
+		switch {
+		case e.From == EpicProposed && e.To == EpicApproved:
+			out = append(out, EpicDecision{DecisionProposal, e.Who, e.At, ""})
+		case e.From == EpicReview && e.To == EpicReview && strings.HasPrefix(e.Note, filesNote):
+			out = append(out, EpicDecision{DecisionFiles, e.Who, e.At, commitOf(e.Note, filesNote)})
+		case e.From == EpicReview && e.To == EpicAccepted:
+			c := commitOf(e.Note, "accepted commit ")
+			if stored != "" && c == stored && !withEvent[c] {
+				out = append(out, EpicDecision{DecisionFiles, e.Who, e.At, c})
+				withEvent[c] = true
+			}
+			out = append(out, EpicDecision{DecisionAccepted, e.Who, e.At, c})
+		}
+	}
+	return out, nil
+}
+
+func commitOf(note, prefix string) string {
+	rest := strings.TrimPrefix(note, prefix)
+	if i := strings.IndexAny(rest, ": "); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest
+}

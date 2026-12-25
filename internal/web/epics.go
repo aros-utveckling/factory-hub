@@ -55,6 +55,7 @@ type epicData struct {
 	Groups     []taskGroup
 	Stuck      map[int64]bool
 	Events     []store.EpicEvent
+	Decisions  []store.EpicDecision // approvals and acceptances (R52)
 	Names      map[string]string
 	Problems   []string
 	RoundLimit int
@@ -128,6 +129,9 @@ func (s *Server) renderEpicText(w http.ResponseWriter, r *http.Request, id int64
 			if tasks, err = s.store.Tasks(e.ProjectID); err == nil {
 				if data.Stuck, err = s.store.StuckTasks(e.ProjectID); err == nil {
 					if data.Events, err = s.store.EpicEvents(e.ID); err == nil {
+						data.Decisions, err = s.store.EpicDecisions(e.ID)
+					}
+					if err == nil {
 						if data.Names, err = s.store.ActorNames(); err == nil {
 							if limits, err = s.store.Limits(); err == nil {
 								if data.Work, err = s.store.EpicWork(e.ID); err == nil {

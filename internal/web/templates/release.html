@@ -8,7 +8,7 @@
 <section id="p{{$p.ID}}">
 {{if not $one}}<h2 class="section-title">{{$p.Name}}</h2>{{end}}
 <p class="page-head__sub">runs now: {{with $g.Last}}<strong>{{.Version}}</strong>{{if .GoingBack}} (gone back){{end}}{{else}}<span class="muted">no release from the hub yet</span>{{end}}</p>
-{{with $g.Open}}<div class="card"><div class="card__body"><p><a href="/tasks/{{.TaskID}}">{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}}</a> {{template "state" .TaskState}} · commit <code>{{.Commit}}</code>. A worker with a recipe for this project takes it.</p></div></div>
+{{with $g.Open}}<div class="card"><div class="card__body"><p><a href="/tasks/{{.TaskID}}">{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}}</a> {{template "state" .TaskState}} · commit <code>{{.Commit}}</code>. {{if isSetting .CreatedBy}}Started automatically {{when .CreatedAt}} by the project setting.{{else}}Pressed {{when .CreatedAt}} by {{index $.Names .CreatedBy}}.{{end}} A worker with a recipe for this project takes it.</p></div></div>
 {{else}}{{if $one}}
 <div class="card">
   <div class="card__head"><h2>Tag and deploy</h2></div>
@@ -49,7 +49,7 @@
   {{if $g.Releases}}<div class="card__body">{{range $g.Releases}}
     <div class="release">
       <h3>{{if .GoingBack}}Going back to{{else}}Release{{end}} {{.Version}} {{if .Outcome}}{{template "result-outcome" .Outcome}}{{else}}{{template "state" .TaskState}}{{end}}</h3>
-      <p class="muted">commit <code>{{.Commit}}</code> · pressed {{when .CreatedAt}} by {{index $.Names .CreatedBy}} · <a href="/tasks/{{.TaskID}}">task #{{.TaskID}}</a></p>
+      <p class="muted">commit <code>{{.Commit}}</code> · {{if isSetting .CreatedBy}}started automatically {{when .CreatedAt}} by the project setting{{else}}pressed {{when .CreatedAt}} by {{index $.Names .CreatedBy}}{{end}} · <a href="/tasks/{{.TaskID}}">task #{{.TaskID}}</a></p>
       {{if .Warnings}}<p class="muted">Warned: {{.Warnings}}</p>{{end}}
       {{if .Summary}}<p>{{.Summary}}</p>{{end}}
       {{if .Rescue}}<div class="alert alert--danger" role="alert"><p>Fix it in a terminal on the laptop, then look again. Every terminal command is in <code>docs/doc-rescue.md</code>.</p><input class="input rescue" readonly value="{{.Rescue}}" onfocus="this.select()" aria-label="rescue command"></div>{{end}}

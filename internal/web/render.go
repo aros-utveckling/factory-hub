@@ -26,6 +26,7 @@ func (s *Server) funcs() template.FuncMap {
 	f["has"] = func(list []string, v string) bool { return slices.Contains(list, v) }
 	f["hasID"] = func(list []int64, v int64) bool { return slices.Contains(list, v) }
 	f["workerActor"] = store.WorkerActor
+	f["isSetting"] = func(who string) bool { return who == store.SettingActor }
 	f["holds"] = s.store.HoldsBack
 	f["draftPics"] = func(project, number int64, pics []store.Image, changed bool, mark string) draftPics {
 		return draftPics{Project: project, Number: number, Pics: pics, Mark: map[bool]string{true: mark, false: ""}[changed]}
